@@ -340,9 +340,10 @@ async def chat_socket(websocket: WebSocket, session_id: str | None = Query(defau
 	conn = _Connection(websocket, session_id)
 	providers = [s.wire() for s in await STATUS.active()]
 	# Every client sees every pending request, whichever conversation it has open.
-	requests = [r.wire() for r in await asyncio.to_thread(APPROVALS.pending)]
+	# Listen before reading, so a request made in between still reaches this client.
 	stop_listening = APPROVALS.listen(conn.on_request_event)
 	try:
+		requests = [r.wire() for r in await asyncio.to_thread(APPROVALS.pending)]
 		await conn.ws.send_json(
 			{"type": "session", "session_id": session_id, "providers": providers, "requests": requests}
 		)
@@ -352,9 +353,9 @@ async def chat_socket(websocket: WebSocket, session_id: str | None = Query(defau
 				break
 			await conn.on_frame(event.get("text"))
 	finally:
+		stop_listening()
 		# A dropped client cancels its turn; no reply is stored.
 		if conn.turn and not conn.turn.done():
 			conn.turn.cancel()
 			with suppress(asyncio.CancelledError):
 				await conn.turn
-		stop_listening()

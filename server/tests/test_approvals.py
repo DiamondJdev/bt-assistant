@@ -201,3 +201,24 @@ print('written' if get_memory().read('fresh-fact') else 'lost')
 '''
     out = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True, cwd=os.path.dirname(os.path.dirname(__file__)))
     assert out.stdout.strip().endswith('written'), out.stderr[-500:]
+
+
+@sync
+async def test_cancel_during_a_slow_insert_leaves_no_pending_row(store, sid):
+	import time
+
+	class SlowStore:
+		def __getattr__(self, name):
+			return getattr(store, name)
+
+		def add_request(self, row):
+			time.sleep(0.1)
+			store.add_request(row)
+
+	approvals = Approvals(SlowStore())
+	asking = asyncio.create_task(approvals.ask(sid, 'claude', 'Bash', 'Bash ls'))
+	await asyncio.sleep(0.02)
+	asking.cancel()
+	await asyncio.gather(asking, return_exceptions=True)
+	await asyncio.sleep(0.2)
+	assert store.pending_requests() == []

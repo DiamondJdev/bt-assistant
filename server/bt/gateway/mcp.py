@@ -92,7 +92,7 @@ class McpEndpoint:
 			app=SERVER,
 			json_response=True,
 			stateless=True,
-			# OriginMiddleware guards the app, and the tailnet host name is not loopback.
+			# The bearer check in __call__ guards /mcp, and the tailnet host name is not loopback.
 			security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=False),
 		)
 		async with manager.run():

@@ -145,8 +145,11 @@ async def answer_turn(
 		await manager.discard(session_id, forget_ref=False, store=store)
 		raise
 	finally:
-		# Every way a turn ends settles its pending approvals.
-		APPROVALS.cancel_for(session_id)
+		# Every way a turn ends settles its pending approvals; a failure here must not keep the lease.
+		try:
+			APPROVALS.cancel_for(session_id)
+		except Exception as exc:
+			log.warning("cancelling requests failed error_type=%s", type(exc).__name__)
 		LIVE.pop(session_id, None)
 		manager.release(session_id)
 

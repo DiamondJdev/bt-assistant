@@ -347,3 +347,19 @@ async def test_turn_end_cancels_pending_requests(monkeypatch, db):
     assert ('resolved', 'cancelled') in seen
     assert (await answers[0]).decision == 'cancel'
     await manager.close_all()
+
+
+@sync
+async def test_turn_end_still_releases_when_cancelling_requests_fails(monkeypatch, db):
+    from bt.approvals import APPROVALS
+    from bt.llm import turns
+
+    def broken(conversation_id):
+        raise RuntimeError('database is locked')
+
+    monkeypatch.setattr(APPROVALS, 'cancel_for', broken)
+    provider, manager = _install(monkeypatch, _reply('One'))
+    sid = db.new_session()
+    assert (await _ask(db, sid, 'a')).text == 'One'
+    assert sid not in turns.LIVE
+    await manager.close_all()

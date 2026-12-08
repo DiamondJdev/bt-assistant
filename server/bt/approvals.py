@@ -7,6 +7,7 @@ import json
 import logging
 import time
 import uuid
+from contextlib import suppress
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -63,11 +64,15 @@ class Approvals:
 		row = self._row(conversation_id, provider, kind, summary, None)
 		future: asyncio.Future[Answer] = asyncio.get_running_loop().create_future()
 		self._waiting[row.id] = (future, conversation_id)
+		# The insert runs to the end even if the turn is cancelled, so the cancel settles a written row.
+		insert = asyncio.ensure_future(asyncio.to_thread(self.store.add_request, row))
 		try:
-			await asyncio.to_thread(self.store.add_request, row)
+			await asyncio.shield(insert)
 			self._notify("request", row)
 			return await future
 		except asyncio.CancelledError:
+			with suppress(Exception):
+				await insert
 			self._settle(row.id, "cancel", None)
 			raise
 		finally:
