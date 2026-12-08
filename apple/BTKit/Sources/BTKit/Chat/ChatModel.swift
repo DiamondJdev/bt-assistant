@@ -299,14 +299,14 @@ public final class ChatModel {
             // The server stopped waiting; a late answer would go nowhere.
             clearApprovals()
             await loadSessions()
-        case .error(let message, let turnID, let metrics):
+        case .error(let message, let turnID, let metrics, let resetAt):
             #if BT_DIAGNOSTICS
             if let diagnosticTurnID, turnID == diagnosticTurnID, let metrics {
                 DiagnosticsRecorder.shared.update(turnID: diagnosticTurnID, metrics: metrics)
             }
             finishDiagnosticTurn(.failed)
             #endif
-            errorMessage = message
+            errorMessage = BTFormat.usageLimit(message, resetAt: resetAt, now: Date(), calendar: .current)
             streamingText = nil
             clearApprovals()
             // A rejected message may not have been saved; the server's history is the truth.

@@ -1,5 +1,6 @@
 import { Playback, audioMessage, level } from './audio.mjs';
 import { VoiceConnection } from './connection.mjs';
+import { usageLimitMessage } from './limit.mjs';
 
 const $ = id => document.getElementById(id);
 const status = message => { $('status').textContent = message; };
@@ -16,7 +17,7 @@ async function api(path, options = {}) {
   if (!response.ok) {
     const detail = data.detail;
     if (detail?.session_id) saveSession(detail.session_id);
-    throw new Error(typeof detail === 'string' ? detail : detail?.message || `Request failed (${response.status})`);
+    throw new Error(typeof detail === 'string' ? detail : (detail?.message && usageLimitMessage(detail.message, detail.reset_at)) || `Request failed (${response.status})`);
   }
   return data;
 }

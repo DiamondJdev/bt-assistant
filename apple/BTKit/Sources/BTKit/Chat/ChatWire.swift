@@ -15,7 +15,7 @@ public enum ServerFrame: Decodable, Equatable, Sendable {
     case delta(String)
     case done(text: String, compute: String, toolsUsed: [String], turnID: String? = nil, metrics: ServerMetrics? = nil)
     case metrics(turnID: String, metrics: ServerMetrics)
-    case error(String, turnID: String? = nil, metrics: ServerMetrics? = nil)
+    case error(String, turnID: String? = nil, metrics: ServerMetrics? = nil, resetAt: Date? = nil)
     case toolApproved(id: String)
     case toolCancelled(id: String)
     /// A call to one of the tools offered in `hello`; answer with `ClientFrame.toolResult`.
@@ -23,7 +23,7 @@ public enum ServerFrame: Decodable, Equatable, Sendable {
     case unknown
 
     private enum CodingKeys: String, CodingKey {
-        case type, sessionId, text, compute, toolsUsed, message, id, name, args, turnId, metrics
+        case type, sessionId, text, compute, toolsUsed, message, id, name, args, turnId, metrics, resetAt
     }
 
     public init(from decoder: any Decoder) throws {
@@ -51,7 +51,8 @@ public enum ServerFrame: Decodable, Equatable, Sendable {
         case "error":
             self = .error(try c.decode(String.self, forKey: .message),
                           turnID: try? c.decode(String.self, forKey: .turnId),
-                          metrics: try? c.decode(ServerMetrics.self, forKey: .metrics))
+                          metrics: try? c.decode(ServerMetrics.self, forKey: .metrics),
+                          resetAt: (try? c.decode(Double.self, forKey: .resetAt)).map(Date.init(timeIntervalSince1970:)))
         case "tool_approved":
             self = .toolApproved(id: try c.decode(String.self, forKey: .id))
         case "tool_cancelled":
