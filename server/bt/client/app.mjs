@@ -1,7 +1,7 @@
 import { Playback, audioMessage, level } from './audio.mjs';
 import { VoiceConnection } from './connection.mjs';
 import { usageLimitMessage } from './limit.mjs';
-import { requestLabel, sortRequests } from './requests.mjs';
+import { requestLabel } from './requests.mjs';
 
 const $ = id => document.getElementById(id);
 const status = message => { $('status').textContent = message; };
@@ -402,7 +402,7 @@ async function answerRequest(id, decision) {
 
 async function refreshRequests() {
   // An older server has no /requests; show nothing rather than an error.
-  try { renderRequests(sortRequests(await api('/requests'))); } catch { renderRequests([]); }
+  try { renderRequests(await api('/requests')); } catch { renderRequests([]); }
 }
 
 async function pollRequests() {

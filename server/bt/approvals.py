@@ -17,12 +17,11 @@ from bt.transcript.store import RequestRow, TranscriptStore, get_store
 log = logging.getLogger("bt.approvals")
 
 Decision = Literal["accept", "accept_for_session", "decline", "cancel"]
-DECISIONS: tuple[str, ...] = ("accept", "accept_for_session", "decline", "cancel")
 Listener = Callable[[str, RequestRow], None]
 Runner = Callable[[RequestRow], Awaitable[None]]
 AGENT_SESSION = "mcp-agent"
 
-__all__ = ["APPROVALS", "Answer", "Approvals", "DECISIONS", "Decision", "RequestRow"]
+__all__ = ["APPROVALS", "Answer", "Approvals", "Decision", "RequestRow"]
 
 
 @dataclass(frozen=True)
@@ -106,9 +105,6 @@ class Approvals:
 			if cid == conversation_id:
 				return self.answer(rid, "decline", feedback)
 		return False
-
-	def has_pending(self, conversation_id: str) -> bool:
-		return any(cid == conversation_id for _, cid in self._waiting.values())
 
 	def forget_session(self, conversation_id: str) -> None:
 		self._granted = {g for g in self._granted if g[0] != conversation_id}
