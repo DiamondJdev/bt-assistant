@@ -1,4 +1,5 @@
 import asyncio
+import os
 import functools
 
 import pytest
@@ -176,3 +177,27 @@ async def test_startup_expires_pending_requests(store, sid):
 	assert restarted.expire_pending() == 1
 	assert store.get_request('crashed').status == 'expired'
 	assert [r.id for r in restarted.pending()] == [queued.id]
+
+
+def test_accepted_queued_write_runs_in_a_fresh_process(tmp_path):
+    # After a restart nothing has loaded the tool registry yet.
+    import subprocess
+    import sys
+    script = f'''
+import asyncio, os
+os.environ['BT_MEMORY_DIR'] = {str(tmp_path / 'memory')!r}
+from bt.approvals import Approvals
+from bt.transcript.store import TranscriptStore
+from bt.library import get_memory
+
+async def go():
+    approvals = Approvals(TranscriptStore({str(tmp_path / 'bt.sqlite3')!r}))
+    row = await approvals.queue('mcp', 'memory_write', 's', {{'name': 'fresh-fact', 'description': 'D.', 'body': 'B.'}})
+    approvals.answer(row.id, 'accept', None)
+    await asyncio.gather(*approvals._running)
+
+asyncio.run(go())
+print('written' if get_memory().read('fresh-fact') else 'lost')
+'''
+    out = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True, cwd=os.path.dirname(os.path.dirname(__file__)))
+    assert out.stdout.strip().endswith('written'), out.stderr[-500:]

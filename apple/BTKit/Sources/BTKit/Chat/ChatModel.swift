@@ -51,6 +51,8 @@ public final class ChatModel {
     public private(set) var pendingApprovals: [ToolApproval] = []
     /// The server's saved approval requests, oldest first, from every conversation and outside agents.
     public private(set) var serverRequests: [ServerRequest] = []
+    /// Bumped by every socket frame about requests, so an older HTTP list never overwrites them.
+    private var requestFrames = 0
 
     private let makeAPI: (ChatEndpoints) -> any ChatAPI
     private let makeSocket: (URL) -> any ChatSocket
@@ -85,7 +87,8 @@ public final class ChatModel {
             // A server older than /memories answers 404; keep the list empty rather than show an error.
             memories = (try? await api.memories()) ?? []
             // Agents queue requests while no socket is open; an older server has no /requests.
-            if let requests = try? await api.requests() { serverRequests = requests }
+            let seen = requestFrames
+            if let requests = try? await api.requests(), requestFrames == seen { serverRequests = requests }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -173,6 +176,7 @@ public final class ChatModel {
     /// Answers a saved request over the open socket, or over HTTP when there is none.
     public func answer(_ id: String, _ decision: String) async {
         serverRequests.removeAll { $0.id == id }
+        requestFrames += 1
         let frame = ClientFrame.decision(requestID: id, decision: decision, feedback: nil)
         if let socket {
             await reply(frame, on: socket)
@@ -295,10 +299,13 @@ public final class ChatModel {
         switch frame {
         case .session(let id, let requests):
             if selectedSessionID == nil { selectedSessionID = id }
+            requestFrames += 1
             serverRequests = requests
         case .request(let request):
+            requestFrames += 1
             if !serverRequests.contains(where: { $0.id == request.id }) { serverRequests.append(request) }
         case .requestResolved(let id):
+            requestFrames += 1
             serverRequests.removeAll { $0.id == id }
         case .delta(let text):
             #if BT_DIAGNOSTICS

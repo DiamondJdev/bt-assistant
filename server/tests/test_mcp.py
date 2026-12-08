@@ -142,3 +142,12 @@ def test_without_an_agent_token_setting_only_conversation_tokens_work(client, db
     monkeypatch.setattr(config, '_config', replace(config.get_config(), mcp_token=None))
     assert rpc(client, AGENT, 'tools/list').status_code == 401
     assert rpc(client, '', 'tools/list').status_code == 401
+
+
+def test_queued_summary_keeps_identifying_fields_and_hides_the_id(client, db):
+    result = call(client, AGENT, 'memory_write', {'body': 'x' * 2000, 'description': 'D.', 'name': 'keep-visible'})
+    [row] = db.pending_requests()
+    assert 'name=keep-visible' in row.summary
+    assert len(row.summary) <= 500
+    # The agent must not learn an id it could answer itself.
+    assert row.id not in text(result)

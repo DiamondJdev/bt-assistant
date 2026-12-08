@@ -32,8 +32,10 @@ class Answer:
 
 # Runs a queued agent call with its saved arguments. The result goes nowhere: the agent has moved on.
 async def run_queued(row: RequestRow) -> None:
-	from bt.tools.registry import _REGISTRY, default_context, run_tool
+	from bt.tools.registry import _REGISTRY, default_context, load_builtins, run_tool
 
+	# After a restart nothing else may have loaded the registry yet.
+	load_builtins()
 	spec = _REGISTRY.get(row.kind)
 	if spec is None or row.arguments is None:
 		log.warning("queued request has no tool id=%s", row.id)

@@ -71,6 +71,17 @@ struct ChatModelTests {
         #expect(factory.made.isEmpty)
     }
 
+    @Test func aSlowRequestListDoesNotUndoNewerSocketFrames() async throws {
+        api.pendingRequests = [Self.request]
+        api.requestsDelay = .milliseconds(300)
+        let model = makeModel()
+        let socket = await sendHi(model)
+        // The socket says r1 was answered while the older list is still loading.
+        socket.push(.requestResolved(id: "r1"))
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(model.serverRequests.isEmpty)
+    }
+
     @Test func requestLabelsNameTheAsker() {
         #expect(BTLive.requestLabel(Self.request) == "Claude asks to run Bash")
         let agent = ServerRequest(id: "r2", conversationID: nil, provider: "mcp", kind: "memory_write", summary: "", createdAt: 1)
@@ -532,8 +543,13 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
 private final class FakeChatAPI: ChatAPI, @unchecked Sendable {
     var pendingRequests: [ServerRequest] = []
     var answers: [(String, String)] = []
+    var requestsDelay: Duration = .zero
 
-    func requests() async throws -> [ServerRequest] { pendingRequests }
+    func requests() async throws -> [ServerRequest] {
+        let snapshot = pendingRequests
+        try await Task.sleep(for: requestsDelay)
+        return snapshot
+    }
     func answer(requestID: String, decision: String, feedback: String?) async throws {
         answers.append((requestID, decision))
     }

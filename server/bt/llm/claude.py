@@ -33,7 +33,7 @@ from bt.config import get_config
 from bt.llm.claude_tools import PREFIX, bt_mcp_server
 from bt.llm.provider import Conversation, EventStream, Failure, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
 from bt.llm.status import STATUS, ProviderStatus
-from bt.llm.tool_catalog import SUMMARY_CHARS
+from bt.llm.tool_catalog import summarize
 from bt.llm.telemetry import CallMetrics
 from bt.personality.system_prompt import render_system_prompt
 
@@ -90,7 +90,7 @@ def ask_owner(conversation_id: str) -> CanUseTool:
 	async def can_use_tool(tool_name: str, input: dict[str, Any], context: Any) -> PermissionResultAllow | PermissionResultDeny:
 		if tool_name.startswith(PREFIX):
 			return PermissionResultAllow()
-		summary = f"{tool_name} {json.dumps(input, sort_keys=True, default=str)}"[:SUMMARY_CHARS]
+		summary = summarize(tool_name, input)
 		answer = await APPROVALS.ask(conversation_id, "claude", tool_name, summary)
 		if answer.decision in ("accept", "accept_for_session"):
 			return PermissionResultAllow()
