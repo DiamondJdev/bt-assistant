@@ -1,6 +1,6 @@
 # BT
 
-BT is a voice-native personal assistant with a personality inspired by BT-7274 from *Titanfall 2*. It answers through OpenAI by default, falls back to Ollama when an OpenAI call fails before output begins, and keeps transcripts in SQLite. Set `BT_LLM_PROVIDER=ollama` to run the model locally through Ollama instead; in that mode BT escalates a turn to OpenAI when asked or when the local response fails.
+BT is a voice-native personal assistant with a personality inspired by BT-7274 from *Titanfall 2*. Text chat answers through your Claude subscription: BT runs the official `claude` CLI through the Claude Agent SDK, so no API key is involved. Set `BT_LOCAL=1` to answer through Ollama instead, which voice needs. Transcripts are kept in SQLite.
 
 This repository is a monorepo. `server/` holds the FastAPI server with text chat, an optional voice pipeline, and a browser client for foreground use on macOS and iOS. `apple/` holds the native macOS app shell and shared Swift package. Editor plugins (`editors/`) are planned; see [the monorepo plan](docs/superpowers/plans/2026-10-19-monorepo-and-mac-client.md). See [the design document](docs/DESIGN.md) for the architecture, routing policy, and future direction.
 
@@ -12,18 +12,16 @@ flowchart LR
     BT[BT Server]
     STT["Speech-to-text"]
     RequestTranscript[("Transcript<br/>Request + history")]
-    OpenAI["OpenAI (default)"]
-    Ollama["Ollama local model"]
+    Claude["Claude (default)"]
+    Ollama["Ollama (BT_LOCAL=1)"]
     ResponseTranscript[("Transcript<br/>Stored response")]
     TTS[Text-to-speech]
 
     Client --> BT --> STT --> RequestTranscript
-    RequestTranscript --> OpenAI
+    RequestTranscript --> Claude
     RequestTranscript -.-> Ollama
-    Ollama -.->|escalate when needed| OpenAI
-    OpenAI -.->|fallback before output begins| Ollama
+    Claude --> ResponseTranscript
     Ollama --> ResponseTranscript
-    OpenAI --> ResponseTranscript
     ResponseTranscript --> TTS --> Client
 ```
 
@@ -31,8 +29,8 @@ flowchart LR
 
 The text conversational core is ready for development use. The voice pipeline is available behind an opt-in setting.
 
-- [x] Chat through OpenAI by default, or locally through Ollama
-- [x] OpenAI-to-Ollama fallback, with optional cloud escalation in Ollama mode
+- [x] Chat through your Claude subscription by default, or locally through Ollama with `BT_LOCAL=1`
+- [x] Resumable Claude sessions that survive a server restart
 - [x] SQLite-backed session transcripts
 - [x] Optional speech-to-text and text-to-speech pipeline
 - [x] Developer dashboard for live transcripts
@@ -48,8 +46,8 @@ The text conversational core is ready for development use. The voice pipeline is
 
 - Python 3.11 to 3.14 (`ctranslate2` has no 3.15 wheels yet; use `uv sync --python 3.14` if uv picks a newer one)
 - [uv](https://docs.astral.sh/uv/)
-- An OpenAI API key in `OPENAI_API_KEY`, for the default OpenAI mode
-- For Ollama mode or local fallback: [Ollama](https://ollama.com/) running locally and a chat model that matches `BT_OLLAMA_MODEL`
+- The [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) (`claude`) signed in to a Claude subscription. No API key is needed.
+- For `BT_LOCAL=1` and voice: [Ollama](https://ollama.com/) running locally and a chat model that matches `BT_OLLAMA_MODEL`
 
 Voice mode also needs FFmpeg, PortAudio, and Piper. The Nix development shell provides these dependencies.
 
@@ -66,7 +64,13 @@ nix develop ./nix
 uv sync
 ```
 
-For Ollama mode or local fallback from OpenAI, ensure the Ollama service is running, then pull a model. For example:
+Sign in to Claude once, as the user that runs BT:
+
+```sh
+claude auth login
+```
+
+For `BT_LOCAL=1`, ensure the Ollama service is running, then pull a model. For example:
 
 ```sh
 ollama pull qwen2.5:14b
@@ -78,12 +82,10 @@ Create your local configuration:
 cp .env.example .env
 ```
 
-In `.env`, set your OpenAI key, or switch to Ollama and name the model you pulled:
+For Claude, `.env` needs nothing. To use Ollama instead, set `BT_LOCAL=1` and name the model you pulled:
 
 ```dotenv
-OPENAI_API_KEY=sk-...
-# or
-BT_LLM_PROVIDER=ollama
+BT_LOCAL=1
 BT_OLLAMA_MODEL=qwen2.5:14b
 ```
 
@@ -148,7 +150,7 @@ The client supports typed chat, saved conversations, foreground push-to-talk and
 
 For the NixOS service, private Tailscale HTTPS, backup/restore steps and deployment checks, follow [the deployment guide](docs/DEPLOYMENT.md). The service remains bound to loopback behind Tailscale Serve. Developer mode is not needed by the browser client.
 
-`GET /health` reports process availability. Authenticated `GET /ready` checks storage. In Ollama mode it also checks that Ollama is reachable and the model is installed. In OpenAI mode it checks only that the provider is configured; it does not call OpenAI, so a bad key or missing model access shows up on the first reply. Run one server process; conversation leases are process-local.
+`GET /health` reports process availability. Authenticated `GET /ready` checks storage and the active provider. For Claude it runs `claude --version` and `claude auth status` (cached for five minutes) and reports a signed-out or missing CLI as unavailable. For Ollama it checks that Ollama is reachable and the model is installed. It never makes a model call. Run one server process; conversation leases are process-local.
 
 ## Native macOS client
 
@@ -162,11 +164,12 @@ Copy [server/.env.example](server/.env.example) to `server/.env`; all options ha
 
 | Setting | Purpose | Default |
 | --- | --- | --- |
-| `BT_LLM_PROVIDER` | Primary model provider, `openai` or `ollama` | `openai` if `OPENAI_API_KEY` is set, otherwise `ollama` |
+| `BT_LOCAL` | Answer through Ollama instead of Claude when set to `1`; voice requires it | off |
+| `BT_CLAUDE_BIN` | Path to the `claude` CLI | `claude` |
+| `BT_CLAUDE_MODEL` | Claude model; unset uses the CLI default | none |
+| `BT_CLAUDE_CWD` | Working directory for Claude sessions | `claude-home` |
 | `BT_OLLAMA_URL` | Ollama server URL | `http://127.0.0.1:11434` |
 | `BT_OLLAMA_MODEL` | Local chat model | `qwen3:8b` |
-| `OPENAI_API_KEY` | Required in OpenAI mode; enables escalation in Ollama mode | none |
-| `BT_OPENAI_MODEL` | OpenAI model | `gpt-5.6-luna` |
 | `BT_HOST` | Server bind address (see [Remote access](#remote-access-over-tailscale)) | `127.0.0.1` |
 | `BT_DB_PATH` | SQLite transcript database path | `bt.sqlite3` |
 | `BT_VOICE` | Enable voice mode when set to `1` | off |
@@ -177,11 +180,13 @@ Copy [server/.env.example](server/.env.example) to `server/.env`; all options ha
 
 ## Model routing
 
-`BT_LLM_PROVIDER` picks the model for both text and voice. It is read at startup, so restart BT after changing it. Case and surrounding spaces are ignored. If it is unset, BT uses OpenAI when `OPENAI_API_KEY` is set and Ollama when it is not, so an existing Ollama-only install keeps working after an upgrade. BT refuses to start if the value is not `openai` or `ollama`, or if OpenAI mode has no `OPENAI_API_KEY`.
+`BT_LOCAL` picks the model for text. It is read at startup, so restart BT after changing it. Voice runs on Ollama only, so BT refuses to start with `BT_VOICE=1` unless `BT_LOCAL=1` is also set.
 
-In OpenAI mode every turn starts on the configured OpenAI model. If the call fails or returns an empty reply before output reaches the client, BT tries the configured Ollama model. This applies to text and voice. Ollama must be running with `BT_OLLAMA_MODEL` installed. Each user turn switches providers at most once; if both fail, the request fails. Tool continuations stay on the selected fallback provider. BT does not retry failed streams after visible text or voice content/tool-call output begins, including output from earlier completions in the same turn. Completed text tool results stay in the retry context; fallback does not rerun those tool handlers.
+By default every text turn goes to Claude through the Agent SDK, using your subscription. BT never reads `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` and refuses to start if either is set, so a stray key cannot move you onto per-token billing. Each conversation keeps a Claude session that BT resumes after a restart. If Claude hits a usage limit or is signed out, the reply says so; BT does not switch to another model on its own.
 
-In Ollama mode BT answers locally and escalates to OpenAI when you ask it to "think harder," "use your best model," or "escalate," or when the local response is malformed or the Ollama request fails. Escalation needs `OPENAI_API_KEY`. This mode is not a privacy mode: escalated turns still go to OpenAI.
+Claude runs with its own tools and settings turned off. It can use only BT's tools (memory, skills and the app's client tools).
+
+With `BT_LOCAL=1` BT answers through Ollama. Nothing leaves your machine, and there is no cloud escalation.
 
 ## Project layout
 
@@ -190,7 +195,7 @@ In Ollama mode BT answers locally and escalates to OpenAI when you ask it to "th
 - `apple/BTMac/` — macOS app entry point and sandbox entitlements
 - `server/bt/client/` — browser chat, push-to-talk and saved conversations
 - `server/bt/gateway/` — HTTP gateway, same-origin check and health endpoints
-- `server/bt/llm/` — local/cloud model routing
+- `server/bt/llm/` — chat providers (Claude, Ollama), sessions and turns
 - `server/bt/voice/`, `server/bt/stt/`, and `server/bt/tts/` — optional voice pipeline
 - `server/bt/transcript/` — SQLite-backed sessions and turns
 - `server/bt/personality/SOUL.md` — personality source used to build the system prompt

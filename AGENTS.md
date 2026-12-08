@@ -1,6 +1,6 @@
 # BT agent guide
 
-BT is a local-first personal assistant. The Python/FastAPI hub handles chat through OpenAI by default (or Ollama with `BT_LLM_PROVIDER=ollama`, which keeps OpenAI escalation), SQLite transcripts, and streaming voice.
+BT is a local-first personal assistant. The Python/FastAPI hub handles text chat through the owner's Claude subscription by default, using the Claude Agent SDK to drive the official `claude` CLI (Ollama with `BT_LOCAL=1`, which voice requires), SQLite transcripts, and streaming voice. No API keys are used, and startup refuses `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`.
 
 See `README.md` for setup and `docs/DESIGN.md` for design context.
 
@@ -16,7 +16,11 @@ Paths below are relative to `server/`.
 | --- | --- |
 | `bt/main.py`, `bt/dev_entry.py`, `bt/config.py` | Startup and environment configuration |
 | `bt/gateway/` | HTTP API and route mounting |
-| `bt/llm/` | Text model calls and local/cloud routing |
+| `bt/llm/provider.py` | Provider, session and event types |
+| `bt/llm/turns.py` | One chat turn: `prepare_turn`, `run_turn`, `answer_turn` |
+| `bt/llm/claude.py`, `bt/llm/ollama.py` | `ClaudeProvider` (Agent SDK) and `OllamaProvider` |
+| `bt/llm/sessions.py` | `SESSIONS`: one live provider session per conversation |
+| `bt/llm/status.py` | `STATUS`: provider readiness from the CLI, cached |
 | `bt/transcript/` | SQLite sessions and conversation history |
 | `bt/voice/` | Streaming voice pipeline, WebSocket audio, and transcript persistence |
 | `bt/stt/`, `bt/tts/` | Direct speech recognition and playback helpers |
@@ -35,6 +39,8 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - `swift test --package-path apple/BTKit` failing in CodeSign with "resource fork, Finder information, or similar detritus not allowed": macOS keeps adding a FinderInfo xattr under `~/Documents`. Build outside it: add `--scratch-path /tmp/btkit-build`.
 - EventKit gives an occurrence a new `calendarItemIdentifier` when it's edited alone (`.thisEvent`) and gives later occurrences a new one after a `.futureEvents` split. Find events again by identifier plus occurrence date after every save; never keep identifiers across edits.
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
+- Claude sessions must keep `setting_sources=[]` and `tools=[]`, or the owner's own Claude Code settings and built-in tools load into BT.
+- Tests block the real `claude` binary through `BT_CLAUDE_BIN`; record new fixtures with `scripts/record_claude_fixture.py` and scrub them before committing.
 - Claude Code agent worktrees branch from `main`, not the current branch. Reset a fresh worktree onto the intended base before building on it.
 - Checking SwiftUI screens offscreen with `ImageRenderer` leaves `ScrollView`s blank and draws `TextField`s as yellow boxes. Check those in the running app.
 

@@ -21,8 +21,8 @@ The systemd unit itself is not shipped from this repo — it lives in the host's
    BT_OLLAMA_MODEL=qwen3:8b
    BT_WHISPER_DEVICE=cpu
    BT_WHISPER_COMPUTE=int8
-   # Optional cloud fallback:
-   # OPENAI_API_KEY=...
+   # Answers through Ollama instead of Claude (required for voice):
+   # BT_LOCAL=1
    ```
 
    Install the selected Ollama model before starting BT. Whisper's faster-whisper backend uses CPU or CUDA; an AMD GPU used by Ollama does not automatically accelerate Whisper. The first voice startup downloads Whisper, Piper and VAD assets into the service's writable cache. Allow network access during this setup.
