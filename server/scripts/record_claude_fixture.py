@@ -32,16 +32,22 @@ from bt.llm.turns import run_turn
 from bt.tools.registry import default_context
 
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-ACCOUNT_FIELDS = {
+FIXED = {
 	"email": "pilot@example.invalid", "orgId": "org-placeholder", "orgName": "Org Placeholder",
 	"signature": "",  # opaque thinking signatures
+	# Plan usage and cost.
+	"rate_limit_info": {"status": "allowed", "resetsAt": 1800000000, "rateLimitType": "five_hour"},
+	"total_cost_usd": 0,
+	"modelUsage": {},
+	"model_usage_since_last_result": {},
+	"costUSD": 0,
 }
 OTHER_SESSION = "00000000-0000-4000-8000-00000000ffff"
 # What the CLI found installed on the recording machine; tests never need it.
 INVENTORY = {"slash_commands", "terminal_slash_commands", "skills", "agents", "plugins", "capabilities"}
 # Machine paths, account state and plan usage.
 LOCAL_ONLY = {
-	"memory_paths", "messaging_socket_path", "startup_timing", "diagnostics", "credential_expires_at",
+	"messaging_socket_path", "startup_timing", "diagnostics", "credential_expires_at",
 	"unifiedWindows", "utilization", "overageStatus", "overageDisabledReason", "isUsingOverage",
 }
 
@@ -90,12 +96,12 @@ def scrub(rows: list[dict[str, Any]], cwd: str) -> list[dict[str, Any]]:
 	first: list[str] = []
 
 	def walk(value: Any, key: str | None = None) -> Any:
+		if key in FIXED:
+			return FIXED[key]
 		if isinstance(value, dict):
 			return {k: [] if k in INVENTORY else walk(v, k) for k, v in value.items() if k not in LOCAL_ONLY}
 		if isinstance(value, list):
 			return [walk(v) for v in value]
-		if key in ACCOUNT_FIELDS:
-			return ACCOUNT_FIELDS[key]
 		if key == "session_id" and isinstance(value, str) and UUID.match(value):
 			first[:] = first or [value]
 			return value if value == first[0] else OTHER_SESSION

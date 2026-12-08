@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import warnings
 from collections.abc import Callable
@@ -39,6 +40,10 @@ log = logging.getLogger("bt.llm")
 DENIED = "BT does not allow that tool."
 USAGE_LIMIT = "Claude's usage limit was reached."
 AUTH_FAILED = "Claude rejected the sign-in."
+OTHER_ERROR = "Claude returned an error."
+# The CLI's own memory would keep facts from BT's chats outside BT.
+NO_AUTO_MEMORY_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+NO_AUTO_MEMORY_SETTINGS = json.dumps({"autoMemoryEnabled": False})
 
 # Intended: BT's own tools are pre-approved; can_use_tool only turns away everything else.
 warnings.filterwarnings("ignore", category=CanUseToolShadowedWarning)
@@ -63,7 +68,15 @@ def claude_options(
 		cli_path=cfg.claude_bin,
 		cwd=cfg.claude_cwd,
 		model=cfg.claude_model,
+		env=NO_AUTO_MEMORY_ENV,
+		settings=NO_AUTO_MEMORY_SETTINGS,
+		stderr=_drop_stderr,
 	)
+
+
+# CLI stderr can carry account or prompt text, so it never reaches the logs.
+def _drop_stderr(line: str) -> None:
+	return None
 
 
 # Phase 3 replaces this with saved approvals.
@@ -75,12 +88,16 @@ async def deny_unlisted(tool_name: str, input: dict[str, Any], context: Any) -> 
 
 def _failure(result: ResultMessage, reset_at: float | None, limited: bool) -> Failure:
 	if result.api_error_status == 429 or limited:
-		STATUS.mark_limited("claude", reset_at)
+		if reset_at is None:
+			# A limit with no reset time would never clear; re-check status instead.
+			STATUS.invalidate("claude")
+		else:
+			STATUS.mark_limited("claude", reset_at)
 		return Failure("usage_limit", USAGE_LIMIT, True, reset_at)
 	if result.api_error_status in (401, 403):
 		STATUS.invalidate("claude")
 		return Failure("auth", AUTH_FAILED, False)
-	return Failure("other", result.subtype, True)
+	return Failure("other", OTHER_ERROR, True)
 
 
 class ClaudeSession:
@@ -113,15 +130,24 @@ class ClaudeSession:
 		return self._events
 
 	async def start_turn(self, turn: TurnInput, io: TurnIO) -> None:
+		# The last turn's result never came; a late one would end this turn.
+		desync = self._in_turn
+		self.dead = self.dead or desync
 		self._begin_turn_state()
 		self.io = io
 		self._in_turn = True
 		if io.telemetry:
 			self._call = io.telemetry.start_call(SimpleNamespace(key="claude", model=self._model))
 		if self.dead or self._client is None:
-			await self._end(TurnEnd("failed", Failure("crashed", "SessionDead", True)), "error")
+			reason = "SessionDesync" if desync else "SessionDead"
+			await self._end(TurnEnd("failed", Failure("crashed", reason, True)), "error")
 			return
-		await self._client.query("\n\n".join(p for p in (turn.preamble, turn.text, turn.note) if p))
+		try:
+			await self._client.query("\n\n".join(p for p in (turn.preamble, turn.text, turn.note) if p))
+		except Exception as exc:
+			self.dead = True
+			log.warning("claude send failed error_type=%s", type(exc).__name__)
+			await self._end(TurnEnd("failed", Failure("crashed", type(exc).__name__, True)), "error")
 
 	# The CLI answers an interrupt with a result, which becomes this turn's only TurnEnd.
 	async def interrupt(self) -> None:
@@ -201,12 +227,16 @@ class ClaudeSession:
 			self._events.put(TextDelta(item, self._offsets[item], text))
 			self._offsets[item] += len(text)
 
+	# Queues the TurnEnd before telemetry, so a failed publish cannot lose it.
 	async def _end(self, end: TurnEnd, status: str) -> None:
 		self._in_turn = False
-		if self._call and self.io.telemetry:
-			self._call.finish(status)
-			await self.io.telemetry.publish()
 		self._events.put(end)
+		if self._call and self.io.telemetry:
+			try:
+				self._call.finish(status)
+				await self.io.telemetry.publish()
+			except Exception as exc:
+				log.warning("claude telemetry publish failed error_type=%s", type(exc).__name__)
 
 
 class ClaudeProvider:

@@ -14,7 +14,7 @@ from bt.llm import claude as claude_mod
 from bt.llm import status as status_mod
 from bt.llm.claude import ClaudeProvider, claude_options, deny_unlisted
 from bt.llm.claude_tools import bt_mcp_server
-from bt.llm.provider import Conversation, TurnFailed, TurnInput, TurnIO
+from bt.llm.provider import Conversation, TurnEnd, TurnFailed, TurnInput, TurnIO
 from bt.llm.status import STATUS
 from bt.llm.telemetry import TurnMetrics
 from bt.llm.turns import run_turn
@@ -104,6 +104,14 @@ def test_claude_options_isolate_the_session():
 	assert options.plugins == []
 	assert options.cli_path == config.get_config().claude_bin
 	assert options.permission_mode == 'default'
+	assert options.include_partial_messages is True
+	assert options.model == config.get_config().claude_model
+	assert options.cwd == config.get_config().claude_cwd
+	assert options.resume is None
+	# The CLI's own memory would keep conversation facts outside BT.
+	assert options.env['CLAUDE_CODE_DISABLE_AUTO_MEMORY'] == '1'
+	assert json.loads(options.settings) == {'autoMemoryEnabled': False}
+	assert options.stderr is not None and options.stderr('cli says something') is None
 	assert options.mcp_servers == {'bt': server}
 	assert allowed and all(name.startswith('mcp__bt__') for name in allowed)
 	assert 'mcp__bt__memory_search' in options.allowed_tools
@@ -297,3 +305,91 @@ async def test_auth_error_is_not_retryable(tmp_path):
 	finally:
 		await session.close()
 	assert caught.value.failure.kind == 'auth' and caught.value.failure.retryable is False
+
+
+async def end_of(session):
+	async for event in session.events():
+		if isinstance(event, TurnEnd):
+			return event
+
+
+@sync
+async def test_telemetry_failure_still_ends_the_turn(tmp_path):
+	async def broken(snapshot):
+		raise ConnectionError('socket gone')
+
+	fixture = write_fixture(tmp_path / 'plain.ndjson', [INIT, *stream_text('Hi.'), result()])
+	transport = ReplayTransport(fixture)
+	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', None), None)
+	try:
+		io = TurnIO(telemetry=TurnMetrics('t1', on_update=broken))
+		result_ = await asyncio.wait_for(run_turn(session, 'claude', TurnInput('Hi', 'n', []), io, None), 5)
+	finally:
+		await session.close()
+	assert result_.text == 'Hi.'
+
+
+@sync
+async def test_a_turn_started_over_an_open_turn_kills_the_session(tmp_path):
+	fixture = write_fixture(tmp_path / 'open.ndjson', [INIT, *stream_text('Still going'), {'replay': 'wait_interrupt'}])
+	transport = ReplayTransport(fixture)
+	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', None), None)
+	try:
+		await session.start_turn(TurnInput('One', 'n', []), TurnIO())
+		await session.start_turn(TurnInput('Two', 'n', []), TurnIO())
+		end = await asyncio.wait_for(end_of(session), 5)
+	finally:
+		await session.close()
+	assert end.status == 'failed' and end.failure.kind == 'crashed' and end.failure.message == 'SessionDesync'
+	assert session.dead is True
+
+
+class BrokenPipeTransport(ReplayTransport):
+	async def write(self, data):
+		if '"type": "user"' in data:
+			raise OSError('pipe closed')
+		await super().write(data)
+
+
+@sync
+async def test_a_failed_send_is_a_typed_crash():
+	telemetry = TurnMetrics('t1')
+	transport = BrokenPipeTransport(FIXTURES / 'text.ndjson')
+	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', None), None)
+	try:
+		with pytest.raises(TurnFailed) as caught:
+			io = TurnIO(telemetry=telemetry)
+			await asyncio.wait_for(run_turn(session, 'claude', TurnInput('Hi', 'n', []), io, None), 5)
+	finally:
+		await session.close()
+	assert (caught.value.failure.kind, caught.value.failure.message) == ('crashed', 'OSError')
+	assert session.dead is True
+	assert telemetry.calls[0].values['status'] == 'error'
+
+
+@sync
+async def test_other_errors_carry_a_fixed_message(tmp_path):
+	fixture = write_fixture(tmp_path / 'other.ndjson', [INIT, result(is_error=True, subtype='error_during_execution')])
+	transport = ReplayTransport(fixture)
+	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', None), None)
+	try:
+		with pytest.raises(TurnFailed) as caught:
+			await run_turn(session, 'claude', TurnInput('Hi', 'n', []), TurnIO(), None)
+	finally:
+		await session.close()
+	assert (caught.value.failure.kind, caught.value.failure.message) == ('other', 'Claude returned an error.')
+
+
+@sync
+async def test_usage_limit_without_a_reset_time_is_not_kept(tmp_path):
+	fixture = write_fixture(tmp_path / 'limit.ndjson', [INIT, result(is_error=True, api_error_status=429)])
+	transport = ReplayTransport(fixture)
+	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', None), None)
+	try:
+		with pytest.raises(TurnFailed) as caught:
+			await run_turn(session, 'claude', TurnInput('Hi', 'n', []), TurnIO(), None)
+	finally:
+		await session.close()
+	assert caught.value.failure.kind == 'usage_limit' and caught.value.failure.reset_at is None
+	assert 'claude' not in STATUS._limited
+	assert (await STATUS.get('claude')).status == 'ready'
