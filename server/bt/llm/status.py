@@ -128,6 +128,9 @@ class StatusBoard:
 		self._limited[key] = reset_at
 		self._cache.pop(key, None)
 
+	def clear_limited(self, key: str) -> None:
+		self._limited.pop(key, None)
+
 	async def active(self) -> list[ProviderStatus]:
 		return [await self.get(get_config().active_provider)]
 

@@ -1,5 +1,6 @@
 import asyncio
 import functools
+import sqlite3
 
 import pytest
 
@@ -277,3 +278,26 @@ async def test_fresh_open_failure_after_a_bad_resume_raises(monkeypatch, db):
         await _ask(db, sid, 'now')
     assert provider.opened == ['gone', None]
     assert db.native_ref(sid, 'claude') is None
+
+
+@sync
+async def test_ref_write_failure_keeps_the_reply(monkeypatch, db):
+    _, manager = _install(monkeypatch, _reply('One'))
+    sid = db.new_session()
+
+    def broken(*args):
+        raise sqlite3.OperationalError('database is locked')
+    monkeypatch.setattr(db, 'set_native_ref', broken)
+    assert (await _ask(db, sid, 'a')).text == 'One'
+    await manager.close_all()
+
+
+@sync
+async def test_preamble_is_not_capped_at_200_turns(monkeypatch, db):
+    provider, manager = _install(monkeypatch, _reply('One'))
+    sid = db.new_session()
+    for i in range(250):
+        db.add_turn(sid, 'user' if i % 2 == 0 else 'bt', f'turn-{i}')
+    await _ask(db, sid, 'a')
+    assert 'turn-0\n' in provider.turns[0].preamble
+    await manager.close_all()

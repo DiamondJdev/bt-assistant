@@ -203,6 +203,7 @@ class ClaudeSession:
 				await self._end(TurnEnd("interrupted"), "cancelled")
 			elif not message.is_error:
 				self.native_ref = message.session_id
+				STATUS.clear_limited("claude")
 				await self._end(TurnEnd("completed"), "completed")
 			else:
 				failure = _failure(message, self._reset_at, self._limited)

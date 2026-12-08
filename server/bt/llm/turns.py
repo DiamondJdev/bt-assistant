@@ -21,6 +21,7 @@ log = logging.getLogger("bt.llm.turns")
 INTERRUPT_DRAIN_SECS = 5
 # Failures that can mean a stale resume ref; limits and sign-in are not.
 RETRY_KINDS = ("crashed", "other")
+PREAMBLE_TURNS = 10_000
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,7 @@ async def run_turn(
 					raise TurnFailed(Failure("other", "interrupted", True), bool(parts or tools))
 				text = "".join(parts).strip()
 				if not text:
-					raise TurnFailed(Failure("other", "Claude returned an empty reply.", True), bool(tools))
+					raise TurnFailed(Failure("other", "The model returned an empty reply.", True), bool(tools))
 				return TurnResult(text, provider_key, tuple(tools))
 	except TurnFailed:
 		raise
@@ -127,7 +128,11 @@ async def answer_turn(
 			turn = replace(turn, preamble=await _preamble(store, session_id))
 			result = await run_turn(session, key, turn, io, on_delta)
 		if session.native_ref:
-			await asyncio.to_thread(store.set_native_ref, session_id, key, session.native_ref)
+			try:
+				await asyncio.to_thread(store.set_native_ref, session_id, key, session.native_ref)
+			except Exception as exc:
+				# The reply is done; a lost ref only means the next restart starts fresh.
+				log.warning("could not save the resume ref error_type=%s", type(exc).__name__)
 		return result
 	except TurnFailed:
 		raise
@@ -140,5 +145,6 @@ async def answer_turn(
 
 
 async def _preamble(store: TranscriptStore, session_id: str) -> str | None:
-	earlier = await asyncio.to_thread(store.history, session_id)
+	# The byte budget trims; the row limit only bounds the read.
+	earlier = await asyncio.to_thread(store.history, session_id, PREAMBLE_TURNS)
 	return history_preamble(earlier[:-1])

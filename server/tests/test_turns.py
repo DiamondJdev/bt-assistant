@@ -102,7 +102,7 @@ def test_empty_reply_is_a_failure():
     _, go = _run([[TextDelta('m1', 0, '  '), TurnEnd('completed')]])
     with pytest.raises(TurnFailed) as err:
         asyncio.run(go())
-    assert err.value.failure == Failure('other', 'Claude returned an empty reply.', True)
+    assert err.value.failure == Failure('other', 'The model returned an empty reply.', True)
     assert not err.value.output
 
 

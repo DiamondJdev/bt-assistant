@@ -29,7 +29,7 @@ def _registry_tool(spec: ToolSpec, ctx: ToolContext) -> SdkMcpTool[Any]:
 	return tool(spec.name, spec.description, schema)(handler)
 
 
-def _client_tool(declared: dict[str, Any], ctx: ToolContext, io: Callable[[], TurnIO]) -> SdkMcpTool[Any]:
+def _client_tool(declared: dict[str, Any], io: Callable[[], TurnIO]) -> SdkMcpTool[Any]:
 	fn = declared["function"]
 	name = fn["name"]
 	schema = fn.get("parameters") or {"type": "object", "properties": {}}
@@ -39,7 +39,6 @@ def _client_tool(declared: dict[str, Any], ctx: ToolContext, io: Callable[[], Tu
 		if call_client is None:
 			return _text(f"{name} is not available right now.")
 		content = await call_client(str(uuid4()), name, json.dumps(args))
-		ctx.used.append(name)
 		return _text(content)
 
 	return tool(name, fn.get("description", ""), schema)(handler)
@@ -52,5 +51,5 @@ def bt_mcp_server(
 	if ctx is not None:
 		load_builtins()
 		tools = [_registry_tool(spec, ctx) for spec in specs()]
-		tools += [_client_tool(t, ctx, io) for t in client_tools]
+		tools += [_client_tool(t, io) for t in client_tools]
 	return create_sdk_mcp_server(SERVER, tools=tools), [PREFIX + t.name for t in tools]

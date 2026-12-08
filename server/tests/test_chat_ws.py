@@ -215,7 +215,7 @@ def test_usage_limit_is_reported_with_reset_time(client, monkeypatch):
         ws.send_json({'type': 'message', 'text': 'Hi'})
         error = ws.receive_json()
     assert error['type'] == 'error' and error['reset_at'] == reset
-    assert error['message'].startswith('Claude is limited until ')
+    assert error['message'] == "Claude's usage limit was reached."
 
 
 def test_usage_limit_without_reset_time_has_a_plain_message(client, monkeypatch):

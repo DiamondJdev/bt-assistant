@@ -24,3 +24,10 @@ def test_long_history_keeps_the_newest_turns():
     assert result.startswith('Older messages were left out.')
     assert '99 ' in result
     assert len(result.encode()) <= 2000 + 100
+
+
+def test_oversized_turn_is_skipped_and_older_turns_kept():
+    turns = [_turn('user', 'Hi'), _turn('bt', 'x' * 5000), _turn('user', 'Weather?')]
+    result = history_preamble(turns, limit_bytes=1000)
+    assert result.startswith('Older messages were left out.')
+    assert 'Pilot: Hi\nPilot: Weather?' in result

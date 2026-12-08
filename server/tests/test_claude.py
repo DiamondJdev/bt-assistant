@@ -190,7 +190,6 @@ async def test_client_tool_goes_through_call_client(tmp_path):
 		await session.close()
 	assert calls == [('calendar_list', {'day': 'today'})]
 	assert transport.tool_results == ['Dentist at 3pm.']
-	assert ctx.used == ['calendar_list']
 
 
 @sync
@@ -393,3 +392,15 @@ async def test_usage_limit_without_a_reset_time_is_not_kept(tmp_path):
 	assert caught.value.failure.kind == 'usage_limit' and caught.value.failure.reset_at is None
 	assert 'claude' not in STATUS._limited
 	assert (await STATUS.get('claude')).status == 'ready'
+
+
+@sync
+async def test_completed_turn_clears_a_usage_limit():
+	STATUS.mark_limited('claude', 4_000_000_000)
+	transport = ReplayTransport(FIXTURES / 'text.ndjson')
+	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', None), None)
+	try:
+		await run_turn(session, 'claude', TurnInput('Hi', 'n', []), TurnIO(), None)
+	finally:
+		await session.close()
+	assert 'claude' not in STATUS._limited

@@ -6,7 +6,6 @@ import asyncio
 import json
 import logging
 import re
-from datetime import datetime
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
@@ -46,10 +45,8 @@ def failure_reply(exc: BaseException) -> tuple[str, dict[str, Any]]:
 		return FAILED, {}
 	if failure.kind == "auth":
 		return SIGNED_OUT, {}
-	if failure.reset_at is None:
-		return LIMITED, {}
-	at = datetime.fromtimestamp(failure.reset_at).strftime("%I:%M %p").lstrip("0")
-	return f"Claude is limited until {at}.", {"reset_at": failure.reset_at}
+	# The client formats reset_at in its own time zone.
+	return LIMITED, ({} if failure.reset_at is None else {"reset_at": failure.reset_at})
 
 
 def _not_blank(value: str) -> str:
