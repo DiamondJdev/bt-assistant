@@ -13,6 +13,7 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from bt.config import CONFIG
+from bt.llm.status import STATUS, ProviderStatus
 from bt.llm.streaming import completion_kwargs, stream_complete
 from bt.llm.telemetry import CallMetrics, TurnMetrics
 from bt.llm.provider import Conversation, EventStream, Failure, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
@@ -263,5 +264,5 @@ class OllamaProvider:
 	async def open_session(self, conv: Conversation, resume_ref: str | None) -> OllamaSession:
 		return OllamaSession(conv)
 
-	async def status(self) -> None:
-		raise NotImplementedError("Provider status arrives with Task 3")
+	async def status(self) -> ProviderStatus:
+		return await STATUS.get("ollama")

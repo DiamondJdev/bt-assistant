@@ -1,15 +1,20 @@
 import asyncio
+import os
 from dataclasses import replace
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from bt import config
 from bt.gateway import gateway
 from bt.llm import turns
 from bt.llm.provider import TextDelta, TurnEnd
+from bt.llm.status import STATUS
 from bt.transcript.store import TranscriptStore
 from fakes.provider import FakeProvider
+
+FAKE_CLAUDE = os.path.join(os.path.dirname(__file__), 'fakes', 'claude')
 
 
 @pytest.fixture
@@ -93,12 +98,38 @@ def test_readiness_checks_model_and_reports_dependency_failure(client, monkeypat
     assert client.get('/ready').json()['reason'] == 'Ollama is not reachable'
 
 
-def test_claude_readiness_does_not_contact_ollama(client, monkeypatch):
+def _claude_mode(monkeypatch, bin_path):
+    monkeypatch.setenv('BT_CLAUDE_BIN', bin_path)
+    monkeypatch.setattr(config, '_config', None)
+    STATUS._cache.clear()
+    STATUS._limited.clear()
+    monkeypatch.setattr(gateway, 'CONFIG', replace(gateway.CONFIG, local=False))
+
     def no_http(**kw):
         raise AssertionError('readiness must not contact Ollama in claude mode')
     monkeypatch.setattr(gateway.httpx, 'AsyncClient', no_http)
-    monkeypatch.setattr(gateway, 'CONFIG', replace(gateway.CONFIG, local=False))
-    assert client.get('/ready').status_code == 200
+
+
+def test_claude_readiness_reports_the_provider_without_contacting_ollama(client, monkeypatch):
+    _claude_mode(monkeypatch, FAKE_CLAUDE)
+    body = client.get('/ready').json()
+    assert body['status'] == 'ready'
+    assert body['providers'][0]['key'] == 'claude'
+
+
+def test_signed_out_claude_is_still_ready(client, monkeypatch):
+    _claude_mode(monkeypatch, FAKE_CLAUDE)
+    monkeypatch.setenv('FAKE_CLAUDE_AUTH', '{"loggedIn": false}')
+    response = client.get('/ready')
+    assert response.status_code == 200
+    assert response.json()['providers'][0]['status'] == 'error'
+
+
+def test_missing_claude_cli_is_unavailable(client, monkeypatch):
+    _claude_mode(monkeypatch, '/nonexistent/claude')
+    response = client.get('/ready')
+    assert response.status_code == 503
+    assert response.json()['reason'] == 'The claude CLI is not installed.'
 
 
 def test_config_reports_selected_provider_and_model(client, monkeypatch):

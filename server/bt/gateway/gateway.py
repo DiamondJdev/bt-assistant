@@ -22,6 +22,7 @@ from bt.gateway.origin import OriginMiddleware
 from bt.library import get_memory
 from bt.llm import turns
 from bt.llm.provider import Conversation, TurnIO
+from bt.llm.status import STATUS, ollama_status
 from bt.tools.registry import default_context
 from bt.transcript.store import Turn, get_store
 
@@ -91,18 +92,12 @@ def health() -> dict[str, str]:
 async def ready() -> dict | JSONResponse:
 	try:
 		await asyncio.to_thread(store.list_sessions)
-		# Task 3 adds the Claude check.
-		if CONFIG.active_provider == "claude":
-			return {"status": "ready", "voice_enabled": CONFIG.voice_enabled}
-		async with httpx.AsyncClient(timeout=5) as client:
-			response = await client.get(CONFIG.ollama_url("/api/tags"))
-			response.raise_for_status()
-		names = {m["name"] for m in response.json()["models"]}
-		if CONFIG.ollama_model not in names and f"{CONFIG.ollama_model}:latest" not in names:
-			return _unavailable(f"Model {CONFIG.ollama_model} is not installed")
-		return {"status": "ready", "voice_enabled": CONFIG.voice_enabled}
-	except httpx.HTTPError:
-		return _unavailable("Ollama is not reachable")
+		key = CONFIG.active_provider
+		# Ollama is checked live, as before; Claude's check spawns a CLI, so it is cached.
+		current = await (ollama_status() if key == "ollama" else STATUS.get(key))
+		if not current.installed:
+			return _unavailable(current.message or "Provider is not available")
+		return {"status": "ready", "voice_enabled": CONFIG.voice_enabled, "providers": [current.wire()]}
 	except (ValueError, KeyError, TypeError, OSError, RuntimeError, sqlite3.Error):
 		log.exception("readiness check failed")
 		return _unavailable("Server check failed")

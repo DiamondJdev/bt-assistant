@@ -9,6 +9,7 @@ from typing import Any, Literal, Protocol
 
 from pipecat.processors.aggregators.llm_context import LLMContextMessage
 
+from bt.llm.status import ProviderStatus
 from bt.llm.telemetry import TurnMetrics
 from bt.tools.registry import ToolContext
 
@@ -80,7 +81,7 @@ class Provider(Protocol):
 	model: str
 
 	async def open_session(self, conv: Conversation, resume_ref: str | None) -> Session: ...
-	async def status(self) -> Any: ...  # ProviderStatus arrives with Task 3
+	async def status(self) -> ProviderStatus: ...
 
 
 class TurnFailed(Exception):

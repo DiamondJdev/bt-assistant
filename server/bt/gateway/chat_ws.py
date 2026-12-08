@@ -17,6 +17,7 @@ from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationEr
 from bt.config import CONFIG
 from bt.llm import turns
 from bt.llm.provider import Conversation, TurnFailed, TurnIO
+from bt.llm.status import STATUS
 from bt.llm.telemetry import TurnMetrics
 from bt.tools.registry import default_context, openai_tools
 from bt.transcript.store import get_store
@@ -296,7 +297,8 @@ async def chat_socket(websocket: WebSocket, session_id: str | None = Query(defau
 		return
 
 	conn = _Connection(websocket, session_id)
-	await conn.ws.send_json({"type": "session", "session_id": session_id})
+	providers = [s.wire() for s in await STATUS.active()]
+	await conn.ws.send_json({"type": "session", "session_id": session_id, "providers": providers})
 	try:
 		while True:
 			event = await websocket.receive()

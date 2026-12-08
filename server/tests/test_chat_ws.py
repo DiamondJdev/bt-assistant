@@ -11,6 +11,8 @@ from bt.gateway import chat_ws, gateway
 from bt.llm import turns
 from bt.llm.provider import TextDelta, ToolItem, TurnEnd
 from bt.transcript.store import TranscriptStore
+from bt.llm import status as status_mod
+from bt.llm.status import STATUS, ProviderStatus
 from fakes.provider import FakeProvider
 
 
@@ -19,6 +21,11 @@ def client(monkeypatch):
     db = TranscriptStore(':memory:')
     monkeypatch.setattr(gateway, 'store', db)
     monkeypatch.setattr(chat_ws, 'store', db)
+
+    async def ollama_ready():
+        return ProviderStatus('ollama', True, None, True, None, 'ready')
+    monkeypatch.setattr(status_mod, 'ollama_status', ollama_ready)
+    STATUS._cache.clear()
     with TestClient(gateway.app, base_url='https://testserver') as c:
         yield c
 
@@ -53,6 +60,7 @@ def test_new_socket_announces_a_session_and_streams_a_turn(client, monkeypatch):
     with client.websocket_connect('/chat/ws') as ws:
         session = ws.receive_json()
         assert session['type'] == 'session'
+        assert isinstance(session['providers'], list) and session['providers'][0]['key'] == 'ollama'
         sid = session['session_id']
         ws.send_json({'type': 'message', 'text': 'Hi'})
         assert ws.receive_json() == {'type': 'delta', 'text': 'Hel'}
@@ -111,7 +119,8 @@ def test_existing_session_is_continued(client, monkeypatch):
     _install(monkeypatch, _hello)
     sid = client.post('/sessions').json()['session_id']
     with client.websocket_connect(f'/chat/ws?session_id={sid}') as ws:
-        assert ws.receive_json() == {'type': 'session', 'session_id': sid}
+        frame = ws.receive_json()
+        assert (frame['type'], frame['session_id']) == ('session', sid)
 
 
 def test_context_is_stored_and_reaches_the_turn_note(client, monkeypatch):
