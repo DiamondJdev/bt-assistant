@@ -22,6 +22,8 @@ INTERRUPT_DRAIN_SECS = 5
 # Failures that can mean a stale resume ref; limits and sign-in are not.
 RETRY_KINDS = ("crashed", "other")
 PREAMBLE_TURNS = 10_000
+# Conversations with a turn running: /mcp finds their client tools and call_client here.
+LIVE: dict[str, tuple[Conversation, TurnIO]] = {}
 
 
 @dataclass(frozen=True)
@@ -112,6 +114,7 @@ async def answer_turn(
 		io.telemetry.history_turns = len(turn.history)
 	key = get_config().active_provider
 	manager = sessions.SESSIONS
+	LIVE[session_id] = (conv, io)
 	try:
 		session, fresh, resumed = await manager.acquire(conv, key, store=store)
 		if fresh:
@@ -141,6 +144,7 @@ async def answer_turn(
 		await manager.discard(session_id, forget_ref=False, store=store)
 		raise
 	finally:
+		LIVE.pop(session_id, None)
 		manager.release(session_id)
 
 

@@ -20,6 +20,7 @@ def _env_flag(name: str) -> bool:
 
 
 _API_KEY_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
+MIN_MCP_TOKEN_CHARS = 32
 
 # Tailscale's IPv4 (CGNAT) and IPv6 ranges.
 _TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
@@ -91,6 +92,8 @@ class Config:
 	whisper_device: str = field(default_factory=lambda: os.environ.get("BT_WHISPER_DEVICE", "auto"))
 
 	host: str = field(default_factory=lambda: os.environ.get("BT_HOST", "127.0.0.1"))
+	# Long-lived bearer token for outside agents on /mcp; unset allows only per-conversation tokens.
+	mcp_token: str | None = field(default_factory=lambda: os.environ.get("BT_MCP_TOKEN", "").strip() or None)
 
 	# Operator's name, given to BT as a runtime fact when set.
 	operator_name: str | None = field(default_factory=lambda: os.environ.get("BT_OPERATOR_NAME") or None)
@@ -117,6 +120,8 @@ class Config:
 		# BT has no login; the tailnet is the access boundary, so never listen beyond it.
 		if not _private_bind(self.host):
 			raise ValueError("BT_HOST must be loopback or a Tailscale address")
+		if self.mcp_token is not None and len(self.mcp_token) < MIN_MCP_TOKEN_CHARS:
+			raise ValueError(f"BT_MCP_TOKEN must be at least {MIN_MCP_TOKEN_CHARS} characters")
 
 	@property
 	def active_provider(self) -> str:

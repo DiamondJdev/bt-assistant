@@ -13,12 +13,14 @@ import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.routing import Route
 from pydantic import BaseModel, Field
 
 from bt.approvals import APPROVALS
 from bt.config import CONFIG
 from bt.gateway.chat_ws import ChatText, failure_reply
 from bt.gateway.chat_ws import router as chat_ws_router
+from bt.gateway.mcp import MCP
 from bt.gateway.origin import OriginMiddleware
 from bt.library import get_memory
 from bt.llm import sessions as llm_sessions
@@ -47,7 +49,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 		app.state.voice_services = load_speech_services()
 		await app.state.voice_services  # fail startup if voice cannot load
 	try:
-		yield
+		# A mounted app's own lifespan never runs, so BT runs the MCP session manager.
+		async with MCP.running():
+			yield
 	finally:
 		app.state.voice_services = None
 		await llm_sessions.SESSIONS.close_all()
@@ -57,6 +61,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(OriginMiddleware)
 app.include_router(chat_ws_router)
+# A Route, not a Mount: a mount redirects /mcp to /mcp/, which MCP clients do not follow.
+app.router.routes.append(Route("/mcp", endpoint=MCP))
 if STATIC.exists():
 	app.mount("/static", StaticFiles(directory=STATIC), name="client")
 

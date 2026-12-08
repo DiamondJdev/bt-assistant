@@ -168,6 +168,7 @@ async def memory_read(ctx: ToolContext, name: str) -> str:
 		"states something that should outlive this conversation."
 	),
 	timeout_secs=5.0,
+	needs_approval=True,
 )
 async def memory_write(
 	ctx: ToolContext, name: str, description: str, body: str, type: str = "user"

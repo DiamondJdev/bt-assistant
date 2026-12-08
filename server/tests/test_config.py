@@ -77,3 +77,14 @@ def test_explicit_claude_cwd_wins(monkeypatch, tmp_path):
     monkeypatch.setenv('BT_DB_PATH', str(tmp_path / 'bt.sqlite3'))
     monkeypatch.setenv('BT_CLAUDE_CWD', '/srv/claude')
     assert Config().claude_cwd == '/srv/claude'
+
+
+def test_short_mcp_token_is_refused(monkeypatch):
+    monkeypatch.setenv('BT_MCP_TOKEN', 'short')
+    with pytest.raises(ValueError, match='BT_MCP_TOKEN'):
+        Config().validate_access()
+    monkeypatch.setenv('BT_MCP_TOKEN', 'x' * 32)
+    Config().validate_access()
+    monkeypatch.delenv('BT_MCP_TOKEN')
+    assert Config().mcp_token is None
+    Config().validate_access()

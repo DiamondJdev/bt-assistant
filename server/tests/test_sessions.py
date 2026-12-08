@@ -301,3 +301,17 @@ async def test_preamble_is_not_capped_at_200_turns(monkeypatch, db):
     await _ask(db, sid, 'a')
     assert 'turn-0\n' in provider.turns[0].preamble
     await manager.close_all()
+
+
+@sync
+async def test_dropping_a_session_revokes_its_mcp_token(monkeypatch, db):
+    from bt.llm.tokens import TOKENS
+
+    provider, manager = _install(monkeypatch, _reply('One'), idle_secs=0.05)
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    token = TOKENS.issue(sid)
+    assert TOKENS.resolve(token).session_id == sid
+    await asyncio.sleep(0.1)
+    assert TOKENS.resolve(token) is None
+    await manager.close_all()

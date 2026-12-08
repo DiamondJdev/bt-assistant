@@ -19,6 +19,7 @@ dependencies = [
     "python-dotenv>=1.0",
     'pipecat-ai[mlx-whisper]>=1.11,<2; sys_platform == "darwin" and platform_machine == "arm64"',
     "claude-agent-sdk==0.2.190",
+    "mcp==2.3.0",
 ]
 
 [project.scripts]
