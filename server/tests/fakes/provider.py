@@ -56,7 +56,7 @@ class FakeSession:
         self._provider.interrupted += 1
         if self._task and not self._task.done():
             self._task.cancel()
-        self._events.put(TurnEnd('interrupted'))
+            self._events.put(TurnEnd('interrupted'))
 
     async def close(self):
         if self._task and not self._task.done():

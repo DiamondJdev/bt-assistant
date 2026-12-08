@@ -16,7 +16,7 @@ from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationEr
 
 from bt.config import CONFIG
 from bt.llm import turns
-from bt.llm.provider import Conversation, TurnIO
+from bt.llm.provider import Conversation, TurnFailed, TurnIO
 from bt.llm.telemetry import TurnMetrics
 from bt.tools.registry import default_context, openai_tools
 from bt.transcript.store import get_store
@@ -200,7 +200,8 @@ class _Connection:
 					return
 				# Diagnostics logs stay content-free: error type only.
 				telemetry.finish("error")
-				log.error("chat socket turn failed turn_id=%s error_type=%s", telemetry.turn_id, type(exc).__name__)
+				reason = f"{exc.failure.kind}/{exc.failure.message}" if isinstance(exc, TurnFailed) else type(exc).__name__
+				log.error("chat socket turn failed turn_id=%s error_type=%s", telemetry.turn_id, reason)
 				with suppress(Exception):
 					await self.ws.send_json({
 						"type": "error", "message": FAILED,

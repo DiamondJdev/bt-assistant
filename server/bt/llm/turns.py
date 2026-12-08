@@ -13,6 +13,9 @@ from bt.personality.system_prompt import recent_user_text, turn_note
 from bt.transcript.store import TranscriptStore, get_store
 
 
+INTERRUPT_DRAIN_SECS = 5
+
+
 @dataclass(frozen=True)
 class TurnResult:
 	text: str
@@ -27,15 +30,13 @@ async def run_turn(
 	io: TurnIO,
 	on_delta: Callable[[str], Awaitable[None]] | None,
 ) -> TurnResult:
-	item_id, text, tools = None, "", []
+	parts: list[str] = []
+	tools: list[str] = []
 	try:
 		await session.start_turn(turn, io)
 		async for event in session.events():
 			if isinstance(event, TextDelta):
-				# A reply is the text of its last item; earlier items are narration before tool calls.
-				if event.item_id != item_id:
-					item_id, text = event.item_id, ""
-				text += event.chunk
+				parts.append(event.chunk)
 				if on_delta:
 					await on_delta(event.chunk)
 			elif isinstance(event, ToolItem):
@@ -45,12 +46,20 @@ async def run_turn(
 					raise TurnFailed(event.failure or Failure("other", "failed", True))
 				if event.status == "interrupted":
 					raise TurnFailed(Failure("other", "interrupted", True))
-				return TurnResult(text.strip(), provider_key, tuple(tools))
+				return TurnResult("".join(parts).strip(), provider_key, tuple(tools))
 	except asyncio.CancelledError:
+		# Leave no stale TurnEnd behind for the session's next turn.
 		with suppress(Exception):
 			await session.interrupt()
+			await asyncio.wait_for(_drain_to_end(session), INTERRUPT_DRAIN_SECS)
 		raise
 	raise TurnFailed(Failure("crashed", "events ended without a turn end", False))
+
+
+async def _drain_to_end(session: Session) -> None:
+	async for event in session.events():
+		if isinstance(event, TurnEnd):
+			return
 
 
 def _user_turns(history: list) -> int:

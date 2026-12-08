@@ -35,9 +35,9 @@ def test_run_turn_streams_text_and_returns_the_result():
     assert result == TurnResult('Hello', 'fake', ('memory_search',))
 
 
-def test_reply_is_the_text_of_the_last_item():
-    _, go = _run([[TextDelta('m1', 0, 'Checking.'), ToolItem('t'), TextDelta('m2', 0, 'Done.'), TurnEnd('completed')]])
-    assert asyncio.run(go()).text == 'Done.'
+def test_reply_joins_the_text_of_every_item():
+    _, go = _run([[TextDelta('m1', 0, 'One.'), TextDelta('m2', 0, '\n\n'), TextDelta('m2', 2, 'Two. '), TurnEnd('completed')]])
+    assert asyncio.run(go()).text == 'One.\n\nTwo.'
 
 
 def test_failed_turn_raises_typed_failure():
@@ -76,3 +76,23 @@ def test_prepare_turn_stores_the_user_turn_and_builds_the_note():
     assert [m['role'] for m in turn.history] == ['user'] and turn.text == 'hello'
     assert f'Session {sid}, turn 1.' in turn.note and 'App context: Pomodoro idle' in turn.note
     assert db.history(sid)[0].context == 'Pomodoro idle'
+
+
+def test_session_is_reusable_after_a_cancelled_turn():
+    async def never(turn, io):
+        yield TextDelta('m1', 0, 'x')
+        await asyncio.sleep(10)
+
+    provider = FakeProvider([never, [TextDelta('m1', 0, 'Second'), TurnEnd('completed')]])
+
+    async def go():
+        session = await provider.open_session(Conversation('s1', None), None)
+        first = asyncio.create_task(run_turn(session, 'fake', TurnInput('a', 'n', []), TurnIO(), on_delta=None))
+        await asyncio.sleep(0.05)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        return await run_turn(session, 'fake', TurnInput('b', 'n', []), TurnIO(), on_delta=None)
+
+    assert asyncio.run(go()).text == 'Second'
+    assert provider.interrupted == 1

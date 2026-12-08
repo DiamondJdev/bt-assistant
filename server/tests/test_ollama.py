@@ -236,7 +236,40 @@ def test_session_turns_the_loop_into_provider_events(monkeypatch):
 
     assert asyncio.run(run(respond)) == [
         TextDelta('m0', 0, 'Hel'), TextDelta('m0', 3, 'lo'), ToolItem('memory_search'),
-        TextDelta('m1', 0, 'Done'), TurnEnd('completed'),
+        TextDelta('m1', 0, '\n\n'), TextDelta('m1', 2, 'Done'), TurnEnd('completed'),
     ]
     failed = asyncio.run(run(failing))[-1]
     assert (failed.status, failed.failure.message, failed.failure.retryable) == ('failed', 'ValueError', True)
+
+
+def test_session_drives_the_real_loop_and_reports_tools(monkeypatch):
+    from bt.llm.provider import Conversation, TurnInput, TurnIO
+    from bt.llm.turns import run_turn
+
+    monkeypatch.setattr(ollama, 'CONFIG', replace(ollama.CONFIG, tools_enabled=True))
+    monkeypatch.setattr(ollama, 'openai_tools', lambda: list(SERVER_TOOLS))
+    async def dispatch(name, arguments, ctx):
+        return 'a memory'
+    monkeypatch.setattr(ollama, 'dispatch_call', dispatch)
+    call = SimpleNamespace(id='c1', function=SimpleNamespace(name='memory_search', arguments='{}'))
+    replies = [_reply('Let me look.', [call]), _reply('Found it.')]
+    async def stream(provider, messages, tools=None, tool_choice=None, on_text=None):
+        reply = replies.pop(0)
+        await on_text(reply.content)
+        return reply
+    monkeypatch.setattr(ollama, 'stream_complete', stream)
+
+    async def go():
+        conv = Conversation('s1', SimpleNamespace(used=[]))
+        session = await ollama.OllamaProvider().open_session(conv, None)
+        seen = []
+        async def collect(chunk):
+            seen.append(chunk)
+        result = await run_turn(session, 'ollama', TurnInput('hi', 'note', []), TurnIO(), on_delta=collect)
+        await session.close()
+        return result, seen
+
+    result, seen = asyncio.run(go())
+    assert result.tools_used == ('memory_search',)
+    assert seen == ['Let me look.', '\n\n', 'Found it.']
+    assert result.text == 'Let me look.\n\nFound it.'

@@ -152,6 +152,8 @@ async def respond(
 				finally:
 					if telemetry and active_call:
 						telemetry.tool_elapsed(active_call, (time.monotonic() - started) * 1000, client=name in client_names)
+				if on_tool:
+					on_tool(name)
 				if telemetry:
 					await telemetry.publish()
 				working.append({"role": "tool", "tool_call_id": call.id, "content": content})
@@ -210,13 +212,18 @@ class OllamaSession:
 		self._task = asyncio.create_task(self._run(turn, io))
 
 	async def _run(self, turn: TurnInput, io: TurnIO) -> None:
-		# Text between tool calls is one item; a tool call closes it.
-		item, offset = 0, 0
+		# One item per model round; a finished tool call closes it.
+		item, offset, emitted = 0, 0, False
 
 		async def on_delta(text: str) -> None:
-			nonlocal offset
+			nonlocal offset, emitted
+			if emitted and offset == 0:
+				# Keep a new round's text apart from the earlier text.
+				self._events.put(TextDelta(f"m{item}", 0, "\n\n"))
+				offset = 2
 			self._events.put(TextDelta(f"m{item}", offset, text))
 			offset += len(text)
+			emitted = True
 
 		def on_tool(name: str) -> None:
 			nonlocal item, offset
@@ -236,6 +243,7 @@ class OllamaSession:
 			end = TurnEnd("failed", Failure("other", type(exc).__name__, True))
 		self._events.put(end)
 
+	# Emits the turn's TurnEnd only while a turn is running.
 	async def interrupt(self) -> None:
 		if self._task and not self._task.done():
 			self._task.cancel()
