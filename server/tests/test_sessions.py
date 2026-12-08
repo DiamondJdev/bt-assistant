@@ -4,7 +4,7 @@ import functools
 import pytest
 
 from bt.llm import sessions
-from bt.llm.provider import Conversation, Failure, TextDelta, TurnEnd, TurnFailed, TurnIO
+from bt.llm.provider import Conversation, Failure, TextDelta, ToolItem, TurnEnd, TurnFailed, TurnIO
 from bt.llm.sessions import SessionManager
 from bt.llm.turns import answer_turn
 from bt.transcript.store import TranscriptStore
@@ -150,3 +150,48 @@ async def test_close_all_closes_live_sessions(monkeypatch, db):
     await _ask(db, sid, 'a')
     await manager.close_all()
     assert provider.sessions[0].closed
+
+
+@sync
+async def test_failure_on_a_reused_session_is_not_retried(monkeypatch, db):
+    fail = [TurnEnd('failed', Failure('other', 'x', True))]
+    provider, manager = _install(monkeypatch, _reply('One'), fail)
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    with pytest.raises(TurnFailed):
+        await _ask(db, sid, 'b')
+    assert provider.opened == [None]
+    assert db.native_ref(sid, 'claude') == 'ref-1'
+    await manager.close_all()
+
+
+@sync
+async def test_resumed_failure_after_a_tool_is_not_retried(monkeypatch, db):
+    fail = [ToolItem('calendar_create'), TurnEnd('failed', Failure('other', 'x', True))]
+    provider, manager = _install(monkeypatch, fail)
+    sid = db.new_session()
+    db.set_native_ref(sid, 'claude', 'kept')
+    with pytest.raises(TurnFailed):
+        await _ask(db, sid, 'now')
+    assert provider.opened == ['kept']
+    assert db.native_ref(sid, 'claude') == 'kept'
+    await manager.close_all()
+
+
+@sync
+async def test_cancelled_turn_closes_its_session(monkeypatch, db):
+    async def endless(turn, io):
+        await asyncio.Event().wait()
+        yield
+    provider, manager = _install(monkeypatch, endless, _reply('Two'))
+    sid = db.new_session()
+    db.set_native_ref(sid, 'claude', 'kept')
+    task = asyncio.create_task(_ask(db, sid, 'a'))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert provider.sessions[0].closed
+    assert (await _ask(db, sid, 'b')).text == 'Two'
+    assert provider.opened == ['kept', 'kept']
+    await manager.close_all()

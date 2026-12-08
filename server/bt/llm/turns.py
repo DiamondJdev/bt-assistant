@@ -50,9 +50,9 @@ async def run_turn(
 				tools.append(event.name)
 			elif isinstance(event, TurnEnd):
 				if event.status == "failed":
-					raise TurnFailed(event.failure or Failure("other", "failed", True))
+					raise TurnFailed(event.failure or Failure("other", "failed", True), bool(parts or tools))
 				if event.status == "interrupted":
-					raise TurnFailed(Failure("other", "interrupted", True))
+					raise TurnFailed(Failure("other", "interrupted", True), bool(parts or tools))
 				return TurnResult("".join(parts).strip(), provider_key, tuple(tools))
 	except asyncio.CancelledError:
 		# Leave no stale TurnEnd behind for the session's next turn.
@@ -84,7 +84,7 @@ async def prepare_turn(
 	return TurnInput(text, note, history)
 
 
-# Answers through the conversation's live session, retrying once fresh when a resumed one fails silently.
+# Answers through the conversation's live session, retrying once fresh when a just-resumed one fails silently.
 async def answer_turn(
 	session_id: str,
 	text: str,
@@ -101,31 +101,28 @@ async def answer_turn(
 		io.telemetry.history_turns = len(turn.history)
 	key = get_config().active_provider
 	manager = sessions.SESSIONS
-	saw_text = False
-
-	async def delta(chunk: str) -> None:
-		nonlocal saw_text
-		saw_text = True
-		if on_delta:
-			await on_delta(chunk)
-
 	try:
-		session, fresh = await manager.acquire(conv, key, store=store)
+		session, fresh, resumed = await manager.acquire(conv, key, store=store)
 		if fresh:
 			turn = replace(turn, preamble=await _preamble(store, session_id))
 		try:
-			result = await run_turn(session, key, turn, io, delta)
+			result = await run_turn(session, key, turn, io, on_delta)
 		except TurnFailed as exc:
-			if fresh or saw_text or exc.failure.kind not in RETRY_KINDS:
+			# Only a just-resumed session that produced nothing can be a stale ref safe to replay.
+			if not resumed or exc.output or exc.failure.kind not in RETRY_KINDS:
 				raise
 			log.warning("resumed session failed, retrying fresh error_type=%s", exc.failure.kind)
 			await manager.discard(session_id, forget_ref=True, store=store)
-			session, _ = await manager.acquire(conv, key, store=store)
+			session, _, _ = await manager.acquire(conv, key, store=store)
 			turn = replace(turn, preamble=await _preamble(store, session_id))
-			result = await run_turn(session, key, turn, io, delta)
+			result = await run_turn(session, key, turn, io, on_delta)
 		if session.native_ref:
 			await asyncio.to_thread(store.set_native_ref, session_id, key, session.native_ref)
 		return result
+	except asyncio.CancelledError:
+		# The interrupted session may be out of step; the next turn resumes by ref.
+		await manager.discard(session_id, forget_ref=False, store=store)
+		raise
 	finally:
 		manager.release(session_id)
 

@@ -85,9 +85,11 @@ class Provider(Protocol):
 
 
 class TurnFailed(Exception):
-	def __init__(self, failure: Failure):
+	# output: the turn produced text or ran a tool before it failed.
+	def __init__(self, failure: Failure, output: bool = False):
 		super().__init__(failure.kind)
 		self.failure = failure
+		self.output = output
 
 
 # An event queue that is its own async iterator, so a cancelled read leaves it usable.

@@ -35,10 +35,11 @@ class SessionManager:
 		self._live: dict[str, _Live] = {}
 		self._closing: set[asyncio.Task] = set()
 
-	# Returns the session and whether it was just opened without a resume ref.
+	# Returns the session, whether it was just opened without a resume ref (fresh),
+	# and whether it was just opened with one (resumed). A reused session is neither.
 	async def acquire(
 		self, conv: Conversation, provider_key: str, *, store: TranscriptStore | None = None
-	) -> tuple[Session, bool]:
+	) -> tuple[Session, bool, bool]:
 		sid = conv.session_id
 		live = self._live.get(sid)
 		if live and live.idle:
@@ -47,13 +48,13 @@ class SessionManager:
 		tools = _tool_names(conv)
 		if live:
 			if not getattr(live.session, "dead", False) and live.provider == provider_key and live.tools == tools:
-				return live.session, False
+				return live.session, False, False
 			await self.discard(sid, forget_ref=False)
 		store = store or get_store()
 		ref = await asyncio.to_thread(store.native_ref, sid, provider_key)
 		session = await self._providers[provider_key].open_session(conv, ref)
 		self._live[sid] = _Live(session, provider_key, tools)
-		return session, ref is None
+		return session, ref is None, ref is not None
 
 	def release(self, session_id: str) -> None:
 		live = self._live.get(session_id)
