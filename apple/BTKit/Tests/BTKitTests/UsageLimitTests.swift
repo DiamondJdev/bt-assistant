@@ -28,6 +28,7 @@ struct UsageLimitTests {
 
     @Test func plainMessageWithoutResetTime() {
         #expect(message(nil) == "Claude's usage limit was reached.")
+        #expect(message(Self.at(day: 2, hour: 15)) == "Claude's usage limit was reached.")
     }
 
     @Test func todayShowsOnlyTheTime() {

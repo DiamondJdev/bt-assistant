@@ -190,7 +190,7 @@ enum BTFormat {
     /// The server's usage-limit message plus when to retry, in the user's time zone:
     /// "… Try again at 3:00 PM.", "… tomorrow at …", "… Tue at …", "… Dec 10 at …".
     static func usageLimit(_ message: String, resetAt: Date?, now: Date, calendar: Calendar) -> String {
-        guard let resetAt else { return message }
+        guard let resetAt, resetAt > now else { return message }
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: resetAt)).day ?? 0
         let day = switch days {
         case ...0: ""

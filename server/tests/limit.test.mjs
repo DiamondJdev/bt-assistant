@@ -10,6 +10,7 @@ const at = iso => Date.parse(iso) / 1000;
 
 test('plain message without reset_at', () => {
   assert.equal(usageLimitMessage(MESSAGE, undefined, now, options), MESSAGE);
+  assert.equal(usageLimitMessage(MESSAGE, at('2026-12-02T21:00:00Z'), now, options), MESSAGE);
 });
 
 test('reset today shows only the local time', () => {
