@@ -93,3 +93,20 @@ async def test_status_is_cached_and_limited_overrides(monkeypatch, tmp_path):
 	assert s.version == '2.1.330'
 	STATUS.mark_limited('claude', time.time() - 1)
 	assert (await STATUS.get('claude')).status == 'ready'
+
+
+@sync
+async def test_errors_are_rechecked_without_waiting(monkeypatch):
+	monkeypatch.setenv('FAKE_CLAUDE_AUTH', '{"loggedIn": false}')
+	assert (await STATUS.get('claude')).status == 'error'
+	monkeypatch.delenv('FAKE_CLAUDE_AUTH')
+	assert (await STATUS.get('claude')).status == 'ready'
+
+
+@sync
+async def test_concurrent_gets_share_one_check(monkeypatch, tmp_path):
+	count = tmp_path / 'count'
+	monkeypatch.setenv('FAKE_CLAUDE_COUNT', str(count))
+	results = await asyncio.gather(*(STATUS.get('claude') for _ in range(5)))
+	assert all(r.status == 'ready' for r in results)
+	assert len(count.read_text().splitlines()) == 2  # --version and auth status, once

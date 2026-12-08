@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import time
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal
@@ -12,8 +11,6 @@ from typing import Any, Literal
 import httpx
 
 from bt.config import get_config
-
-log = logging.getLogger("bt.llm")
 
 CLI_TIMEOUT_SECS = 10
 CACHE_SECS = 300
@@ -55,19 +52,19 @@ async def _run(*argv: str) -> str:
 	return out.decode("utf-8", "replace")
 
 
-async def claude_status(bin: str) -> ProviderStatus:
+async def claude_status(binary: str) -> ProviderStatus:
 	def error(message: str, installed: bool = True, version: str | None = None, signed_in: bool = False) -> ProviderStatus:
 		return ProviderStatus("claude", installed, version, signed_in, None, "error", message=message)
 
 	try:
-		version_out = await _run(bin, "--version")
+		version_out = await _run(binary, "--version")
 	except (FileNotFoundError, PermissionError):
 		return error(NOT_INSTALLED, installed=False)
 	except (asyncio.TimeoutError, ValueError, OSError):
 		return error(CHECK_FAILED)
 	version = version_out.split()[0] if version_out.split() else None
 	try:
-		auth = json.loads(await _run(bin, "auth", "status", "--json"))
+		auth = json.loads(await _run(binary, "auth", "status", "--json"))
 		logged_in, method, label = auth["loggedIn"], auth.get("authMethod"), auth.get("subscriptionType")
 	except (asyncio.TimeoutError, ValueError, OSError, KeyError, TypeError, AttributeError):
 		return error(CHECK_FAILED, version=version)
@@ -113,7 +110,9 @@ class StatusBoard:
 			hit = self._cache.get(key)
 			if hit is None or now - hit[0] >= CACHE_SECS:
 				hit = (now, await self._check(key))
-				self._cache[key] = hit
+				# Errors are not kept, so a fixed sign-in or install shows up on the next check.
+				if hit[1].status != "error":
+					self._cache[key] = hit
 			if key in self._limited:
 				reset_at = self._limited[key]
 				if reset_at is not None and reset_at <= now:
