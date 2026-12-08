@@ -6,13 +6,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
+from claude_agent_sdk import PermissionResultAllow
 
 from bt import config
 from bt.library import MemoryStore, get_skills
 from bt.llm import claude as claude_mod
 from bt.llm import status as status_mod
-from bt.llm.claude import ClaudeProvider, claude_options, deny_unlisted
+from bt import approvals
+from bt.llm.claude import ClaudeProvider, ask_owner, claude_options
 from bt.llm.claude_tools import bt_mcp_server
 from bt.llm.provider import Conversation, TurnEnd, TurnFailed, TurnInput, TurnIO
 from bt.llm.status import STATUS
@@ -97,7 +98,7 @@ def result(**extra):
 def test_claude_options_isolate_the_session():
 	conv = Conversation('s1', context(Path('/nonexistent')))
 	server, allowed = bt_mcp_server(conv.ctx, conv.client_tools, lambda: TurnIO())
-	options = claude_options(conv, None, server, allowed, deny_unlisted)
+	options = claude_options(conv, None, server, allowed, ask_owner('s1'))
 	assert options.tools == []
 	assert options.setting_sources == []
 	assert options.strict_mcp_config is True
@@ -125,9 +126,66 @@ def test_tools_disabled_means_no_tools():
 
 
 @sync
-async def test_deny_unlisted_blocks_builtin_tools():
-	assert isinstance(await deny_unlisted('Bash', {'command': 'ls'}, None), PermissionResultDeny)
-	assert isinstance(await deny_unlisted('mcp__bt__memory_search', {}, None), PermissionResultAllow)
+async def test_bt_tools_never_create_a_row(owner):
+	db, sid = owner
+	assert isinstance(await ask_owner(sid)('mcp__bt__memory_search', {}, None), PermissionResultAllow)
+	assert db.pending_requests() == []
+
+
+@pytest.fixture
+def owner(monkeypatch):
+	from bt.transcript.store import TranscriptStore
+
+	db = TranscriptStore(':memory:')
+	monkeypatch.setattr(approvals.APPROVALS, '_store', db)
+	yield db, db.new_session()
+	db.close()
+
+
+async def _answer_when_pending(db, decision, feedback=None):
+	for _ in range(200):
+		pending = db.pending_requests()
+		if pending:
+			approvals.APPROVALS.answer(pending[0].id, decision, feedback)
+			return pending[0]
+		await asyncio.sleep(0.01)
+	raise AssertionError('no request appeared')
+
+
+async def _permission_turn(tmp_path, sid, decision, feedback=None):
+	db = approvals.APPROVALS.store
+	fixture = write_fixture(tmp_path / 'permission.ndjson', [
+		INIT,
+		{'replay': 'can_use_tool', 'tool_name': 'Bash', 'input': {'command': 'ls'}},
+		*stream_text('Done.'),
+		result(),
+	])
+	transport = ReplayTransport(fixture)
+	session = await ClaudeProvider(lambda: transport).open_session(Conversation(sid, None), None)
+	try:
+		answering = asyncio.create_task(_answer_when_pending(db, decision, feedback))
+		await run_turn(session, 'claude', TurnInput('List files.', 'note', []), TurnIO(), None)
+		row = await answering
+	finally:
+		await session.close()
+	return row, transport.permission_results[0]
+
+
+@sync
+async def test_unlisted_tool_waits_for_the_owner(owner, tmp_path):
+	db, sid = owner
+	row, answer = await _permission_turn(tmp_path, sid, 'decline', 'no')
+	assert (row.provider, row.kind, row.conversation_id) == ('claude', 'Bash', sid)
+	assert answer['behavior'] == 'deny'
+	assert answer['message'] == 'no'
+
+
+@sync
+async def test_accepted_permission_is_allowed(owner, tmp_path):
+	db, sid = owner
+	_, answer = await _permission_turn(tmp_path, sid, 'accept')
+	assert answer['behavior'] == 'allow'
+	assert answer['updatedInput'] == {'command': 'ls'}
 
 
 @sync

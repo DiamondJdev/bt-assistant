@@ -19,6 +19,8 @@ public protocol ChatAPI: Sendable {
     func sessions() async throws -> [ChatSessionSummary]
     func history(sessionID: String) async throws -> [ChatTurn]
     func memories() async throws -> [ServerMemory]
+    func requests() async throws -> [ServerRequest]
+    func answer(requestID: String, decision: String, feedback: String?) async throws
 }
 
 public struct URLSessionChatAPI: ChatAPI {
@@ -38,6 +40,23 @@ public struct URLSessionChatAPI: ChatAPI {
 
     public func memories() async throws -> [ServerMemory] {
         try await get(endpoints.memoriesURL)
+    }
+
+    public func requests() async throws -> [ServerRequest] {
+        try await get(endpoints.requestsURL)
+    }
+
+    /// For a client with no open socket; the socket's `decision` frame does the same.
+    public func answer(requestID: String, decision: String, feedback: String?) async throws {
+        var request = URLRequest(url: endpoints.requestURL(id: requestID))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body = ["decision": decision]
+        if let feedback { body["feedback"] = feedback }
+        request.httpBody = try JSONEncoder().encode(body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else { throw ChatServerError(status: status, body: data) }
     }
 
     private func get<T: Decodable>(_ url: URL) async throws -> T {

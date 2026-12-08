@@ -9,7 +9,9 @@ from dataclasses import dataclass
 
 from bt.llm.claude import ClaudeProvider
 from bt.llm.ollama import OllamaProvider
+from bt.approvals import APPROVALS
 from bt.llm.provider import Conversation, Provider, Session
+from bt.llm.tokens import TOKENS
 from bt.transcript.store import TranscriptStore, get_store
 
 log = logging.getLogger("bt.llm.sessions")
@@ -78,6 +80,7 @@ class SessionManager:
 		live = self._live.pop(session_id, None)
 		if live is None:
 			return
+		_forget(session_id)
 		task = asyncio.create_task(_close(live.session))
 		self._closing.add(task)
 		task.add_done_callback(self._closing.discard)
@@ -85,6 +88,7 @@ class SessionManager:
 	async def discard(self, session_id: str, *, forget_ref: bool, store: TranscriptStore | None = None) -> None:
 		live = self._live.pop(session_id, None)
 		if live:
+			_forget(session_id)
 			if live.idle:
 				live.idle.cancel()
 			await _close(live.session)
@@ -95,6 +99,12 @@ class SessionManager:
 		for sid in list(self._live):
 			await self.discard(sid, forget_ref=False)
 		await asyncio.gather(*self._closing, return_exceptions=True)
+
+
+# A closed session's /mcp token and "allow for this chat" grants end with it.
+def _forget(session_id: str) -> None:
+	TOKENS.revoke(session_id)
+	APPROVALS.forget_session(session_id)
 
 
 async def _close(session: Session) -> None:

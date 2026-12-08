@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 import warnings
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,16 +28,19 @@ from claude_agent_sdk import (
 	Transport,
 )
 
+from bt.approvals import APPROVALS
 from bt.config import get_config
 from bt.llm.claude_tools import PREFIX, bt_mcp_server
 from bt.llm.provider import Conversation, EventStream, Failure, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
 from bt.llm.status import STATUS, ProviderStatus
+from bt.llm.tool_catalog import summarize
 from bt.llm.telemetry import CallMetrics
 from bt.personality.system_prompt import render_system_prompt
 
 log = logging.getLogger("bt.llm")
 
-DENIED = "BT does not allow that tool."
+DECLINED = "The owner declined."
+CANCELLED = "Cancelled."
 USAGE_LIMIT = "Claude's usage limit was reached."
 AUTH_FAILED = "Claude rejected the sign-in."
 OTHER_ERROR = "Claude returned an error."
@@ -45,7 +48,7 @@ OTHER_ERROR = "Claude returned an error."
 NO_AUTO_MEMORY_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 NO_AUTO_MEMORY_SETTINGS = json.dumps({"autoMemoryEnabled": False})
 
-# Intended: BT's own tools are pre-approved; can_use_tool only turns away everything else.
+# Intended: BT's own tools are pre-approved; can_use_tool only sees everything else.
 warnings.filterwarnings("ignore", category=CanUseToolShadowedWarning)
 
 
@@ -79,11 +82,23 @@ def _drop_stderr(line: str) -> None:
 	return None
 
 
-# Phase 3 replaces this with saved approvals.
-async def deny_unlisted(tool_name: str, input: dict[str, Any], context: Any) -> PermissionResultAllow | PermissionResultDeny:
-	if tool_name.startswith(PREFIX):
-		return PermissionResultAllow()
-	return PermissionResultDeny(message=DENIED)
+CanUseTool = Callable[[str, dict[str, Any], Any], Awaitable[PermissionResultAllow | PermissionResultDeny]]
+
+
+# Anything Claude wants beyond BT's own tools becomes a saved request the owner answers.
+def ask_owner(conversation_id: str) -> CanUseTool:
+	async def can_use_tool(tool_name: str, input: dict[str, Any], context: Any) -> PermissionResultAllow | PermissionResultDeny:
+		if tool_name.startswith(PREFIX):
+			return PermissionResultAllow()
+		summary = summarize(tool_name, input)
+		answer = await APPROVALS.ask(conversation_id, "claude", tool_name, summary)
+		if answer.decision in ("accept", "accept_for_session"):
+			return PermissionResultAllow()
+		if answer.decision == "cancel":
+			return PermissionResultDeny(message=CANCELLED, interrupt=True)
+		return PermissionResultDeny(message=answer.feedback or DECLINED)
+
+	return can_use_tool
 
 
 def _failure(result: ResultMessage, reset_at: float | None, limited: bool) -> Failure:
@@ -254,7 +269,7 @@ class ClaudeProvider:
 		Path(get_config().claude_cwd).mkdir(parents=True, exist_ok=True)
 		session = ClaudeSession(self.model)
 		server, allowed = bt_mcp_server(conv.ctx, conv.client_tools, lambda: session.io)
-		options = claude_options(conv, resume_ref, server, allowed, deny_unlisted)
+		options = claude_options(conv, resume_ref, server, allowed, ask_owner(conv.session_id))
 		transport = self._transport_factory() if self._transport_factory else None
 		await session.connect(ClaudeSDKClient(options, transport=transport))
 		return session

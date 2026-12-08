@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 
+from bt.approvals import APPROVALS
 from bt.config import get_config
 from bt.llm import sessions
 from bt.llm.handoff import history_preamble
@@ -22,6 +23,8 @@ INTERRUPT_DRAIN_SECS = 5
 # Failures that can mean a stale resume ref; limits and sign-in are not.
 RETRY_KINDS = ("crashed", "other")
 PREAMBLE_TURNS = 10_000
+# Conversations with a turn running: /mcp finds their client tools and call_client here.
+LIVE: dict[str, tuple[Conversation, TurnIO]] = {}
 
 
 @dataclass(frozen=True)
@@ -112,6 +115,7 @@ async def answer_turn(
 		io.telemetry.history_turns = len(turn.history)
 	key = get_config().active_provider
 	manager = sessions.SESSIONS
+	LIVE[session_id] = (conv, io)
 	try:
 		session, fresh, resumed = await manager.acquire(conv, key, store=store)
 		if fresh:
@@ -141,6 +145,12 @@ async def answer_turn(
 		await manager.discard(session_id, forget_ref=False, store=store)
 		raise
 	finally:
+		# Every way a turn ends settles its pending approvals; a failure here must not keep the lease.
+		try:
+			APPROVALS.cancel_for(session_id)
+		except Exception as exc:
+			log.warning("cancelling requests failed error_type=%s", type(exc).__name__)
+		LIVE.pop(session_id, None)
 		manager.release(session_id)
 
 

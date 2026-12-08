@@ -301,3 +301,65 @@ async def test_preamble_is_not_capped_at_200_turns(monkeypatch, db):
     await _ask(db, sid, 'a')
     assert 'turn-0\n' in provider.turns[0].preamble
     await manager.close_all()
+
+
+@sync
+async def test_dropping_a_session_revokes_its_mcp_token(monkeypatch, db):
+    from bt.llm.tokens import TOKENS
+
+    provider, manager = _install(monkeypatch, _reply('One'), idle_secs=0.05)
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    token = TOKENS.issue(sid)
+    assert TOKENS.resolve(token).session_id == sid
+    await asyncio.sleep(0.1)
+    assert TOKENS.resolve(token) is None
+    await manager.close_all()
+
+
+@sync
+async def test_turn_end_cancels_pending_requests(monkeypatch, db):
+    from bt.approvals import APPROVALS
+
+    monkeypatch.setattr(APPROVALS, '_store', db)
+    sid = db.new_session()
+    answers = []
+
+    # Like Claude's can_use_tool, the ask runs outside the turn's own task.
+    async def asks_forever(turn, io):
+        answers.append(asyncio.create_task(APPROVALS.ask(sid, 'claude', 'Bash', 'Bash')))
+        await asyncio.Event().wait()
+        yield TurnEnd('completed')
+
+    provider, manager = _install(monkeypatch, asks_forever)
+    seen = []
+    stop = APPROVALS.listen(lambda event, row: seen.append((event, row.status)))
+    turn = asyncio.create_task(_ask(db, sid, 'go'))
+    for _ in range(100):
+        if db.pending_requests():
+            break
+        await asyncio.sleep(0.01)
+    [row] = db.pending_requests()
+    turn.cancel()
+    await asyncio.gather(turn, return_exceptions=True)
+    stop()
+    assert db.get_request(row.id).status == 'cancelled'
+    assert ('resolved', 'cancelled') in seen
+    assert (await answers[0]).decision == 'cancel'
+    await manager.close_all()
+
+
+@sync
+async def test_turn_end_still_releases_when_cancelling_requests_fails(monkeypatch, db):
+    from bt.approvals import APPROVALS
+    from bt.llm import turns
+
+    def broken(conversation_id):
+        raise RuntimeError('database is locked')
+
+    monkeypatch.setattr(APPROVALS, 'cancel_for', broken)
+    provider, manager = _install(monkeypatch, _reply('One'))
+    sid = db.new_session()
+    assert (await _ask(db, sid, 'a')).text == 'One'
+    assert sid not in turns.LIVE
+    await manager.close_all()

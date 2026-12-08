@@ -47,6 +47,8 @@ class ToolSpec:
 	handler: ToolHandler
 	manifest: str | None
 	timeout_secs: float
+	# Outside agents on /mcp need the owner's approval; BT's own chats do not.
+	needs_approval: bool = False
 
 
 _REGISTRY: dict[str, ToolSpec] = {}
@@ -62,6 +64,7 @@ def tool(
 	required: tuple[str, ...] = (),
 	manifest: str | None = None,
 	timeout_secs: float = DEFAULT_TIMEOUT_SECS,
+	needs_approval: bool = False,
 ) -> Callable[[ToolHandler], ToolHandler]:
 	def decorator(handler: ToolHandler) -> ToolHandler:
 		if name in _REGISTRY:
@@ -74,6 +77,7 @@ def tool(
 			handler=handler,
 			manifest=manifest,
 			timeout_secs=timeout_secs,
+			needs_approval=needs_approval,
 		)
 		return handler
 

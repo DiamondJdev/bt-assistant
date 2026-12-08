@@ -49,6 +49,10 @@ public final class ChatModel {
     /// message's context. Set by the app once the sidebar exists.
     public var modules: [any ToolModule] = []
     public private(set) var pendingApprovals: [ToolApproval] = []
+    /// The server's saved approval requests, oldest first, from every conversation and outside agents.
+    public private(set) var serverRequests: [ServerRequest] = []
+    /// Bumped by every socket frame about requests, so an older HTTP list never overwrites them.
+    private var requestFrames = 0
 
     private let makeAPI: (ChatEndpoints) -> any ChatAPI
     private let makeSocket: (URL) -> any ChatSocket
@@ -82,6 +86,9 @@ public final class ChatModel {
             errorMessage = nil
             // A server older than /memories answers 404; keep the list empty rather than show an error.
             memories = (try? await api.memories()) ?? []
+            // Agents queue requests while no socket is open; an older server has no /requests.
+            let seen = requestFrames
+            if let requests = try? await api.requests(), requestFrames == seen { serverRequests = requests }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -164,6 +171,22 @@ public final class ChatModel {
         // The server keeps tools per connection, so every new socket offers them first.
         try await socket.send(.hello(tools: modules.flatMap(\.tools)))
         return socket
+    }
+
+    /// Answers a saved request over the open socket, or over HTTP when there is none.
+    public func answer(_ id: String, _ decision: String) async {
+        serverRequests.removeAll { $0.id == id }
+        requestFrames += 1
+        let frame = ClientFrame.decision(requestID: id, decision: decision, feedback: nil)
+        if let socket {
+            await reply(frame, on: socket)
+        } else if let endpoints {
+            do {
+                try await makeAPI(endpoints).answer(requestID: id, decision: decision, feedback: nil)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     /// Requests server confirmation before running an approved call.
@@ -274,8 +297,16 @@ public final class ChatModel {
 
     private func handle(_ frame: ServerFrame, from socket: any ChatSocket) async {
         switch frame {
-        case .session(let id):
+        case .session(let id, let requests):
             if selectedSessionID == nil { selectedSessionID = id }
+            requestFrames += 1
+            serverRequests = requests
+        case .request(let request):
+            requestFrames += 1
+            if !serverRequests.contains(where: { $0.id == request.id }) { serverRequests.append(request) }
+        case .requestResolved(let id):
+            requestFrames += 1
+            serverRequests.removeAll { $0.id == id }
         case .delta(let text):
             #if BT_DIAGNOSTICS
             if isSending, !text.isEmpty, let diagnosticTurnID { DiagnosticsRecorder.shared.event(.firstText, turnID: diagnosticTurnID) }

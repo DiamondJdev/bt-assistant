@@ -10,14 +10,17 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.routing import Route
 from pydantic import BaseModel, Field
 
+from bt.approvals import APPROVALS, Decision
 from bt.config import CONFIG
-from bt.gateway.chat_ws import ChatText, failure_reply
+from bt.gateway.chat_ws import ANSWERED, ChatText, failure_reply
 from bt.gateway.chat_ws import router as chat_ws_router
+from bt.gateway.mcp import MCP
 from bt.gateway.origin import OriginMiddleware
 from bt.library import get_memory
 from bt.llm import sessions as llm_sessions
@@ -36,6 +39,8 @@ STATIC = Path(__file__).parents[1] / "client"
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 	CONFIG.validate_access()
 	CONFIG.validate_llm()
+	# Live approval waits died with the last process.
+	await asyncio.to_thread(APPROVALS.expire_pending)
 	app.state.voice_busy = False
 	app.state.voice_services = None
 	if CONFIG.voice_enabled:
@@ -44,7 +49,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 		app.state.voice_services = load_speech_services()
 		await app.state.voice_services  # fail startup if voice cannot load
 	try:
-		yield
+		# A mounted app's own lifespan never runs, so BT runs the MCP session manager.
+		async with MCP.running():
+			yield
 	finally:
 		app.state.voice_services = None
 		await llm_sessions.SESSIONS.close_all()
@@ -54,6 +61,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(OriginMiddleware)
 app.include_router(chat_ws_router)
+# A Route, not a Mount: a mount redirects /mcp to /mcp/, which MCP clients do not follow.
+app.router.routes.append(Route("/mcp", endpoint=MCP))
 if STATIC.exists():
 	app.mount("/static", StaticFiles(directory=STATIC), name="client")
 
@@ -136,6 +145,25 @@ async def get_history(session_id: str) -> list[Turn]:
 		return await asyncio.to_thread(store.history, session_id)
 	except KeyError:
 		raise HTTPException(404, "Conversation not found") from None
+
+
+class RequestDecision(BaseModel):
+	decision: Decision
+	feedback: str | None = Field(default=None, max_length=2000)
+
+
+# The browser client chats over POST /chat with no socket, so it polls for requests here.
+@app.get("/requests")
+async def list_requests() -> list[dict]:
+	return [row.wire() for row in await asyncio.to_thread(APPROVALS.pending)]
+
+
+# async: answering resolves a Future and schedules sends on the event loop.
+@app.post("/requests/{request_id}", status_code=204)
+async def answer_request(request_id: str, body: RequestDecision) -> Response:
+	if not APPROVALS.answer(request_id, body.decision, body.feedback):
+		raise HTTPException(409, ANSWERED)
+	return Response(status_code=204)
 
 
 @app.post("/chat", response_model=ChatResponse)

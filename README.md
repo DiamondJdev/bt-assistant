@@ -152,6 +152,17 @@ For the NixOS service, private Tailscale HTTPS, backup/restore steps and deploym
 
 `GET /health` reports process availability. Authenticated `GET /ready` checks storage and the active provider. For Claude it runs `claude --version` and `claude auth status` (cached for five minutes). It returns 503 only when the CLI isn't installed; a signed-out CLI still returns 200 and shows its status in `providers`. For Ollama it checks that Ollama is reachable and the model is installed. It never makes a model call. Run one server process; conversation leases are process-local.
 
+## Approvals and tools for outside agents
+
+BT serves its tools over MCP at `/mcp` (streamable HTTP). Every request needs a bearer token; without one BT answers 401. There are two kinds:
+
+- A per-conversation token, which BT issues for its own provider sessions. It stops working when that conversation's session closes.
+- The long-lived agent token in `BT_MCP_TOKEN`, for agents such as Claude Code on your Mac. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(32))"` and add BT to the agent as an HTTP MCP server at `https://<your BT host>/mcp` with the header `Authorization: Bearer <token>`.
+
+Agents see BT's own tools but never the Mac app's calendar or Pomodoro tools. When an agent calls a tool that changes something (today, `memory_write`), BT queues it and answers at once. The write waits for you as an approval request and runs only if you allow it. Queued requests survive a restart.
+
+Approval requests show up in the browser client above the message box and in the Mac app's BT pane, whichever conversation is open. Answer from either. BT's own chats don't ask before `memory_write`. If Claude asks for a tool BT hasn't pre-allowed, that request waits for your answer and is cancelled when the turn ends.
+
 ## Native macOS client
 
 Open `apple/BT.xcodeproj`, select the `BTMac` scheme and run it. The app requires macOS 14 or later and Xcode with Swift 6 support. It currently shows the tool sidebar and a BT placeholder; it does not connect to the server yet.
@@ -170,6 +181,7 @@ Copy [server/.env.example](server/.env.example) to `server/.env`; all options ha
 | `BT_CLAUDE_CWD` | Working directory for Claude sessions | `claude-home` next to `BT_DB_PATH` |
 | `BT_OLLAMA_URL` | Ollama server URL | `http://127.0.0.1:11434` |
 | `BT_OLLAMA_MODEL` | Local chat model | `qwen3:8b` |
+| `BT_MCP_TOKEN` | Bearer token for outside agents on `/mcp`, at least 32 characters; unset turns agent access off | none |
 | `BT_HOST` | Server bind address (see [Remote access](#remote-access-over-tailscale)) | `127.0.0.1` |
 | `BT_DB_PATH` | SQLite transcript database path | `bt.sqlite3` |
 | `BT_VOICE` | Enable voice mode when set to `1` | off |

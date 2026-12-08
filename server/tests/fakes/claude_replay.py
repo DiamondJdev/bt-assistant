@@ -4,6 +4,7 @@ Fixture lines are what the CLI wrote to the SDK, plus directives:
   {"replay": "call_tool", "name": ..., "arguments": {...}}  call a tool on the "bt" SDK MCP server
   {"replay": "end_turn"}                                     wait for the next user message
   {"replay": "wait_interrupt"}                               wait until the SDK sends an interrupt
+  {"replay": "can_use_tool", "tool_name": ..., "input": {...}} ask the SDK's can_use_tool callback
 """
 
 import asyncio
@@ -26,6 +27,7 @@ class ReplayTransport(Transport):
 		self.die_after_lines = die_after_lines
 		self.writes: list[dict[str, Any]] = []
 		self.tool_results: list[str] = []
+		self.permission_results: list[dict[str, Any]] = []
 		self._out: asyncio.Queue = asyncio.Queue()
 		self._users = asyncio.Semaphore(0)
 		self._interrupted = asyncio.Event()
@@ -89,6 +91,12 @@ class ReplayTransport(Transport):
 				await self._users.acquire()
 			elif directive == "wait_interrupt":
 				await self._interrupted.wait()
+			elif directive == "can_use_tool":
+				reply = await self._control({
+					"subtype": "can_use_tool", "tool_name": line["tool_name"], "input": line.get("input", {}),
+					"tool_use_id": f"toolu_replay_{number}",
+				})
+				self.permission_results.append(reply.get("response", {}))
 			elif directive == "call_tool":
 				if not mcp_ready:
 					await self._mcp({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": _MCP_INIT})
@@ -102,13 +110,15 @@ class ReplayTransport(Transport):
 
 	# Sends one JSON-RPC message to the SDK's "bt" server and waits for its control_response.
 	async def _mcp(self, message: dict[str, Any]) -> dict[str, Any]:
+		return await self._control({"subtype": "mcp_message", "server_name": "bt", "message": message})
+
+	# Sends one control request to the SDK and waits for its control_response.
+	async def _control(self, request: dict[str, Any]) -> dict[str, Any]:
 		self._requests += 1
 		request_id = f"replay_{self._requests}"
 		future = asyncio.get_running_loop().create_future()
 		self._pending[request_id] = future
-		self._out.put_nowait({"type": "control_request", "request_id": request_id, "request": {
-			"subtype": "mcp_message", "server_name": "bt", "message": message,
-		}})
+		self._out.put_nowait({"type": "control_request", "request_id": request_id, "request": request})
 		return await future
 
 
