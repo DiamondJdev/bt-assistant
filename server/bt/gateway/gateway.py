@@ -16,10 +16,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from bt.config import CONFIG
-from bt.gateway.chat_ws import ChatText
+from bt.gateway.chat_ws import ChatText, failure_reply
 from bt.gateway.chat_ws import router as chat_ws_router
 from bt.gateway.origin import OriginMiddleware
 from bt.library import get_memory
+from bt.llm import sessions as llm_sessions
 from bt.llm import turns
 from bt.llm.provider import Conversation, TurnIO
 from bt.llm.status import STATUS, ollama_status
@@ -46,6 +47,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 		yield
 	finally:
 		app.state.voice_services = None
+		await llm_sessions.SESSIONS.close_all()
 		store.close()
 
 
@@ -142,13 +144,9 @@ async def chat(req: ChatRequest) -> ChatResponse:
 	try:
 		with store.conversation(session_id):
 			try:
-				turn = await turns.prepare_turn(session_id, req.text, None, store=store)
 				ctx = default_context(session_id, "text") if CONFIG.tools_enabled else None
-				session = await turns.open_conversation_session(Conversation(session_id, ctx))
-				try:
-					result = await turns.run_turn(session, CONFIG.active_provider, turn, TurnIO(), on_delta=None)
-				finally:
-					await session.close()
+				conv = Conversation(session_id, ctx)
+				result = await turns.answer_turn(session_id, req.text, None, conv, TurnIO(), None, store=store)
 				await asyncio.to_thread(store.add_turn, session_id, "bt", result.text, compute=result.compute)
 				return ChatResponse(
 					session_id=session_id,
@@ -156,9 +154,10 @@ async def chat(req: ChatRequest) -> ChatResponse:
 					compute=result.compute,
 					tools_used=list(result.tools_used),
 				)
-			except Exception:
+			except Exception as exc:
 				log.exception("chat request failed for %s", session_id)
-				raise HTTPException(502, {"message": "Response failed. Try again.", "session_id": session_id}) from None
+				text, extra = failure_reply(exc)
+				raise HTTPException(502, {"message": text, **extra, "session_id": session_id}) from None
 	except KeyError:
 		raise HTTPException(404, "Conversation not found") from None
 	except RuntimeError:

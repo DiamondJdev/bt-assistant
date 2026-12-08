@@ -3,17 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from bt.llm.ollama import OllamaProvider
+from bt.config import get_config
+from bt.llm import sessions
+from bt.llm.handoff import history_preamble
 from bt.llm.provider import Conversation, Failure, Session, TextDelta, ToolItem, TurnEnd, TurnFailed, TurnInput, TurnIO
 from bt.personality.system_prompt import recent_user_text, turn_note
 from bt.transcript.store import TranscriptStore, get_store
 
 
+log = logging.getLogger("bt.llm.turns")
+
 INTERRUPT_DRAIN_SECS = 5
+# Failures that can mean a stale resume ref; limits and sign-in are not.
+RETRY_KINDS = ("crashed", "other")
 
 
 @dataclass(frozen=True)
@@ -77,6 +84,52 @@ async def prepare_turn(
 	return TurnInput(text, note, history)
 
 
-# Task 5 replaces this body with the session manager; callers use only this name.
-def open_conversation_session(conv: Conversation) -> Awaitable[Session]:
-	return OllamaProvider().open_session(conv, None)
+# Answers through the conversation's live session, retrying once fresh when a resumed one fails silently.
+async def answer_turn(
+	session_id: str,
+	text: str,
+	context: str | None,
+	conv: Conversation,
+	io: TurnIO,
+	on_delta: Callable[[str], Awaitable[None]] | None,
+	*,
+	store: TranscriptStore | None = None,
+) -> TurnResult:
+	store = store or get_store()
+	turn = await prepare_turn(session_id, text, context, store=store)
+	if io.telemetry:
+		io.telemetry.history_turns = len(turn.history)
+	key = get_config().active_provider
+	manager = sessions.SESSIONS
+	saw_text = False
+
+	async def delta(chunk: str) -> None:
+		nonlocal saw_text
+		saw_text = True
+		if on_delta:
+			await on_delta(chunk)
+
+	try:
+		session, fresh = await manager.acquire(conv, key, store=store)
+		if fresh:
+			turn = replace(turn, preamble=await _preamble(store, session_id))
+		try:
+			result = await run_turn(session, key, turn, io, delta)
+		except TurnFailed as exc:
+			if fresh or saw_text or exc.failure.kind not in RETRY_KINDS:
+				raise
+			log.warning("resumed session failed, retrying fresh error_type=%s", exc.failure.kind)
+			await manager.discard(session_id, forget_ref=True, store=store)
+			session, _ = await manager.acquire(conv, key, store=store)
+			turn = replace(turn, preamble=await _preamble(store, session_id))
+			result = await run_turn(session, key, turn, io, delta)
+		if session.native_ref:
+			await asyncio.to_thread(store.set_native_ref, session_id, key, session.native_ref)
+		return result
+	finally:
+		manager.release(session_id)
+
+
+async def _preamble(store: TranscriptStore, session_id: str) -> str | None:
+	earlier = await asyncio.to_thread(store.history, session_id)
+	return history_preamble(earlier[:-1])

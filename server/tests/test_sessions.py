@@ -1,0 +1,152 @@
+import asyncio
+import functools
+
+import pytest
+
+from bt.llm import sessions
+from bt.llm.provider import Conversation, Failure, TextDelta, TurnEnd, TurnFailed, TurnIO
+from bt.llm.sessions import SessionManager
+from bt.llm.turns import answer_turn
+from bt.transcript.store import TranscriptStore
+from fakes.provider import FakeProvider
+
+
+def sync(fn):
+    @functools.wraps(fn)
+    def wrapper(*a, **kw):
+        return asyncio.run(fn(*a, **kw))
+    return wrapper
+
+
+def _reply(text):
+    return [TextDelta('m1', 0, text), TurnEnd('completed')]
+
+
+@pytest.fixture
+def db():
+    store = TranscriptStore(':memory:')
+    yield store
+    store.close()
+
+
+def _install(monkeypatch, *script, idle_secs=120.0):
+    provider = FakeProvider(script, key='claude')
+    manager = SessionManager({'claude': provider}, idle_secs=idle_secs)
+    monkeypatch.setattr(sessions, 'SESSIONS', manager)
+    return provider, manager
+
+
+async def _ask(db, sid, text, tools=()):
+    conv = Conversation(sid, None, tuple({'type': 'function', 'function': {'name': n}} for n in tools))
+    return await answer_turn(sid, text, None, conv, TurnIO(), None, store=db)
+
+
+@sync
+async def test_second_turn_reuses_the_live_session(monkeypatch, db):
+    provider, manager = _install(monkeypatch, _reply('One'), _reply('Two'))
+    sid = db.new_session()
+    assert (await _ask(db, sid, 'a')).text == 'One'
+    assert (await _ask(db, sid, 'b')).text == 'Two'
+    assert provider.opened == [None]
+    await manager.close_all()
+
+
+@sync
+async def test_idle_session_is_closed_and_resumed_by_ref(monkeypatch, db):
+    provider, manager = _install(monkeypatch, _reply('One'), _reply('Two'), idle_secs=0.05)
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    await asyncio.sleep(0.1)
+    assert provider.sessions[0].closed
+    stored = db.native_ref(sid, 'claude')
+    assert stored == 'ref-1'
+    await _ask(db, sid, 'b')
+    assert provider.opened == [None, stored]
+    await manager.close_all()
+
+
+@sync
+async def test_first_claude_turn_gets_the_history_preamble(monkeypatch, db):
+    provider, manager = _install(monkeypatch, _reply('One'), _reply('Two'))
+    sid = db.new_session()
+    db.add_turn(sid, 'user', 'earlier question')
+    db.add_turn(sid, 'bt', 'earlier answer')
+    await _ask(db, sid, 'now')
+    assert 'earlier question' in provider.turns[0].preamble
+    assert 'earlier answer' in provider.turns[0].preamble
+    assert 'now' not in provider.turns[0].preamble
+    await _ask(db, sid, 'again')
+    assert provider.turns[1].preamble is None
+    await manager.close_all()
+
+
+@sync
+async def test_stale_resume_falls_back_to_a_fresh_session(monkeypatch, db):
+    stale = [TurnEnd('failed', Failure('other', 'error_during_execution', True))]
+    provider, manager = _install(monkeypatch, stale, _reply('Fresh'))
+    sid = db.new_session()
+    db.add_turn(sid, 'user', 'earlier question')
+    db.set_native_ref(sid, 'claude', 'gone')
+    result = await _ask(db, sid, 'now')
+    assert result.text == 'Fresh'
+    assert provider.opened == ['gone', None]
+    assert provider.sessions[0].closed
+    assert 'earlier question' in provider.turns[1].preamble
+    assert db.native_ref(sid, 'claude') == 'ref-2'
+    await manager.close_all()
+
+
+@sync
+async def test_second_failure_after_retry_raises(monkeypatch, db):
+    fail = [TurnEnd('failed', Failure('other', 'x', True))]
+    provider, manager = _install(monkeypatch, fail, fail)
+    sid = db.new_session()
+    db.set_native_ref(sid, 'claude', 'gone')
+    with pytest.raises(TurnFailed):
+        await _ask(db, sid, 'now')
+    assert provider.opened == ['gone', None]
+    await manager.close_all()
+
+
+@sync
+async def test_usage_limit_is_not_retried(monkeypatch, db):
+    limited = [TurnEnd('failed', Failure('usage_limit', 'limit', True, None))]
+    provider, manager = _install(monkeypatch, limited)
+    sid = db.new_session()
+    db.set_native_ref(sid, 'claude', 'kept')
+    with pytest.raises(TurnFailed):
+        await _ask(db, sid, 'now')
+    assert provider.opened == ['kept']
+    assert db.native_ref(sid, 'claude') == 'kept'
+    await manager.close_all()
+
+
+@sync
+async def test_changed_client_tools_reopen_the_session(monkeypatch, db):
+    provider, manager = _install(monkeypatch, _reply('One'), _reply('Two'))
+    sid = db.new_session()
+    await _ask(db, sid, 'a', tools=['calendar_list'])
+    await _ask(db, sid, 'b', tools=['reminders_list'])
+    assert len(provider.opened) == 2
+    assert provider.sessions[0].closed
+    await manager.close_all()
+
+
+@sync
+async def test_dead_session_is_reopened(monkeypatch, db):
+    provider, manager = _install(monkeypatch, _reply('One'), _reply('Two'))
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    provider.sessions[0].dead = True
+    assert (await _ask(db, sid, 'b')).text == 'Two'
+    assert provider.opened == [None, 'ref-1']
+    await manager.close_all()
+
+
+@sync
+async def test_close_all_closes_live_sessions(monkeypatch, db):
+    provider, manager = _install(monkeypatch, _reply('One'))
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    await manager.close_all()
+    assert provider.sessions[0].closed

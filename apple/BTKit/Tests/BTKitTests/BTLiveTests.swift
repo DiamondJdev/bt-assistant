@@ -23,6 +23,7 @@ struct BTLiveTests {
     @Test func providerNamesTheModelThatAnswered() {
         #expect(BTLive.providerName("openai") == "OpenAI")
         #expect(BTLive.providerName("ollama") == "Ollama")
+        #expect(BTLive.providerName("claude") == "Claude")
         #expect(BTLive.providerName(nil) == nil)
     }
 

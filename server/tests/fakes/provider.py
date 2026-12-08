@@ -13,21 +13,25 @@ class FakeProvider:
         self.conversations: list[Conversation] = []
         self.turns: list[TurnInput] = []
         self.interrupted = 0
+        self.sessions: list['FakeSession'] = []
 
     async def open_session(self, conv: Conversation, resume_ref):
         self.opened.append(resume_ref)
         self.conversations.append(conv)
-        return FakeSession(self)
+        session = FakeSession(self, resume_ref or f'ref-{len(self.opened)}')
+        self.sessions.append(session)
+        return session
 
     async def status(self):
         return None
 
 
 class FakeSession:
-    native_ref = None
-
-    def __init__(self, provider: FakeProvider):
+    def __init__(self, provider: FakeProvider, native_ref=None):
         self._provider = provider
+        self.native_ref = native_ref
+        self.dead = False
+        self.closed = False
         self._events = EventStream()
         self._task: asyncio.Task | None = None
 
@@ -59,5 +63,6 @@ class FakeSession:
             self._events.put(TurnEnd('interrupted'))
 
     async def close(self):
+        self.closed = True
         if self._task and not self._task.done():
             self._task.cancel()

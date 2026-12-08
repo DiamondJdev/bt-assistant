@@ -35,11 +35,14 @@ function welcome() {
   $('log').replaceChildren(element);
 }
 
+// Old transcripts still say openai.
+const PROVIDER_NAMES = { claude: 'Claude', ollama: 'Ollama', openai: 'OpenAI' };
+
 function metaText({ ts, compute, input_mode: mode } = {}) {
   const parts = [];
   if (ts) parts.push(new Date(ts * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
   if (mode === 'voice') parts.push('voice');
-  if (compute) parts.push(compute === 'openai' ? 'OpenAI' : 'Ollama');
+  if (compute) parts.push(PROVIDER_NAMES[compute] ?? compute);
   return parts.join(' · ');
 }
 
@@ -184,7 +187,7 @@ $('chat').onsubmit = async event => {
     saveSession(response.session_id);
     await restoreHistory();
     await refreshSessions();
-    status(response.compute === 'openai' ? 'Answered by OpenAI.' : '');
+    status(PROVIDER_NAMES[response.compute] ? `Answered by ${PROVIDER_NAMES[response.compute]}.` : '');
   } catch (error) {
     status(error.message);
     $('message').value ||= text;

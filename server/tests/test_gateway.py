@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from bt import config
 from bt.gateway import gateway
-from bt.llm import turns
+from bt.llm.sessions import SESSIONS
 from bt.llm.provider import TextDelta, TurnEnd
 from bt.llm.status import STATUS
 from bt.transcript.store import TranscriptStore
@@ -49,9 +49,7 @@ def test_same_host_origin_is_accepted_behind_tls_proxy(client):
 
 def test_sessions_chat_validation_and_unknown_ids(client, monkeypatch):
     provider = FakeProvider([[TextDelta('m1', 0, 'Hello pilot'), TurnEnd('completed')]])
-    async def open_session(conv):
-        return await provider.open_session(conv, None)
-    monkeypatch.setattr(turns, 'open_conversation_session', open_session)
+    monkeypatch.setitem(SESSIONS._providers, 'claude', provider)
     assert client.post('/chat', json={'text': '   '}).status_code == 422
     assert client.post('/chat', json={'text': 'x' * 16001}).status_code == 422
     assert client.post('/chat', json={'text': 'hi', 'session_id': 'missing'}).status_code == 404
@@ -70,9 +68,7 @@ def test_failed_chat_preserves_session_and_can_be_retried(client, monkeypatch):
         raise RuntimeError('sensitive provider detail')
         yield
     provider = FakeProvider([fail])
-    async def open_session(conv):
-        return await provider.open_session(conv, None)
-    monkeypatch.setattr(turns, 'open_conversation_session', open_session)
+    monkeypatch.setitem(SESSIONS._providers, 'claude', provider)
     response = client.post('/chat', json={'text': 'hi'})
     assert response.status_code == 502
     assert 'sensitive' not in response.text
@@ -82,6 +78,7 @@ def test_failed_chat_preserves_session_and_can_be_retried(client, monkeypatch):
 
 
 def test_readiness_checks_model_and_reports_dependency_failure(client, monkeypatch):
+    monkeypatch.setattr(gateway, 'CONFIG', replace(gateway.CONFIG, local=True))
     async def tags(request):
         return httpx.Response(200, json={'models': [{'name': 'qwen3:8b'}]})
     original = httpx.AsyncClient
@@ -134,8 +131,10 @@ def test_missing_claude_cli_is_unavailable(client, monkeypatch):
 
 def test_config_reports_selected_provider_and_model(client, monkeypatch):
     from bt.devui import routes
+    local = replace(gateway.CONFIG, local=True)
+    monkeypatch.setattr(gateway, 'CONFIG', local)
     assert client.get('/config').json() == {
-        'voice_enabled': gateway.CONFIG.voice_enabled, 'provider': 'ollama', 'model': gateway.CONFIG.ollama_model,
+        'voice_enabled': local.voice_enabled, 'provider': 'ollama', 'model': local.ollama_model,
     }
     cfg = replace(gateway.CONFIG, local=False)
     monkeypatch.setattr(gateway, 'CONFIG', cfg)

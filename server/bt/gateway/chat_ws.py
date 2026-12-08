@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import re
+from datetime import datetime
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
@@ -34,6 +35,21 @@ TOOL_NAME = re.compile(r"^[a-zA-Z0-9_-]+$")
 BUSY = "Conversation is busy. Disconnect voice or wait for the current reply."
 FAILED = "Response failed. Try again."
 UNRECOGNIZED = "Unrecognized message."
+LIMITED = "Claude's usage limit was reached."
+SIGNED_OUT = "Claude is signed out. Run claude auth login on the server."
+
+
+# The error message and any extra frame fields for a failed turn.
+def failure_reply(exc: BaseException) -> tuple[str, dict[str, Any]]:
+	failure = exc.failure if isinstance(exc, TurnFailed) else None
+	if failure is None or failure.kind in ("crashed", "other"):
+		return FAILED, {}
+	if failure.kind == "auth":
+		return SIGNED_OUT, {}
+	if failure.reset_at is None:
+		return LIMITED, {}
+	at = datetime.fromtimestamp(failure.reset_at).strftime("%I:%M %p").lstrip("0")
+	return f"Claude is limited until {at}.", {"reset_at": failure.reset_at}
 
 
 def _not_blank(value: str) -> str:
@@ -194,10 +210,11 @@ class _Connection:
 			try:
 				await self.answer(message, telemetry)
 			except Exception as exc:
+				text, extra = failure_reply(exc)
 				if telemetry is None:
 					log.exception("chat socket turn failed for %s", self.session_id)
 					with suppress(Exception):
-						await self.error(FAILED)
+						await self.ws.send_json({"type": "error", "message": text, **extra})
 					return
 				# Diagnostics logs stay content-free: error type only.
 				telemetry.finish("error")
@@ -205,7 +222,7 @@ class _Connection:
 				log.error("chat socket turn failed turn_id=%s error_type=%s", telemetry.turn_id, reason)
 				with suppress(Exception):
 					await self.ws.send_json({
-						"type": "error", "message": FAILED,
+						"type": "error", "message": text, **extra,
 						"turn_id": telemetry.turn_id, "metrics": telemetry.snapshot(),
 					})
 			except asyncio.CancelledError:
@@ -225,23 +242,16 @@ class _Connection:
 
 	async def answer(self, message: Message, telemetry: TurnMetrics | None = None) -> None:
 		sid = self.session_id
-		turn = await turns.prepare_turn(sid, message.text, message.context, store=store)
 		if telemetry:
-			telemetry.history_turns = len(turn.history)
 			telemetry.context_chars = len(message.context or "")
 		ctx = default_context(sid, "text") if CONFIG.tools_enabled else None
 
 		async def delta(text: str) -> None:
 			await self.ws.send_json({"type": "delta", "text": text})
 
-		session = await turns.open_conversation_session(Conversation(sid, ctx, tuple(self.client_tools or ())))
-		try:
-			result = await turns.run_turn(
-				session, CONFIG.active_provider, turn, TurnIO(self.call_client, telemetry), on_delta=delta
-			)
-		finally:
-			# Until sessions outlive a turn (Task 5), each turn closes its own.
-			await session.close()
+		conv = Conversation(sid, ctx, tuple(self.client_tools or ()))
+		io = TurnIO(self.call_client, telemetry)
+		result = await turns.answer_turn(sid, message.text, message.context, conv, io, delta, store=store)
 		await asyncio.to_thread(store.add_turn, sid, "bt", result.text, compute=result.compute)
 		done = {
 			"type": "done",

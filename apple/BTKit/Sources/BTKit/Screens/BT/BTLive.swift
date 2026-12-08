@@ -18,6 +18,7 @@ enum BTLive {
     /// The server's `compute` value as a label, so the badge says which model answered.
     static func providerName(_ compute: String?) -> String? {
         switch compute {
+        case "claude": "Claude"
         case "openai": "OpenAI"
         case "ollama": "Ollama"
         default: nil

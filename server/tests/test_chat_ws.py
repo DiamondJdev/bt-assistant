@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from bt.gateway import chat_ws, gateway
-from bt.llm import turns
-from bt.llm.provider import TextDelta, ToolItem, TurnEnd
+from bt.llm.sessions import SESSIONS
+from bt.llm.provider import Failure, TextDelta, ToolItem, TurnEnd
 from bt.transcript.store import TranscriptStore
 from bt.llm import status as status_mod
 from bt.llm.status import STATUS, ProviderStatus
@@ -22,9 +22,9 @@ def client(monkeypatch):
     monkeypatch.setattr(gateway, 'store', db)
     monkeypatch.setattr(chat_ws, 'store', db)
 
-    async def ollama_ready():
-        return ProviderStatus('ollama', True, None, True, None, 'ready')
-    monkeypatch.setattr(status_mod, 'ollama_status', ollama_ready)
+    async def claude_ready(binary):
+        return ProviderStatus('claude', True, '2.0.0', True, 'max', 'ready')
+    monkeypatch.setattr(status_mod, 'claude_status', claude_ready)
     STATUS._cache.clear()
     with TestClient(gateway.app, base_url='https://testserver') as c:
         yield c
@@ -32,12 +32,8 @@ def client(monkeypatch):
 
 def _install(monkeypatch, *script):
     """Serve each turn from the next script entry; returns the FakeProvider."""
-    provider = FakeProvider(script)
-
-    async def open_session(conv):
-        return await provider.open_session(conv, None)
-
-    monkeypatch.setattr(turns, 'open_conversation_session', open_session)
+    provider = FakeProvider(script, key='claude')
+    monkeypatch.setitem(SESSIONS._providers, 'claude', provider)
     return provider
 
 
@@ -60,13 +56,13 @@ def test_new_socket_announces_a_session_and_streams_a_turn(client, monkeypatch):
     with client.websocket_connect('/chat/ws') as ws:
         session = ws.receive_json()
         assert session['type'] == 'session'
-        assert isinstance(session['providers'], list) and session['providers'][0]['key'] == 'ollama'
+        assert isinstance(session['providers'], list) and session['providers'][0]['key'] == 'claude'
         sid = session['session_id']
         ws.send_json({'type': 'message', 'text': 'Hi'})
         assert ws.receive_json() == {'type': 'delta', 'text': 'Hel'}
         assert ws.receive_json() == {'type': 'delta', 'text': 'lo'}
         done = ws.receive_json()
-    assert done == {'type': 'done', 'text': 'Hello', 'compute': 'ollama', 'tools_used': []}
+    assert done == {'type': 'done', 'text': 'Hello', 'compute': 'claude', 'tools_used': []}
     assert _roles(client, sid) == ['user', 'bt']
 
 
@@ -176,7 +172,7 @@ def test_phone_post_during_socket_turn_gets_409(client, monkeypatch):
         assert ws.receive_json()['text'] == 'Thinking'
         ws.send_json({'type': 'message', 'text': 'Next'})
         frames = [ws.receive_json() for _ in range(2)]
-    assert frames[-1] == {'type': 'done', 'text': 'Done.', 'compute': 'ollama', 'tools_used': []}
+    assert frames[-1] == {'type': 'done', 'text': 'Done.', 'compute': 'claude', 'tools_used': []}
 
 
 def test_bad_frames_and_blank_text_return_errors(client, monkeypatch):
@@ -209,6 +205,39 @@ def test_failed_turn_reports_and_stores_no_reply(client, monkeypatch):
         ws.send_json({'type': 'message', 'text': 'Hi'})
         assert ws.receive_json() == {'type': 'error', 'message': 'Response failed. Try again.'}
     assert _roles(client, sid) == ['user']
+
+
+def test_usage_limit_is_reported_with_reset_time(client, monkeypatch):
+    reset = time.time() + 3600
+    _install(monkeypatch, [TurnEnd('failed', Failure('usage_limit', 'limit', True, reset))])
+    with client.websocket_connect('/chat/ws') as ws:
+        ws.receive_json()
+        ws.send_json({'type': 'message', 'text': 'Hi'})
+        error = ws.receive_json()
+    assert error['type'] == 'error' and error['reset_at'] == reset
+    assert error['message'].startswith('Claude is limited until ')
+
+
+def test_usage_limit_without_reset_time_has_a_plain_message(client, monkeypatch):
+    _install(monkeypatch, [TurnEnd('failed', Failure('usage_limit', 'limit', True, None))])
+    with client.websocket_connect('/chat/ws') as ws:
+        ws.receive_json()
+        ws.send_json({'type': 'message', 'text': 'Hi'})
+        assert ws.receive_json() == {'type': 'error', 'message': "Claude's usage limit was reached."}
+
+
+def test_signed_out_is_reported(client, monkeypatch):
+    signed_out = [TurnEnd('failed', Failure('auth', 'auth', False))]
+    _install(monkeypatch, signed_out, signed_out)
+    with client.websocket_connect('/chat/ws') as ws:
+        ws.receive_json()
+        ws.send_json({'type': 'message', 'text': 'Hi'})
+        assert ws.receive_json() == {
+            'type': 'error', 'message': 'Claude is signed out. Run claude auth login on the server.',
+        }
+    response = client.post('/chat', json={'text': 'hi'})
+    assert response.status_code == 502
+    assert response.json()['detail']['message'] == 'Claude is signed out. Run claude auth login on the server.'
 
 
 def test_hello_rejects_bad_and_colliding_tool_names(client, monkeypatch):
