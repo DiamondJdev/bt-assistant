@@ -51,8 +51,8 @@ async def environment_report(ctx: ToolContext) -> str:
 	except OSError:
 		log.warning("could not read disk usage")
 
-	if CONFIG.llm_provider == "openai":
-		parts.append(f"The primary model is {CONFIG.openai_model} via OpenAI.")
+	if not CONFIG.local:
+		parts.append("BT runs on Claude.")
 		return " ".join(parts)
 	reachable = await _ollama_reachable()
 	parts.append(

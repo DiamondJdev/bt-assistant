@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-	from bt.llm.router import Provider
+	from bt.llm.ollama import Endpoint
 	from bt.llm.telemetry import CallMetrics
 
 MAX_TOKENS = 2048
@@ -15,7 +15,7 @@ _OPEN, _CLOSE = "<think>", "</think>"
 
 
 def completion_kwargs(
-	provider: Provider,
+	provider: Endpoint,
 	messages: list[Any],
 	tools: list[dict[str, Any]] | None = None,
 	tool_choice: str | None = None,
@@ -25,12 +25,7 @@ def completion_kwargs(
 		kwargs["tools"] = tools
 		if tool_choice:
 			kwargs["tool_choice"] = tool_choice
-	if provider.key == "openai":
-		kwargs["max_completion_tokens"] = MAX_TOKENS
-		if tools and provider.model == "gpt-5.6-luna":
-			kwargs["reasoning_effort"] = "none"
-	else:
-		kwargs["max_tokens"] = MAX_TOKENS
+	kwargs["max_tokens"] = MAX_TOKENS
 	return kwargs
 
 
@@ -82,7 +77,7 @@ class ThinkFilter:
 
 
 async def stream_complete(
-	provider: Provider,
+	provider: Endpoint,
 	messages: list[Any],
 	tools: list[dict[str, Any]] | None = None,
 	tool_choice: str | None = None,

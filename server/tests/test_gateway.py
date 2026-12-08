@@ -1,13 +1,20 @@
 import asyncio
+import os
 from dataclasses import replace
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from bt import config
 from bt.gateway import gateway
-from bt.llm.router import LLMResponse
+from bt.llm.sessions import SESSIONS
+from bt.llm.provider import TextDelta, TurnEnd
+from bt.llm.status import STATUS
 from bt.transcript.store import TranscriptStore
+from fakes.provider import FakeProvider
+
+FAKE_CLAUDE = os.path.join(os.path.dirname(__file__), 'fakes', 'claude')
 
 
 @pytest.fixture
@@ -41,9 +48,8 @@ def test_same_host_origin_is_accepted_behind_tls_proxy(client):
 
 
 def test_sessions_chat_validation_and_unknown_ids(client, monkeypatch):
-    async def reply(messages, text, **kw):
-        return LLMResponse('Hello pilot', 'ollama')
-    monkeypatch.setattr(gateway, 'respond', reply)
+    provider = FakeProvider([[TextDelta('m1', 0, 'Hello pilot'), TurnEnd('completed')]])
+    monkeypatch.setitem(SESSIONS._providers, 'claude', provider)
     assert client.post('/chat', json={'text': '   '}).status_code == 422
     assert client.post('/chat', json={'text': 'x' * 16001}).status_code == 422
     assert client.post('/chat', json={'text': 'hi', 'session_id': 'missing'}).status_code == 404
@@ -58,9 +64,11 @@ def test_sessions_chat_validation_and_unknown_ids(client, monkeypatch):
 
 
 def test_failed_chat_preserves_session_and_can_be_retried(client, monkeypatch):
-    async def fail(*args):
+    async def fail(turn, io):
         raise RuntimeError('sensitive provider detail')
-    monkeypatch.setattr(gateway, 'respond', fail)
+        yield
+    provider = FakeProvider([fail])
+    monkeypatch.setitem(SESSIONS._providers, 'claude', provider)
     response = client.post('/chat', json={'text': 'hi'})
     assert response.status_code == 502
     assert 'sensitive' not in response.text
@@ -70,6 +78,7 @@ def test_failed_chat_preserves_session_and_can_be_retried(client, monkeypatch):
 
 
 def test_readiness_checks_model_and_reports_dependency_failure(client, monkeypatch):
+    monkeypatch.setattr(gateway, 'CONFIG', replace(gateway.CONFIG, local=True))
     async def tags(request):
         return httpx.Response(200, json={'models': [{'name': 'qwen3:8b'}]})
     original = httpx.AsyncClient
@@ -86,28 +95,53 @@ def test_readiness_checks_model_and_reports_dependency_failure(client, monkeypat
     assert client.get('/ready').json()['reason'] == 'Ollama is not reachable'
 
 
-def test_openai_readiness_does_not_contact_ollama(client, monkeypatch):
+def _claude_mode(monkeypatch, bin_path):
+    monkeypatch.setenv('BT_CLAUDE_BIN', bin_path)
+    monkeypatch.setattr(config, '_config', None)
+    STATUS._cache.clear()
+    STATUS._limited.clear()
+    monkeypatch.setattr(gateway, 'CONFIG', replace(gateway.CONFIG, local=False))
+
     def no_http(**kw):
-        raise AssertionError('readiness must not contact Ollama in openai mode')
+        raise AssertionError('readiness must not contact Ollama in claude mode')
     monkeypatch.setattr(gateway.httpx, 'AsyncClient', no_http)
-    monkeypatch.setattr(gateway, 'CONFIG', replace(gateway.CONFIG, llm_provider='openai', openai_api_key='sk-secret'))
-    assert client.get('/ready').status_code == 200
 
 
-def test_config_reports_selected_provider_and_model_without_credentials(client, monkeypatch):
+def test_claude_readiness_reports_the_provider_without_contacting_ollama(client, monkeypatch):
+    _claude_mode(monkeypatch, FAKE_CLAUDE)
+    body = client.get('/ready').json()
+    assert body['status'] == 'ready'
+    assert body['providers'][0]['key'] == 'claude'
+
+
+def test_signed_out_claude_is_still_ready(client, monkeypatch):
+    _claude_mode(monkeypatch, FAKE_CLAUDE)
+    monkeypatch.setenv('FAKE_CLAUDE_AUTH', '{"loggedIn": false}')
+    response = client.get('/ready')
+    assert response.status_code == 200
+    assert response.json()['providers'][0]['status'] == 'error'
+
+
+def test_missing_claude_cli_is_unavailable(client, monkeypatch):
+    _claude_mode(monkeypatch, '/nonexistent/claude')
+    response = client.get('/ready')
+    assert response.status_code == 503
+    assert response.json()['reason'] == 'The claude CLI is not installed.'
+
+
+def test_config_reports_selected_provider_and_model(client, monkeypatch):
     from bt.devui import routes
-    assert client.get('/config').json()['model'] == gateway.CONFIG.ollama_model
-    assert client.get('/config').json()['provider'] == 'ollama'
-    cfg = replace(gateway.CONFIG, llm_provider='openai', openai_api_key='sk-secret')
+    local = replace(gateway.CONFIG, local=True)
+    monkeypatch.setattr(gateway, 'CONFIG', local)
+    assert client.get('/config').json() == {
+        'voice_enabled': local.voice_enabled, 'provider': 'ollama', 'model': local.ollama_model,
+    }
+    cfg = replace(gateway.CONFIG, local=False)
     monkeypatch.setattr(gateway, 'CONFIG', cfg)
     monkeypatch.setattr(routes, 'CONFIG', cfg)
-    body = client.get('/config')
-    assert body.json() == {'voice_enabled': cfg.voice_enabled, 'provider': 'openai', 'model': cfg.openai_model}
-    dev = routes.config()
-    data = __import__('json').loads(dev.body)
-    assert data['provider'] == 'openai' and data['model'] == cfg.openai_model
-    assert 'ollama_model' not in data and data['cloud_enabled'] is True
-    assert 'sk-secret' not in body.text and b'sk-secret' not in dev.body
+    assert client.get('/config').json() == {'voice_enabled': cfg.voice_enabled, 'provider': 'claude', 'model': 'default'}
+    data = __import__('json').loads(routes.config().body)
+    assert data['provider'] == 'claude' and data['model'] == 'default' and 'cloud_enabled' not in data
 
 
 def test_memories_lists_the_index_without_bodies(client, monkeypatch, tmp_path):
@@ -125,9 +159,8 @@ def test_memories_lists_the_index_without_bodies(client, monkeypatch, tmp_path):
     assert 'body' not in entry
 
 
-@pytest.mark.parametrize('changes', [{'llm_provider': 'claude'}, {'llm_provider': 'openai', 'openai_api_key': ' '}])
-def test_startup_rejects_invalid_llm_settings(monkeypatch, changes):
-    monkeypatch.setattr(gateway, 'CONFIG', replace(gateway.CONFIG, **changes))
+def test_startup_rejects_voice_without_local(monkeypatch):
+    monkeypatch.setattr(gateway, 'CONFIG', replace(gateway.CONFIG, local=False, voice_enabled=True))
     with pytest.raises(ValueError):
         with TestClient(gateway.app):
             pass

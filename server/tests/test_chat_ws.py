@@ -1,14 +1,19 @@
 import asyncio
 import json
 import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from bt.gateway import chat_ws, gateway
-from bt.llm.router import LLMResponse
+from bt.llm.sessions import SESSIONS
+from bt.llm.provider import Failure, TextDelta, ToolItem, TurnEnd
 from bt.transcript.store import TranscriptStore
+from bt.llm import status as status_mod
+from bt.llm.status import STATUS, ProviderStatus
+from fakes.provider import FakeProvider
 
 
 @pytest.fixture
@@ -16,18 +21,30 @@ def client(monkeypatch):
     db = TranscriptStore(':memory:')
     monkeypatch.setattr(gateway, 'store', db)
     monkeypatch.setattr(chat_ws, 'store', db)
+
+    async def claude_ready(binary):
+        return ProviderStatus('claude', True, '2.0.0', True, 'max', 'ready')
+    monkeypatch.setattr(status_mod, 'claude_status', claude_ready)
+    STATUS._cache.clear()
     with TestClient(gateway.app, base_url='https://testserver') as c:
         yield c
 
 
-def _install(monkeypatch, fake):
-    monkeypatch.setattr(chat_ws, 'respond', fake)
+def _install(monkeypatch, *script):
+    """Serve each turn from the next script entry; returns the FakeProvider."""
+    provider = FakeProvider(script, key='claude')
+    monkeypatch.setitem(SESSIONS._providers, 'claude', provider)
+    return provider
 
 
-async def _hello(messages, text, **kw):
-    await kw['on_delta']('Hel')
-    await kw['on_delta']('lo')
-    return LLMResponse('Hello', 'ollama')
+def _reply(text, *tools):
+    return [TextDelta('m1', 0, text), *map(ToolItem, tools), TurnEnd('completed')]
+
+
+async def _hello(turn, io):
+    yield TextDelta('m1', 0, 'Hel')
+    yield TextDelta('m1', 3, 'lo')
+    yield TurnEnd('completed')
 
 
 def _roles(client, sid):
@@ -39,27 +56,29 @@ def test_new_socket_announces_a_session_and_streams_a_turn(client, monkeypatch):
     with client.websocket_connect('/chat/ws') as ws:
         session = ws.receive_json()
         assert session['type'] == 'session'
+        assert isinstance(session['providers'], list) and session['providers'][0]['key'] == 'claude'
         sid = session['session_id']
         ws.send_json({'type': 'message', 'text': 'Hi'})
         assert ws.receive_json() == {'type': 'delta', 'text': 'Hel'}
         assert ws.receive_json() == {'type': 'delta', 'text': 'lo'}
         done = ws.receive_json()
-    assert done == {'type': 'done', 'text': 'Hello', 'compute': 'ollama', 'tools_used': []}
+    assert done == {'type': 'done', 'text': 'Hello', 'compute': 'claude', 'tools_used': []}
     assert _roles(client, sid) == ['user', 'bt']
 
 
 def test_opt_in_diagnostics_correlate_done_and_live_metrics(client, monkeypatch):
     turn_id = '7533469b-893b-4c9b-9666-e25698b2714b'
-    async def fake(messages, text, **kw):
-        await kw['telemetry'].publish()
-        return LLMResponse('Hello', 'ollama')
+    async def fake(turn, io):
+        await io.telemetry.publish()
+        yield TextDelta('m1', 0, 'Hello')
+        yield TurnEnd('completed')
     _install(monkeypatch, fake)
     with client.websocket_connect('/chat/ws') as ws:
         ws.receive_json()
         ws.send_json({'type': 'message', 'text': 'Hi', 'diagnostics': True, 'turn_id': turn_id.upper()})
         live = ws.receive_json()
         assert live['type'] == 'metrics'
-        done = ws.receive_json()
+        done = _done(ws)
     assert live['type'] == 'metrics' and live['turn_id'] == turn_id
     assert done['turn_id'] == turn_id
     assert done['metrics']['history_turns'] == 1
@@ -68,8 +87,9 @@ def test_opt_in_diagnostics_correlate_done_and_live_metrics(client, monkeypatch)
 
 
 def test_diagnostics_generate_id_and_correlate_private_errors(client, monkeypatch, caplog):
-    async def fake(*args, **kwargs):
+    async def fake(turn, io):
         raise RuntimeError('secret prompt and credential')
+        yield
     _install(monkeypatch, fake)
     with client.websocket_connect('/chat/ws') as ws:
         ws.receive_json()
@@ -95,21 +115,18 @@ def test_existing_session_is_continued(client, monkeypatch):
     _install(monkeypatch, _hello)
     sid = client.post('/sessions').json()['session_id']
     with client.websocket_connect(f'/chat/ws?session_id={sid}') as ws:
-        assert ws.receive_json() == {'type': 'session', 'session_id': sid}
+        frame = ws.receive_json()
+        assert (frame['type'], frame['session_id']) == ('session', sid)
 
 
-def test_context_is_stored_and_passed_to_the_router(client, monkeypatch):
-    seen = {}
-    async def fake(messages, text, **kw):
-        seen['context'] = kw['context']
-        return LLMResponse('Ready.', 'ollama')
-    _install(monkeypatch, fake)
+def test_context_is_stored_and_reaches_the_turn_note(client, monkeypatch):
+    provider = _install(monkeypatch, _reply('Ready.'))
     with client.websocket_connect('/chat/ws') as ws:
         sid = ws.receive_json()['session_id']
         ws.send_json({'type': 'message', 'text': 'Start', 'context': 'Pomodoro idle'})
-        assert ws.receive_json()['type'] == 'done'
+        assert _done(ws)['type'] == 'done'
     history = client.get('/history', params={'session_id': sid}).json()
-    assert seen['context'] == 'Pomodoro idle' and history[0]['context'] == 'Pomodoro idle'
+    assert 'App context: Pomodoro idle' in provider.turns[0].note and history[0]['context'] == 'Pomodoro idle'
     assert history[1]['context'] is None
 
 
@@ -139,14 +156,11 @@ def test_busy_conversation_reports_and_socket_stays_usable(client, monkeypatch):
 
 def test_phone_post_during_socket_turn_gets_409(client, monkeypatch):
     release = threading.Event()
-    async def slow(messages, text, **kw):
-        await kw['on_delta']('Thinking')
+    async def slow(turn, io):
+        yield TextDelta('m1', 0, 'Thinking')
         await asyncio.to_thread(release.wait, 5)
-        return LLMResponse('Done.', 'ollama')
-    _install(monkeypatch, slow)
-    async def phone_reply(messages, text, **kw):
-        return LLMResponse('Phone reply', 'ollama')
-    monkeypatch.setattr(gateway, 'respond', phone_reply)
+        yield TurnEnd('completed')
+    _install(monkeypatch, slow, _reply('Done.'))
     with client.websocket_connect('/chat/ws') as ws:
         sid = ws.receive_json()['session_id']
         ws.send_json({'type': 'message', 'text': 'Hi'})
@@ -155,10 +169,10 @@ def test_phone_post_during_socket_turn_gets_409(client, monkeypatch):
         assert ws.receive_json() == {'type': 'error', 'message': 'Wait for the current reply.'}
         assert client.post('/chat', json={'text': 'from phone', 'session_id': sid}).status_code == 409
         release.set()
-        assert ws.receive_json()['text'] == 'Done.'
+        assert ws.receive_json()['text'] == 'Thinking'
         ws.send_json({'type': 'message', 'text': 'Next'})
         frames = [ws.receive_json() for _ in range(2)]
-    assert frames[-1] == {'type': 'done', 'text': 'Done.', 'compute': 'ollama', 'tools_used': []}
+    assert frames[-1] == {'type': 'done', 'text': 'Done.', 'compute': 'claude', 'tools_used': []}
 
 
 def test_bad_frames_and_blank_text_return_errors(client, monkeypatch):
@@ -182,8 +196,9 @@ def test_bad_frames_and_blank_text_return_errors(client, monkeypatch):
 
 
 def test_failed_turn_reports_and_stores_no_reply(client, monkeypatch):
-    async def fail(messages, text, **kw):
+    async def fail(turn, io):
         raise RuntimeError('sensitive provider detail')
+        yield
     _install(monkeypatch, fail)
     with client.websocket_connect('/chat/ws') as ws:
         sid = ws.receive_json()['session_id']
@@ -192,12 +207,41 @@ def test_failed_turn_reports_and_stores_no_reply(client, monkeypatch):
     assert _roles(client, sid) == ['user']
 
 
+def test_usage_limit_is_reported_with_reset_time(client, monkeypatch):
+    reset = time.time() + 3600
+    _install(monkeypatch, [TurnEnd('failed', Failure('usage_limit', 'limit', True, reset))])
+    with client.websocket_connect('/chat/ws') as ws:
+        ws.receive_json()
+        ws.send_json({'type': 'message', 'text': 'Hi'})
+        error = ws.receive_json()
+    assert error['type'] == 'error' and error['reset_at'] == reset
+    assert error['message'] == "Claude's usage limit was reached."
+
+
+def test_usage_limit_without_reset_time_has_a_plain_message(client, monkeypatch):
+    _install(monkeypatch, [TurnEnd('failed', Failure('usage_limit', 'limit', True, None))])
+    with client.websocket_connect('/chat/ws') as ws:
+        ws.receive_json()
+        ws.send_json({'type': 'message', 'text': 'Hi'})
+        assert ws.receive_json() == {'type': 'error', 'message': "Claude's usage limit was reached."}
+
+
+def test_signed_out_is_reported(client, monkeypatch):
+    signed_out = [TurnEnd('failed', Failure('auth', 'auth', False))]
+    _install(monkeypatch, signed_out, signed_out)
+    with client.websocket_connect('/chat/ws') as ws:
+        ws.receive_json()
+        ws.send_json({'type': 'message', 'text': 'Hi'})
+        assert ws.receive_json() == {
+            'type': 'error', 'message': 'Claude is signed out. Run claude auth login on the server.',
+        }
+    response = client.post('/chat', json={'text': 'hi'})
+    assert response.status_code == 502
+    assert response.json()['detail']['message'] == 'Claude is signed out. Run claude auth login on the server.'
+
+
 def test_hello_rejects_bad_and_colliding_tool_names(client, monkeypatch):
-    seen = []
-    async def fake(messages, text, **kw):
-        seen.append(kw['client_tools'])
-        return LLMResponse('Hi.', 'ollama')
-    _install(monkeypatch, fake)
+    provider = _install(monkeypatch, _reply('Hi.'))
     tool = {'description': 'List events', 'parameters': {'type': 'object', 'properties': {}}}
     with client.websocket_connect('/chat/ws') as ws:
         ws.receive_json()
@@ -211,35 +255,40 @@ def test_hello_rejects_bad_and_colliding_tool_names(client, monkeypatch):
             error = ws.receive_json()
             assert error['type'] == 'error' and error['message'].startswith('Tools were rejected: ')
         ws.send_json({'type': 'message', 'text': 'Hi'})
-        assert ws.receive_json()['type'] == 'done'
+        assert [ws.receive_json()['type'] for _ in range(2)] == ['delta', 'done']
         ws.send_json({'type': 'hello', 'tools': [{**tool, 'name': 'late'}]})
         assert ws.receive_json()['message'].startswith('Tools were rejected: ')
-    assert seen == [None]
+    assert [c.client_tools for c in provider.conversations] == [()]
 
 
-def test_hello_tools_reach_the_router(client, monkeypatch):
-    seen = []
-    async def fake(messages, text, **kw):
-        seen.append((kw['client_tools'], kw['ctx'] is not None))
-        return LLMResponse('Hi.', 'ollama')
-    _install(monkeypatch, fake)
+def test_hello_tools_reach_the_session(client, monkeypatch):
+    provider = _install(monkeypatch, _reply('Hi.'))
     tool = {'name': 'calendar_list_events', 'description': 'List events', 'parameters': {'type': 'object'}}
     with client.websocket_connect('/chat/ws') as ws:
         ws.receive_json()
         ws.send_json({'type': 'hello', 'tools': [tool]})
         ws.send_json({'type': 'message', 'text': 'Hi'})
-        assert ws.receive_json()['type'] == 'done'
-    assert seen == [([{'type': 'function', 'function': tool}], True)]
+        assert [ws.receive_json()['type'] for _ in range(2)] == ['delta', 'done']
+    conv = provider.conversations[0]
+    assert (conv.client_tools, conv.ctx is not None) == (({'type': 'function', 'function': tool},), True)
 
 
 TOOL = {'name': 'calendar_list_events', 'description': 'List events', 'parameters': {'type': 'object'}}
 
 
 def _tool_turn(monkeypatch, raw='{"day": "today"}'):
-    async def fake(messages, text, **kw):
-        content = await kw['call_client']('c1', 'calendar_list_events', raw)
-        return LLMResponse(content, 'ollama', ('calendar_list_events',))
-    _install(monkeypatch, fake)
+    async def fake(turn, io):
+        content = await io.call_client('c1', 'calendar_list_events', raw)
+        yield ToolItem('calendar_list_events')
+        yield TextDelta('m1', 0, content)
+        yield TurnEnd('completed')
+    _install(monkeypatch, fake, fake)
+
+
+def _done(ws):
+    """The next done frame, skipping the reply's delta."""
+    frame = ws.receive_json()
+    return ws.receive_json() if frame['type'] == 'delta' else frame
 
 
 def _start(ws):
@@ -255,7 +304,7 @@ def test_client_tool_round_trip(client, monkeypatch):
         tool_call = ws.receive_json()
         assert tool_call == {'type': 'tool_call', 'id': 'c1', 'name': 'calendar_list_events', 'args': {'day': 'today'}}
         ws.send_json({'type': 'tool_result', 'id': 'c1', 'ok': True, 'content': 'No events'})
-        done = ws.receive_json()
+        done = _done(ws)
     assert done['text'] == 'No events'
     assert done['tools_used'] == ['calendar_list_events']
 
@@ -266,7 +315,7 @@ def test_invalid_tool_arguments_reach_the_client_as_an_empty_object(client, monk
         _start(ws)
         assert ws.receive_json()['args'] == {}
         ws.send_json({'type': 'tool_result', 'id': 'c1', 'ok': True, 'content': 'ok'})
-        assert ws.receive_json()['type'] == 'done'
+        assert _done(ws)['type'] == 'done'
 
 
 def test_failed_client_tool_is_reported_to_the_model(client, monkeypatch):
@@ -275,7 +324,7 @@ def test_failed_client_tool_is_reported_to_the_model(client, monkeypatch):
         _start(ws)
         ws.receive_json()
         ws.send_json({'type': 'tool_result', 'id': 'c1', 'ok': False, 'content': 'Calendar access is off'})
-        done = ws.receive_json()
+        done = _done(ws)
     assert done['text'] == 'calendar_list_events failed: Calendar access is off'
 
 
@@ -286,7 +335,7 @@ def test_unanswered_client_tool_times_out(client, monkeypatch):
         _start(ws)
         assert ws.receive_json()['type'] == 'tool_call'
         assert ws.receive_json() == {'type': 'tool_cancelled', 'id': 'c1'}
-        done = ws.receive_json()
+        done = _done(ws)
         ws.send_json({'type': 'tool_approval', 'id': 'c1'})
         assert ws.receive_json() == {'type': 'tool_cancelled', 'id': 'c1'}
         ws.send_json({'type': 'tool_result', 'id': 'c1', 'ok': True, 'content': 'too late'})
@@ -305,7 +354,7 @@ def test_live_client_tool_approval_is_acknowledged(client, monkeypatch):
         ws.send_json({'type': 'tool_approval', 'id': 'c1'})
         assert ws.receive_json() == {'type': 'tool_approved', 'id': 'c1'}
         ws.send_json({'type': 'tool_result', 'id': 'c1', 'ok': True, 'content': 'Approved'})
-        assert ws.receive_json()['text'] == 'Approved'
+        assert _done(ws)['text'] == 'Approved'
 
 
 def test_approved_tool_survives_original_deadline_during_acknowledgement(monkeypatch):
@@ -384,11 +433,11 @@ def test_duplicate_approval_preserves_execution_deadline(monkeypatch, complete):
 def test_late_approval_is_rejected_while_followup_is_streaming(client, monkeypatch):
     monkeypatch.setattr(chat_ws, 'CLIENT_TOOL_TIMEOUT_SECS', 0.05)
     resume = threading.Event()
-    async def fake(messages, text, **kw):
-        content = await kw['call_client']('c1', 'calendar_list_events', '{}')
-        await kw['on_delta']('Continuing after timeout')
+    async def fake(turn, io):
+        await io.call_client('c1', 'calendar_list_events', '{}')
+        yield TextDelta('m1', 0, 'Continuing after timeout')
         await asyncio.to_thread(resume.wait, 2)
-        return LLMResponse(content, 'ollama')
+        yield TurnEnd('completed')
     _install(monkeypatch, fake)
     with client.websocket_connect('/chat/ws') as ws:
         _start(ws)
@@ -408,19 +457,18 @@ def test_unknown_tool_result_is_ignored(client, monkeypatch):
         ws.receive_json()
         ws.send_json({'type': 'tool_result', 'id': 'other', 'ok': True, 'content': 'wrong'})
         ws.send_json({'type': 'tool_result', 'id': 'c1', 'ok': True, 'content': 'No events'})
-        assert ws.receive_json()['text'] == 'No events'
+        assert _done(ws)['text'] == 'No events'
 
 
 def test_disconnect_mid_turn_cancels_and_stores_no_reply(client, monkeypatch):
     cancelled = threading.Event()
-    async def blocks(messages, text, **kw):
-        await kw['on_delta']('Working')
+    async def blocks(turn, io):
+        yield TextDelta('m1', 0, 'Working')
         try:
             await asyncio.sleep(10)
         except asyncio.CancelledError:
             cancelled.set()
             raise
-        return LLMResponse('never', 'ollama')
     _install(monkeypatch, blocks)
     with client.websocket_connect('/chat/ws') as ws:
         sid = ws.receive_json()['session_id']
@@ -430,3 +478,19 @@ def test_disconnect_mid_turn_cancels_and_stores_no_reply(client, monkeypatch):
     assert _roles(client, sid) == ['user']
     with gateway.store.conversation(sid):
         pass  # the lease was released
+
+
+def test_disconnect_interrupts_the_session(client, monkeypatch):
+    async def never(turn, io):
+        yield TextDelta('m1', 0, 'Working')
+        await asyncio.sleep(10)
+    provider = _install(monkeypatch, never)
+    with client.websocket_connect('/chat/ws') as ws:
+        sid = ws.receive_json()['session_id']
+        ws.send_json({'type': 'message', 'text': 'Hi'})
+        assert ws.receive_json()['type'] == 'delta'
+    deadline = time.monotonic() + 2
+    while provider.interrupted == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert provider.interrupted == 1
+    assert _roles(client, sid) == ['user']

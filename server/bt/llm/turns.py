@@ -1,0 +1,150 @@
+"""Runs one chat turn against a provider session."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
+from dataclasses import dataclass, replace
+
+from bt.config import get_config
+from bt.llm import sessions
+from bt.llm.handoff import history_preamble
+from bt.llm.provider import Conversation, Failure, Session, TextDelta, ToolItem, TurnEnd, TurnFailed, TurnInput, TurnIO
+from bt.personality.system_prompt import recent_user_text, turn_note
+from bt.transcript.store import TranscriptStore, get_store
+
+
+log = logging.getLogger("bt.llm.turns")
+
+INTERRUPT_DRAIN_SECS = 5
+# Failures that can mean a stale resume ref; limits and sign-in are not.
+RETRY_KINDS = ("crashed", "other")
+PREAMBLE_TURNS = 10_000
+
+
+@dataclass(frozen=True)
+class TurnResult:
+	text: str
+	compute: str
+	tools_used: tuple[str, ...]
+
+
+async def run_turn(
+	session: Session,
+	provider_key: str,
+	turn: TurnInput,
+	io: TurnIO,
+	on_delta: Callable[[str], Awaitable[None]] | None,
+) -> TurnResult:
+	parts: list[str] = []
+	tools: list[str] = []
+	try:
+		await session.start_turn(turn, io)
+		async for event in session.events():
+			if isinstance(event, TextDelta):
+				parts.append(event.chunk)
+				if on_delta:
+					await on_delta(event.chunk)
+			elif isinstance(event, ToolItem):
+				tools.append(event.name)
+			elif isinstance(event, TurnEnd):
+				if event.status == "failed":
+					raise TurnFailed(event.failure or Failure("other", "failed", True), bool(parts or tools))
+				if event.status == "interrupted":
+					raise TurnFailed(Failure("other", "interrupted", True), bool(parts or tools))
+				text = "".join(parts).strip()
+				if not text:
+					raise TurnFailed(Failure("other", "The model returned an empty reply.", True), bool(tools))
+				return TurnResult(text, provider_key, tuple(tools))
+	except TurnFailed:
+		raise
+	except Exception:
+		# A failed delivery (say a dropped socket) leaves the provider mid-turn; stop it.
+		with suppress(Exception):
+			await session.interrupt()
+		raise
+	except asyncio.CancelledError:
+		# Leave no stale TurnEnd behind for the session's next turn.
+		with suppress(Exception):
+			await session.interrupt()
+			await asyncio.wait_for(_drain_to_end(session), INTERRUPT_DRAIN_SECS)
+		raise
+	raise TurnFailed(Failure("crashed", "events ended without a turn end", False), bool(parts or tools))
+
+
+async def _drain_to_end(session: Session) -> None:
+	async for event in session.events():
+		if isinstance(event, TurnEnd):
+			return
+
+
+def _user_turns(history: list) -> int:
+	return sum(1 for m in history if m.get("role") == "user")
+
+
+# Stores the user turn, loads history and builds the turn note.
+async def prepare_turn(
+	session_id: str, text: str, context: str | None, *, store: TranscriptStore | None = None
+) -> TurnInput:
+	store = store or get_store()
+	await asyncio.to_thread(store.add_turn, session_id, "user", text, input_mode="text", context=context)
+	history = await asyncio.to_thread(store.as_chat_messages, session_id)
+	note = turn_note(recent_user_text(history), session_id=session_id, turns=_user_turns(history), context=context)
+	return TurnInput(text, note, history)
+
+
+# Answers through the conversation's live session, retrying once fresh when a just-resumed one fails silently.
+async def answer_turn(
+	session_id: str,
+	text: str,
+	context: str | None,
+	conv: Conversation,
+	io: TurnIO,
+	on_delta: Callable[[str], Awaitable[None]] | None,
+	*,
+	store: TranscriptStore | None = None,
+) -> TurnResult:
+	store = store or get_store()
+	turn = await prepare_turn(session_id, text, context, store=store)
+	if io.telemetry:
+		io.telemetry.history_turns = len(turn.history)
+	key = get_config().active_provider
+	manager = sessions.SESSIONS
+	try:
+		session, fresh, resumed = await manager.acquire(conv, key, store=store)
+		if fresh:
+			turn = replace(turn, preamble=await _preamble(store, session_id))
+		try:
+			result = await run_turn(session, key, turn, io, on_delta)
+		except TurnFailed as exc:
+			# Only a just-resumed session that produced nothing can be a stale ref safe to replay.
+			if not resumed or exc.output or exc.failure.kind not in RETRY_KINDS:
+				raise
+			log.warning("resumed session failed, retrying fresh error_type=%s", exc.failure.kind)
+			await manager.discard(session_id, forget_ref=True, store=store)
+			session, _, _ = await manager.acquire(conv, key, store=store)
+			turn = replace(turn, preamble=await _preamble(store, session_id))
+			result = await run_turn(session, key, turn, io, on_delta)
+		if session.native_ref:
+			try:
+				await asyncio.to_thread(store.set_native_ref, session_id, key, session.native_ref)
+			except Exception as exc:
+				# The reply is done; a lost ref only means the next restart starts fresh.
+				log.warning("could not save the resume ref error_type=%s", type(exc).__name__)
+		return result
+	except TurnFailed:
+		raise
+	except (Exception, asyncio.CancelledError):
+		# The interrupted session may be out of step; the next turn resumes by ref.
+		await manager.discard(session_id, forget_ref=False, store=store)
+		raise
+	finally:
+		manager.release(session_id)
+
+
+async def _preamble(store: TranscriptStore, session_id: str) -> str | None:
+	# The byte budget trims; the row limit only bounds the read.
+	earlier = await asyncio.to_thread(store.history, session_id, PREAMBLE_TURNS)
+	return history_preamble(earlier[:-1])

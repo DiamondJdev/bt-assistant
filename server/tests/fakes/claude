@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Stand-in for the claude CLI's status commands."""
+import os
+import sys
+import time
+
+count = os.environ.get("FAKE_CLAUDE_COUNT")
+if count:
+	with open(count, "a") as f:
+		f.write("x\n")
+if os.environ.get("FAKE_CLAUDE_SLEEP"):
+	time.sleep(float(os.environ["FAKE_CLAUDE_SLEEP"]))
+args = sys.argv[1:]
+if args == ["--version"]:
+	print(os.environ.get("FAKE_CLAUDE_VERSION", "2.1.330 (Claude Code)"))
+elif args == ["auth", "status", "--json"]:
+	print(os.environ.get("FAKE_CLAUDE_AUTH", '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "pro", "email": "someone@example.com"}'))
+else:
+	sys.exit(2)

@@ -15,6 +15,9 @@ result
 # Memory files: personal facts written by the model, never reviewed before commit
 memory/
 
+# Claude session working directory (BT_CLAUDE_CWD)
+claude-home/
+
 # Swift / Xcode
 .build/
 xcuserdata/

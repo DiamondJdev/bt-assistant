@@ -19,7 +19,7 @@ from pipecat.observers.base_observer import BaseObserver, FramePushed
 from pipecat.services.llm_service import LLMService
 from pipecat.services.stt_service import STTService
 
-from bt.llm.router import strip_thinking
+from bt.llm.ollama import strip_thinking
 from bt.transcript.store import TranscriptStore
 
 

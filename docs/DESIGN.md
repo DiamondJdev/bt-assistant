@@ -7,9 +7,9 @@ and ultra-thin consumers.
 
 ## Decisions locked in
 
-- **Compute**: hybrid, local-first. Check my NixOS config for my Ollama setup, but
-  routine turns will run locally. ChatGPT `gpt-5.6-Luna` is the cloud escalation
-  path for tool-heavy or reasoning-heavy
+- **Compute**: text chat runs on my Claude subscription through the Claude Agent SDK.
+  `BT_LOCAL=1` switches it to Ollama on the NixOS desktop, which voice requires.
+  Neither one escalates to the other.
 - **Scope, phase 1**: Desktop Hub Provider with thin MacOS Client, no external
   integrations (smart home, calendar, etc.) yet
 - **Activation**: Three modes of activation:
@@ -24,21 +24,15 @@ and ultra-thin consumers.
 | --- | --- | --- |
 | Wake word | openWakeWord | Free, local, trainable custom wake word ("Hey BT") |
 | STT | faster-whisper | Fast on GPU, good accuracy, easy Python API |
-| LLM (local) | Ollama, model TBD (start: `qwen2.5:14b` or `llama3.1:8b`) | OpenAI-compatible API and ROCm compatible |
-| LLM (cloud fallback) | ChatGPT 5.6 Luna via OpenAI API | Cheap, fast, and still capable for quick jobs |
+| LLM (default) | Claude through the `claude` CLI and Agent SDK | Runs on my subscription, so no per-token billing |
+| LLM (local, `BT_LOCAL=1`) | Ollama, `qwen3:8b` by default | OpenAI-compatible API and ROCm compatible; voice uses it |
 | TTS | Piper (v1), evaluate Kokoro-82M later | Fast, cheap, CLI-driven, easy to swap |
 | Transcript store | SQLite | Zero-ops, one file, easy to inspect/back up, good enough for now |
 | Clients | TBD | Out of scope for now, needs to be multi-platform and accessible via tailscale tunneling |
 
-## Routing: local vs. cloud
+## Routing
 
-Default every turn to the local model. Escalate to ChatGPT 5.6 Luna when:
-
-- the user explicitly asks BT to "think harder", "Escalate model", etc
-— Local model response comes back malformed or errors-out.
-
-This is a big UX impactor, so every transcript records which
-backend answered it, for tuning later.
+`BT_LOCAL` picks one provider at startup: Claude when it's unset, Ollama when it's `1`. BT never escalates or falls back from one to the other. If Claude is signed out or out of usage, the reply says so. Every transcript still records which provider answered.
 
 ## Personality
 

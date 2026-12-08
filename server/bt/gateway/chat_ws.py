@@ -15,7 +15,9 @@ from fastapi import APIRouter, Query, WebSocket
 from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationError
 
 from bt.config import CONFIG
-from bt.llm.router import respond
+from bt.llm import turns
+from bt.llm.provider import Conversation, TurnFailed, TurnIO
+from bt.llm.status import STATUS
 from bt.llm.telemetry import TurnMetrics
 from bt.tools.registry import default_context, openai_tools
 from bt.transcript.store import get_store
@@ -32,6 +34,19 @@ TOOL_NAME = re.compile(r"^[a-zA-Z0-9_-]+$")
 BUSY = "Conversation is busy. Disconnect voice or wait for the current reply."
 FAILED = "Response failed. Try again."
 UNRECOGNIZED = "Unrecognized message."
+LIMITED = "Claude's usage limit was reached."
+SIGNED_OUT = "Claude is signed out. Run claude auth login on the server."
+
+
+# The error message and any extra frame fields for a failed turn.
+def failure_reply(exc: BaseException) -> tuple[str, dict[str, Any]]:
+	failure = exc.failure if isinstance(exc, TurnFailed) else None
+	if failure is None or failure.kind in ("crashed", "other"):
+		return FAILED, {}
+	if failure.kind == "auth":
+		return SIGNED_OUT, {}
+	# The client formats reset_at in its own time zone.
+	return LIMITED, ({} if failure.reset_at is None else {"reset_at": failure.reset_at})
 
 
 def _not_blank(value: str) -> str:
@@ -192,17 +207,19 @@ class _Connection:
 			try:
 				await self.answer(message, telemetry)
 			except Exception as exc:
+				text, extra = failure_reply(exc)
 				if telemetry is None:
 					log.exception("chat socket turn failed for %s", self.session_id)
 					with suppress(Exception):
-						await self.error(FAILED)
+						await self.ws.send_json({"type": "error", "message": text, **extra})
 					return
 				# Diagnostics logs stay content-free: error type only.
 				telemetry.finish("error")
-				log.error("chat socket turn failed turn_id=%s error_type=%s", telemetry.turn_id, type(exc).__name__)
+				reason = f"{exc.failure.kind}/{exc.failure.message}" if isinstance(exc, TurnFailed) else type(exc).__name__
+				log.error("chat socket turn failed turn_id=%s error_type=%s", telemetry.turn_id, reason)
 				with suppress(Exception):
 					await self.ws.send_json({
-						"type": "error", "message": FAILED,
+						"type": "error", "message": text, **extra,
 						"turn_id": telemetry.turn_id, "metrics": telemetry.snapshot(),
 					})
 			except asyncio.CancelledError:
@@ -222,29 +239,16 @@ class _Connection:
 
 	async def answer(self, message: Message, telemetry: TurnMetrics | None = None) -> None:
 		sid = self.session_id
-		await asyncio.to_thread(store.add_turn, sid, "user", message.text, input_mode="text", context=message.context)
-		history = await asyncio.to_thread(store.as_chat_messages, sid)
 		if telemetry:
-			telemetry.history_turns = len(history)
 			telemetry.context_chars = len(message.context or "")
 		ctx = default_context(sid, "text") if CONFIG.tools_enabled else None
 
 		async def delta(text: str) -> None:
 			await self.ws.send_json({"type": "delta", "text": text})
 
-		result = await respond(
-			history,
-			message.text,
-			ctx=ctx,
-			session_id=sid,
-			context=message.context,
-			on_delta=delta,
-			client_tools=self.client_tools,
-			call_client=self.call_client,
-			telemetry=telemetry,
-		)
-		if not result:
-			raise ValueError("LLM did not return a response")
+		conv = Conversation(sid, ctx, tuple(self.client_tools or ()))
+		io = TurnIO(self.call_client, telemetry)
+		result = await turns.answer_turn(sid, message.text, message.context, conv, io, delta, store=store)
 		await asyncio.to_thread(store.add_turn, sid, "bt", result.text, compute=result.compute)
 		done = {
 			"type": "done",
@@ -300,7 +304,8 @@ async def chat_socket(websocket: WebSocket, session_id: str | None = Query(defau
 		return
 
 	conn = _Connection(websocket, session_id)
-	await conn.ws.send_json({"type": "session", "session_id": session_id})
+	providers = [s.wire() for s in await STATUS.active()]
+	await conn.ws.send_json({"type": "session", "session_id": session_id, "providers": providers})
 	try:
 		while True:
 			event = await websocket.receive()

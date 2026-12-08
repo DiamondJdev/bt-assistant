@@ -1,0 +1,107 @@
+"""Keeps one live provider session per conversation and closes it when idle."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from bt.llm.claude import ClaudeProvider
+from bt.llm.ollama import OllamaProvider
+from bt.llm.provider import Conversation, Provider, Session
+from bt.transcript.store import TranscriptStore, get_store
+
+log = logging.getLogger("bt.llm.sessions")
+
+
+@dataclass
+class _Live:
+	session: Session
+	provider: str
+	tools: frozenset[str]
+	idle: asyncio.TimerHandle | None = None
+
+
+def _tool_names(conv: Conversation) -> frozenset[str]:
+	return frozenset(t["function"]["name"] for t in conv.client_tools)
+
+
+# Turns in one conversation never overlap (the transcript lease), so no lock is needed.
+class SessionManager:
+	def __init__(self, providers: Mapping[str, Provider], idle_secs: float = 120.0):
+		self._providers = providers
+		self._idle_secs = idle_secs
+		self._live: dict[str, _Live] = {}
+		self._closing: set[asyncio.Task] = set()
+
+	# Returns the session, whether it was just opened without a resume ref (fresh),
+	# and whether it was just opened with one (resumed). A reused session is neither.
+	async def acquire(
+		self, conv: Conversation, provider_key: str, *, store: TranscriptStore | None = None
+	) -> tuple[Session, bool, bool]:
+		sid = conv.session_id
+		live = self._live.get(sid)
+		if live and live.idle:
+			live.idle.cancel()
+			live.idle = None
+		tools = _tool_names(conv)
+		if live:
+			if not getattr(live.session, "dead", False) and live.provider == provider_key and live.tools == tools:
+				return live.session, False, False
+			await self.discard(sid, forget_ref=False)
+		store = store or get_store()
+		ref = await asyncio.to_thread(store.native_ref, sid, provider_key)
+		provider = self._providers[provider_key]
+		try:
+			session = await provider.open_session(conv, ref)
+		except Exception as exc:
+			if ref is None:
+				raise
+			# A stale ref can stop the CLI during connect; drop it and start fresh once.
+			log.warning("resume failed to open, starting fresh error_type=%s", type(exc).__name__)
+			await asyncio.to_thread(store.set_native_ref, sid, provider_key, None)
+			ref = None
+			session = await provider.open_session(conv, None)
+		self._live[sid] = _Live(session, provider_key, tools)
+		return session, ref is None, ref is not None
+
+	def release(self, session_id: str) -> None:
+		live = self._live.get(session_id)
+		if live is None:
+			return
+		if live.idle:
+			live.idle.cancel()
+		live.idle = asyncio.get_running_loop().call_later(self._idle_secs, self._close_idle, session_id)
+
+	def _close_idle(self, session_id: str) -> None:
+		live = self._live.pop(session_id, None)
+		if live is None:
+			return
+		task = asyncio.create_task(_close(live.session))
+		self._closing.add(task)
+		task.add_done_callback(self._closing.discard)
+
+	async def discard(self, session_id: str, *, forget_ref: bool, store: TranscriptStore | None = None) -> None:
+		live = self._live.pop(session_id, None)
+		if live:
+			if live.idle:
+				live.idle.cancel()
+			await _close(live.session)
+		if forget_ref and live:
+			await asyncio.to_thread((store or get_store()).set_native_ref, session_id, live.provider, None)
+
+	async def close_all(self) -> None:
+		for sid in list(self._live):
+			await self.discard(sid, forget_ref=False)
+		await asyncio.gather(*self._closing, return_exceptions=True)
+
+
+async def _close(session: Session) -> None:
+	try:
+		await session.close()
+	except Exception as exc:
+		log.warning("session close failed error_type=%s", type(exc).__name__)
+
+
+SESSIONS = SessionManager({"claude": ClaudeProvider(), "ollama": OllamaProvider()})

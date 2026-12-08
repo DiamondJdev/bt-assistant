@@ -88,3 +88,16 @@ def test_existing_database_gains_context_column(tmp_path):
     store = TranscriptStore(path)  # reopening an upgraded database is a no-op
     assert store.history('s1')[-1].context == 'x'
     store.close()
+
+
+def test_native_refs_round_trip_per_provider(store):
+    sid = store.new_session()
+    assert store.native_ref(sid, 'claude') is None
+    store.set_native_ref(sid, 'claude', 'abc')
+    store.set_native_ref(sid, 'ollama', 'xyz')
+    store.set_native_ref(sid, 'claude', 'def')
+    assert store.native_ref(sid, 'claude') == 'def'
+    assert store.native_ref(sid, 'ollama') == 'xyz'
+    store.set_native_ref(sid, 'claude', None)
+    assert store.native_ref(sid, 'claude') is None
+    assert store.native_ref(sid, 'ollama') == 'xyz'

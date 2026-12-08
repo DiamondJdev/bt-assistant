@@ -180,6 +180,27 @@ enum BTFormat {
         return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m"
     }
 
+    /// "Dec 10"
+    static func monthDay(_ date: Date, _ calendar: Calendar) -> String {
+        let c = calendar.dateComponents([.month, .day], from: date)
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        return "\(months[(c.month ?? 1) - 1]) \(c.day ?? 1)"
+    }
+
+    /// The server's usage-limit message plus when to retry, in the user's time zone:
+    /// "… Try again at 3:00 PM.", "… tomorrow at …", "… Tue at …", "… Dec 10 at …".
+    static func usageLimit(_ message: String, resetAt: Date?, now: Date, calendar: Calendar) -> String {
+        guard let resetAt, resetAt > now else { return message }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: resetAt)).day ?? 0
+        let day = switch days {
+        case ...0: ""
+        case 1: "tomorrow "
+        case 2..<7: weekday(resetAt, calendar) + " "
+        default: monthDay(resetAt, calendar) + " "
+        }
+        return "\(message) Try again \(day)at \(clockWithPeriod(resetAt, calendar))."
+    }
+
     /// "70%"
     static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
 }

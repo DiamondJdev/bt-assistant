@@ -16,11 +16,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from bt.config import CONFIG
-from bt.gateway.chat_ws import ChatText
+from bt.gateway.chat_ws import ChatText, failure_reply
 from bt.gateway.chat_ws import router as chat_ws_router
 from bt.gateway.origin import OriginMiddleware
 from bt.library import get_memory
-from bt.llm.router import respond
+from bt.llm import sessions as llm_sessions
+from bt.llm import turns
+from bt.llm.provider import Conversation, TurnIO
+from bt.llm.status import STATUS, ollama_status
 from bt.tools.registry import default_context
 from bt.transcript.store import Turn, get_store
 
@@ -44,6 +47,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 		yield
 	finally:
 		app.state.voice_services = None
+		await llm_sessions.SESSIONS.close_all()
 		store.close()
 
 
@@ -90,18 +94,12 @@ def health() -> dict[str, str]:
 async def ready() -> dict | JSONResponse:
 	try:
 		await asyncio.to_thread(store.list_sessions)
-		# Startup validated the OpenAI settings; remote auth is not checked here.
-		if CONFIG.llm_provider == "openai":
-			return {"status": "ready", "voice_enabled": CONFIG.voice_enabled}
-		async with httpx.AsyncClient(timeout=5) as client:
-			response = await client.get(CONFIG.ollama_url("/api/tags"))
-			response.raise_for_status()
-		names = {m["name"] for m in response.json()["models"]}
-		if CONFIG.ollama_model not in names and f"{CONFIG.ollama_model}:latest" not in names:
-			return _unavailable(f"Model {CONFIG.ollama_model} is not installed")
-		return {"status": "ready", "voice_enabled": CONFIG.voice_enabled}
-	except httpx.HTTPError:
-		return _unavailable("Ollama is not reachable")
+		key = CONFIG.active_provider
+		# Ollama is checked live, as before; Claude's check spawns a CLI, so it is cached.
+		current = await (ollama_status() if key == "ollama" else STATUS.get(key))
+		if not current.installed:
+			return _unavailable(current.message or "Provider is not available")
+		return {"status": "ready", "voice_enabled": CONFIG.voice_enabled, "providers": [current.wire()]}
 	except (ValueError, KeyError, TypeError, OSError, RuntimeError, sqlite3.Error):
 		log.exception("readiness check failed")
 		return _unavailable("Server check failed")
@@ -113,7 +111,7 @@ def _unavailable(reason: str) -> JSONResponse:
 
 @app.get("/config")
 def config() -> dict[str, bool | str]:
-	return {"voice_enabled": CONFIG.voice_enabled, "provider": CONFIG.llm_provider, "model": CONFIG.primary_model}
+	return {"voice_enabled": CONFIG.voice_enabled, "provider": CONFIG.active_provider, "model": CONFIG.active_model}
 
 
 @app.get("/sessions")
@@ -146,12 +144,9 @@ async def chat(req: ChatRequest) -> ChatResponse:
 	try:
 		with store.conversation(session_id):
 			try:
-				await asyncio.to_thread(store.add_turn, session_id, "user", req.text, input_mode="text")
-				history = await asyncio.to_thread(store.as_chat_messages, session_id)
 				ctx = default_context(session_id, "text") if CONFIG.tools_enabled else None
-				result = await respond(history, req.text, ctx=ctx, session_id=session_id)
-				if not result:
-					raise RuntimeError("LLM did not return a response")
+				conv = Conversation(session_id, ctx)
+				result = await turns.answer_turn(session_id, req.text, None, conv, TurnIO(), None, store=store)
 				await asyncio.to_thread(store.add_turn, session_id, "bt", result.text, compute=result.compute)
 				return ChatResponse(
 					session_id=session_id,
@@ -159,9 +154,10 @@ async def chat(req: ChatRequest) -> ChatResponse:
 					compute=result.compute,
 					tools_used=list(result.tools_used),
 				)
-			except Exception:
+			except Exception as exc:
 				log.exception("chat request failed for %s", session_id)
-				raise HTTPException(502, {"message": "Response failed. Try again.", "session_id": session_id}) from None
+				text, extra = failure_reply(exc)
+				raise HTTPException(502, {"message": text, **extra, "session_id": session_id}) from None
 	except KeyError:
 		raise HTTPException(404, "Conversation not found") from None
 	except RuntimeError:

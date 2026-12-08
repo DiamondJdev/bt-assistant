@@ -1,9 +1,4 @@
-"""
-Router for model providers. Currently between local Ollama and cloud OpenAI.
-
-Uses the configured provider first, with one alternate provider on failure.
-Ollama mode also escalates degenerate replies and explicit user requests.
-"""
+"""Text replies through local Ollama."""
 
 from __future__ import annotations
 
@@ -12,29 +7,22 @@ import re
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
-import openai
 from openai import AsyncOpenAI
 
 from bt.config import CONFIG
+from bt.llm.status import STATUS, ProviderStatus
 from bt.llm.streaming import completion_kwargs, stream_complete
 from bt.llm.telemetry import CallMetrics, TurnMetrics
-from bt.personality.system_prompt import recent_user_text, render_system_prompt, turn_note, with_turn_note
+from bt.llm.provider import Conversation, EventStream, Failure, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
+from bt.personality.system_prompt import render_system_prompt, with_turn_note
 from bt.tools.registry import ToolContext, dispatch_call, openai_tools
 
 from pipecat.processors.aggregators.llm_context import LLMContextMessage
 
 log = logging.getLogger("bt.llm")
-
-ESCALATION_PHRASES = (
-	"think harder",
-	"think about this more",
-	"use your best model",
-	"try this again",
-	"escalate",
-)
 
 LLM_TIMEOUT_SECS = 60
 
@@ -52,35 +40,29 @@ MAX_TOOL_ITERATIONS = 6
 @dataclass
 class LLMResponse:
 	text: str
-	compute: str  # 'ollama' | 'openai'
+	compute: str  # always 'ollama'
 	tools_used: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
-class Provider:
+class Endpoint:
 	key: str
 	model: str
 	client: AsyncOpenAI
 
-_PROVIDERS: dict[str, Provider] = {}
+_PROVIDERS: dict[str, Endpoint] = {}
 
-def _provider(key: str) -> Provider:
+def _provider(key: str = "ollama") -> Endpoint:
 	if key not in _PROVIDERS:
-		if key == "ollama":
-			# Ollama ignores the key, but the SDK insists on one being present.
-			client = AsyncOpenAI(base_url=CONFIG.ollama_url("v1"), api_key="ollama", timeout=LLM_TIMEOUT_SECS, max_retries=1)
-			_PROVIDERS[key] = Provider(key, CONFIG.ollama_model, client)
-		else:
-			if not CONFIG.openai_api_key:
-				raise RuntimeError("OPENAI_API_KEY is not set")
-			client = AsyncOpenAI(api_key=CONFIG.openai_api_key, timeout=LLM_TIMEOUT_SECS, max_retries=1)
-			_PROVIDERS[key] = Provider(key, CONFIG.openai_model, client)
+		# Ollama ignores the key, but the SDK insists on one being present.
+		client = AsyncOpenAI(base_url=CONFIG.ollama_url("v1"), api_key="ollama", timeout=LLM_TIMEOUT_SECS, max_retries=1)
+		_PROVIDERS[key] = Endpoint(key, CONFIG.ollama_model, client)
 	return _PROVIDERS[key]
 
 
 # Returns the whole assistant message including tool calls
 async def _complete(
-	provider: Provider,
+	provider: Endpoint,
 	messages: list[Any],
 	tools: list[dict[str, Any]] | None = None,
 	tool_choice: str | None = None,
@@ -100,65 +82,23 @@ async def _complete(
 	return resp.choices[0].message
 
 
-# Checks for bad model response. Content is None whenever the model asked for a
-# tool instead of answering, so this only makes sense on a final message.
-def _looks_degenerate(reply: str | None, user_text: str) -> bool:
-	stripped = strip_thinking(reply).lower()
-	if not stripped or stripped == user_text.strip().lower():
-		return True
-	return stripped in ("i don't know", "i do not know", "i don't understand")
-
-
-def _user_turns(messages: list[Any]) -> int:
-	return sum(1 for m in messages if m.get("role") == "user")
-
-
-# Checks for user request for escalation
-def wants_escalation(user_text: str) -> bool:
-	lowered = user_text.lower()
-	return any(phrase.lower() in lowered for phrase in ESCALATION_PHRASES)
-
-
-# Respond to a user message, using either the local Ollama model or the cloud
-# OpenAI model.
+# Respond to a user message with the local Ollama model.
 #
-# messages is prior chat history plus latest user input, in role/content form.
+# messages is chat history ending with the latest user input, in role/content form.
+# note is the per-turn context (see turn_note) that rides on that last message.
 async def respond(
 	messages: list[LLMContextMessage],
-	user_text: str,
-	provider: str | None = None,
+	note: str,
 	ctx: ToolContext | None = None,
-	session_id: str | None = None,
 	*,
-	context: str | None = None,
 	on_delta: Callable[[str], Awaitable[None]] | None = None,
+	on_tool: Callable[[str], None] | None = None,
 	client_tools: list[dict[str, Any]] | None = None,
 	call_client: Callable[[str, str, str], Awaitable[str]] | None = None,
 	telemetry: TurnMetrics | None = None,
 ) -> LLMResponse | None:
-	if provider not in {None, "local", "cloud"}:
-		raise ValueError("Unknown provider")
-	primary_cloud = provider != "local" and CONFIG.llm_provider == "openai"
-	escalated = primary_cloud or provider == "cloud" or wants_escalation(user_text)
-	if escalated and not primary_cloud:
-		log.info("starting on the cloud model")
+	current = _provider()
 
-	current = _provider("openai" if escalated else "ollama")
-	attempted = {current.key}
-	emitted = False
-
-	async def forward_delta(text: str) -> None:
-		nonlocal emitted
-		emitted = True
-		await on_delta(text)
-
-	def switch_provider(key: str) -> None:
-		nonlocal current, escalated, stream_to
-		current = _provider(key)
-		attempted.add(key)
-		escalated = True
-		stream_to = None
-	note = turn_note(recent_user_text(messages), session_id=session_id, turns=_user_turns(messages), context=context)
 	working: list[Any] = [
 		{"role": "system", "content": render_system_prompt(surface="text")},
 		*with_turn_note(messages, note),
@@ -191,28 +131,13 @@ async def respond(
 			await telemetry.publish()
 		return message
 
-	async def complete(tool_choice: str | None = None):
-		try:
-			return await request(tool_choice)
-		except (openai.APIError, ValueError, TimeoutError) as exc:
-			alternate = "ollama" if current.key == "openai" else "openai"
-			if emitted or alternate in attempted:
-				raise
-			log.warning("%s call failed (%s), falling back to %s", current.key, type(exc).__name__, alternate)
-			switch_provider(alternate)
-			return await request(tool_choice)
-
 	active_call = None
-	stream_to = forward_delta if on_delta else None
+	stream_to = on_delta
 	try:
 		for _ in range(MAX_TOOL_ITERATIONS):
-			message = await complete()
+			message = await request()
 
 			if not message.tool_calls or ctx is None:
-				if not escalated and not emitted and _looks_degenerate(message.content, user_text):
-					log.warning("local response looks degenerate, escalating to cloud")
-					switch_provider("openai")
-					continue
 				return _result(message, current, ctx)
 
 			working.append(_assistant_turn(message))
@@ -228,13 +153,15 @@ async def respond(
 				finally:
 					if telemetry and active_call:
 						telemetry.tool_elapsed(active_call, (time.monotonic() - started) * 1000, client=name in client_names)
+				if on_tool:
+					on_tool(name)
 				if telemetry:
 					await telemetry.publish()
 				working.append({"role": "tool", "tool_call_id": call.id, "content": content})
 
 		log.warning("tool budget spent after %d rounds, answering without tools", MAX_TOOL_ITERATIONS)
 		# Tools stay declared so the tool turns above remain valid; "none" forces prose.
-		return _result(await complete(tool_choice="none"), current, ctx)
+		return _result(await request(tool_choice="none"), current, ctx)
 	except Exception as exc:
 		if telemetry:
 			log.error("LLM response failed turn_id=%s error_type=%s", telemetry.turn_id, type(exc).__name__)
@@ -260,7 +187,7 @@ def _assistant_turn(message) -> dict[str, Any]:
 	}
 
 
-def _result(message, provider: Provider, ctx: ToolContext | None) -> LLMResponse:
+def _result(message, provider: Endpoint, ctx: ToolContext | None) -> LLMResponse:
 	text = strip_thinking(message.content)
 	if not text:
 		raise ValueError(f"{provider.key} returned an empty reply")
@@ -269,3 +196,77 @@ def _result(message, provider: Provider, ctx: ToolContext | None) -> LLMResponse
 		compute=provider.key,
 		tools_used=tuple(ctx.used) if ctx else (),
 	)
+
+
+class OllamaSession:
+	native_ref = None
+
+	def __init__(self, conv: Conversation):
+		self._conv = conv
+		self._events = EventStream()
+		self._task: asyncio.Task | None = None
+
+	def events(self) -> EventStream:
+		return self._events
+
+	async def start_turn(self, turn: TurnInput, io: TurnIO) -> None:
+		self._task = asyncio.create_task(self._run(turn, io))
+
+	async def _run(self, turn: TurnInput, io: TurnIO) -> None:
+		# One item per model round; a finished tool call closes it.
+		item, offset, emitted = 0, 0, False
+
+		async def on_delta(text: str) -> None:
+			nonlocal offset, emitted
+			if emitted and offset == 0:
+				# Keep a new round's text apart from the earlier text.
+				self._events.put(TextDelta(f"m{item}", 0, "\n\n"))
+				offset = 2
+			self._events.put(TextDelta(f"m{item}", offset, text))
+			offset += len(text)
+			emitted = True
+
+		def on_tool(name: str) -> None:
+			nonlocal item, offset
+			self._events.put(ToolItem(name))
+			item, offset = item + 1, 0
+
+		try:
+			# Ollama rebuilds history each turn without tool output, so skill state starts empty too.
+			ctx = self._conv.ctx
+			if ctx is not None:
+				ctx = replace(ctx, loaded_skills=set(), used=[])
+			await respond(
+				turn.history, turn.note, ctx,
+				on_delta=on_delta, on_tool=on_tool,
+				client_tools=list(self._conv.client_tools) or None,
+				call_client=io.call_client, telemetry=io.telemetry,
+			)
+			end = TurnEnd("completed")
+		except Exception as exc:
+			# Error type only; the loop has already logged what it may.
+			end = TurnEnd("failed", Failure("other", type(exc).__name__, True))
+		self._events.put(end)
+
+	# Emits the turn's TurnEnd only while a turn is running.
+	async def interrupt(self) -> None:
+		if self._task and not self._task.done():
+			self._task.cancel()
+			await asyncio.gather(self._task, return_exceptions=True)
+			self._events.put(TurnEnd("interrupted"))
+
+	async def close(self) -> None:
+		if self._task and not self._task.done():
+			self._task.cancel()
+			await asyncio.gather(self._task, return_exceptions=True)
+
+
+class OllamaProvider:
+	key = "ollama"
+	model = CONFIG.ollama_model
+
+	async def open_session(self, conv: Conversation, resume_ref: str | None) -> OllamaSession:
+		return OllamaSession(conv)
+
+	async def status(self) -> ProviderStatus:
+		return await STATUS.get("ollama")

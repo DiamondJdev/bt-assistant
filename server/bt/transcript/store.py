@@ -33,11 +33,20 @@ CREATE TABLE IF NOT EXISTS turns (
 	role TEXT NOT NULL,          -- 'user' | 'bt'
 	text TEXT NOT NULL,
 	input_mode TEXT,             -- 'voice_wake' | 'voice_ptt' | 'text' (user turns)
-	compute TEXT,                -- 'ollama' | 'openai' (bt turns)
+	compute TEXT,                -- 'claude' | 'ollama' | 'openai' (bt turns)
 	context TEXT                 -- app context sent with a user turn; a record, never replayed
 );
 
 CREATE INDEX IF NOT EXISTS idx_turns_session ON turns(session_id, ts);
+
+-- A provider's own id for a conversation, so a restarted server can resume it.
+CREATE TABLE IF NOT EXISTS provider_refs (
+	session_id TEXT NOT NULL REFERENCES sessions(id),
+	provider TEXT NOT NULL,
+	native_ref TEXT NOT NULL,
+	updated_at REAL NOT NULL,
+	PRIMARY KEY (session_id, provider)
+);
 """
 
 # Data Class for a single turn in a session.
@@ -153,6 +162,29 @@ class TranscriptStore:
 						FROM turns WHERE session_id = ? ORDER BY ts DESC, rowid DESC LIMIT ?""", (session_id, limit),
 			).fetchall()
 		return [Turn(*row) for row in reversed(rows)]
+
+	def native_ref(self, session_id: str, provider: str) -> str | None:
+		with self._lock:
+			row = self._conn.execute(
+				"SELECT native_ref FROM provider_refs WHERE session_id = ? AND provider = ?", (session_id, provider)
+			).fetchone()
+		return row[0] if row else None
+
+	# None forgets the ref.
+	def set_native_ref(self, session_id: str, provider: str, ref: str | None) -> None:
+		with self._lock:
+			if ref is None:
+				self._conn.execute(
+					"DELETE FROM provider_refs WHERE session_id = ? AND provider = ?", (session_id, provider)
+				)
+			else:
+				self._conn.execute(
+					"""INSERT INTO provider_refs (session_id, provider, native_ref, updated_at) VALUES (?, ?, ?, ?)
+						ON CONFLICT (session_id, provider) DO UPDATE SET native_ref = excluded.native_ref,
+						updated_at = excluded.updated_at""",
+					(session_id, provider, ref, time.time()),
+				)
+			self._conn.commit()
 
 	# Same as history(), but formatted for an LLM chat call (role/content only)
 	def as_chat_messages(self, session_id: str, limit: int = 50) -> list[LLMContextMessage]:

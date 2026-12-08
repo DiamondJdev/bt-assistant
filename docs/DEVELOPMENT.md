@@ -36,6 +36,17 @@ Running from Xcode's Run button uses Debug, so it has diagnostics too. Xcode's P
 
 A failed build stops before anything launches. If BT is already running, `make run` asks before requesting a graceful quit. Without a terminal it refuses unless you pass `RELAUNCH=1`. It never force-kills: if BT is still running 10 seconds after the quit request (an open save prompt, for example), the new build doesn't launch.
 
+## Claude provider checks
+
+Both commands run the real `claude` CLI on your plan, so run them by hand and never in CI. From `server/`:
+
+```sh
+uv run python scripts/smoke_provider.py claude   # or: ollama
+uv run python scripts/record_claude_fixture.py OUT.ndjson "prompt" ["prompt" ...]
+```
+
+The smoke script uses a temporary database, sends one short prompt, and prints the provider status, reply, elapsed time and tools used. It exits 0 after a completed turn. The recorder writes a scrubbed replay fixture for `tests/test_claude.py`; read the output before committing it.
+
 ## Focused tests
 
 ```sh

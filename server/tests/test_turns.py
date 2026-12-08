@@ -1,0 +1,113 @@
+import asyncio
+
+import pytest
+
+from bt.llm.provider import Conversation, Failure, TextDelta, ToolItem, TurnEnd, TurnFailed, TurnInput, TurnIO
+from bt.llm.turns import TurnResult, run_turn
+from fakes.provider import FakeProvider
+
+
+def _run(script, on_delta=None, cancel_after=None):
+    provider = FakeProvider(script)
+
+    async def go():
+        session = await provider.open_session(Conversation('s1', None), None)
+        coro = run_turn(session, 'fake', TurnInput('hi', 'note', []), TurnIO(), on_delta=on_delta)
+        if cancel_after is None:
+            return await coro
+        task = asyncio.create_task(coro)
+        await asyncio.sleep(cancel_after)
+        task.cancel()
+        await task
+
+    return provider, go
+
+
+def test_run_turn_streams_text_and_returns_the_result():
+    seen = []
+
+    async def collect(chunk):
+        seen.append(chunk)
+
+    _, go = _run([[TextDelta('m1', 0, 'Hel'), TextDelta('m1', 3, 'lo'), ToolItem('memory_search'), TurnEnd('completed')]], collect)
+    result = asyncio.run(go())
+    assert seen == ['Hel', 'lo']
+    assert result == TurnResult('Hello', 'fake', ('memory_search',))
+
+
+def test_reply_joins_the_text_of_every_item():
+    _, go = _run([[TextDelta('m1', 0, 'One.'), TextDelta('m2', 0, '\n\n'), TextDelta('m2', 2, 'Two. '), TurnEnd('completed')]])
+    assert asyncio.run(go()).text == 'One.\n\nTwo.'
+
+
+def test_failed_turn_raises_typed_failure():
+    failure = Failure('usage_limit', 'limited', True, reset_at=1_800_000_000.0)
+    _, go = _run([[TurnEnd('failed', failure)]])
+    with pytest.raises(TurnFailed) as err:
+        asyncio.run(go())
+    assert err.value.failure == failure
+
+
+def test_interrupted_turn_raises_retryable_failure():
+    _, go = _run([[TurnEnd('interrupted')]])
+    with pytest.raises(TurnFailed) as err:
+        asyncio.run(go())
+    assert err.value.failure == Failure('other', 'interrupted', True)
+
+
+def test_cancelled_turn_interrupts_the_session():
+    async def never(turn, io):
+        yield TextDelta('m1', 0, 'x')
+        await asyncio.sleep(10)
+
+    provider, go = _run([never], cancel_after=0.05)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(go())
+    assert provider.interrupted == 1
+
+
+def test_prepare_turn_stores_the_user_turn_and_builds_the_note():
+    from bt.llm.turns import prepare_turn
+    from bt.transcript.store import TranscriptStore
+
+    db = TranscriptStore(':memory:')
+    sid = db.new_session()
+    turn = asyncio.run(prepare_turn(sid, 'hello', 'Pomodoro idle', store=db))
+    assert [m['role'] for m in turn.history] == ['user'] and turn.text == 'hello'
+    assert f'Session {sid}, turn 1.' in turn.note and 'App context: Pomodoro idle' in turn.note
+    assert db.history(sid)[0].context == 'Pomodoro idle'
+
+
+def test_session_is_reusable_after_a_cancelled_turn():
+    async def never(turn, io):
+        yield TextDelta('m1', 0, 'x')
+        await asyncio.sleep(10)
+
+    provider = FakeProvider([never, [TextDelta('m1', 0, 'Second'), TurnEnd('completed')]])
+
+    async def go():
+        session = await provider.open_session(Conversation('s1', None), None)
+        first = asyncio.create_task(run_turn(session, 'fake', TurnInput('a', 'n', []), TurnIO(), on_delta=None))
+        await asyncio.sleep(0.05)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        return await run_turn(session, 'fake', TurnInput('b', 'n', []), TurnIO(), on_delta=None)
+
+    assert asyncio.run(go()).text == 'Second'
+    assert provider.interrupted == 1
+
+
+def test_empty_reply_is_a_failure():
+    _, go = _run([[TextDelta('m1', 0, '  '), TurnEnd('completed')]])
+    with pytest.raises(TurnFailed) as err:
+        asyncio.run(go())
+    assert err.value.failure == Failure('other', 'The model returned an empty reply.', True)
+    assert not err.value.output
+
+
+def test_empty_reply_after_a_tool_reports_output():
+    _, go = _run([[ToolItem('memory_write'), TurnEnd('completed')]])
+    with pytest.raises(TurnFailed) as err:
+        asyncio.run(go())
+    assert err.value.output

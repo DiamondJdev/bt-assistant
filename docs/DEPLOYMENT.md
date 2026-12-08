@@ -21,8 +21,8 @@ The systemd unit itself is not shipped from this repo — it lives in the host's
    BT_OLLAMA_MODEL=qwen3:8b
    BT_WHISPER_DEVICE=cpu
    BT_WHISPER_COMPUTE=int8
-   # Optional cloud fallback:
-   # OPENAI_API_KEY=...
+   # Answers through Ollama instead of Claude (required for voice):
+   # BT_LOCAL=1
    ```
 
    Install the selected Ollama model before starting BT. Whisper's faster-whisper backend uses CPU or CUDA; an AMD GPU used by Ollama does not automatically accelerate Whisper. The first voice startup downloads Whisper, Piper and VAD assets into the service's writable cache. Allow network access during this setup.
@@ -49,9 +49,19 @@ The systemd unit itself is not shipped from this repo — it lives in the host's
 
    The macOS app uses the same HTTPS address: enter it under BT › Settings. Its chat socket, `/chat/ws`, goes through the same Serve port, so no extra port is needed.
 
-5. Test typed chat and a foreground voice session from each device. Restart BT, reopen the browser, and confirm the conversation is restored. Check readiness with an authenticated `GET /ready`; it returns 503 if the database cannot be read, Ollama is unreachable, or the selected model is missing. Run a 24-hour trial before depending on the service daily.
+5. Test typed chat and a foreground voice session from each device. Restart BT, reopen the browser, and confirm the conversation is restored. Check readiness with an authenticated `GET /ready`. It returns 503 only when the database can't be read or the active provider isn't usable: with Claude, the `claude` CLI isn't installed; with `BT_LOCAL=1`, Ollama is unreachable or the model is missing. A signed-out Claude CLI still returns 200, and its status shows in the `providers` field. Run a 24-hour trial before depending on the service daily.
 
 The browser microphone needs HTTPS or localhost. iOS background/lock-screen listening and wake words are outside this release. Denying microphone permission leaves typed chat available. Every device that can reach BT sees every conversation; this is not a multi-user service. To revoke a device, remove its tailnet access.
+
+## Upgrading to Claude
+
+Text chat now answers through the owner's Claude subscription by default. Before deploying this release on a host that ran the OpenAI build:
+
+1. Remove `OPENAI_API_KEY` from `/etc/bt-assistant/bt.env`. BT refuses to start while `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set.
+2. If the host keeps voice or should stay on Ollama, add `BT_LOCAL=1` and stop here.
+3. Otherwise install the `claude` CLI where the service can run it (set `BT_CLAUDE_BIN` if it isn't on the service's `PATH`). Then sign in as the service user with `claude auth login`.
+
+Claude sessions run in `BT_CLAUDE_CWD`. By default that's a `claude-home` folder next to the database, so it lands in the service's writable state directory and survives each release. Set `BT_CLAUDE_CWD` only to put it somewhere else.
 
 ## Updates
 
