@@ -6,8 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from bt.gateway import gateway
-from bt.llm.router import LLMResponse
+from bt.llm import turns
+from bt.llm.provider import TextDelta, TurnEnd
 from bt.transcript.store import TranscriptStore
+from fakes.provider import FakeProvider
 
 
 @pytest.fixture
@@ -41,9 +43,10 @@ def test_same_host_origin_is_accepted_behind_tls_proxy(client):
 
 
 def test_sessions_chat_validation_and_unknown_ids(client, monkeypatch):
-    async def reply(messages, text, **kw):
-        return LLMResponse('Hello pilot', 'ollama')
-    monkeypatch.setattr(gateway, 'respond', reply)
+    provider = FakeProvider([[TextDelta('m1', 0, 'Hello pilot'), TurnEnd('completed')]])
+    async def open_session(conv):
+        return await provider.open_session(conv, None)
+    monkeypatch.setattr(turns, 'open_conversation_session', open_session)
     assert client.post('/chat', json={'text': '   '}).status_code == 422
     assert client.post('/chat', json={'text': 'x' * 16001}).status_code == 422
     assert client.post('/chat', json={'text': 'hi', 'session_id': 'missing'}).status_code == 404
@@ -58,9 +61,13 @@ def test_sessions_chat_validation_and_unknown_ids(client, monkeypatch):
 
 
 def test_failed_chat_preserves_session_and_can_be_retried(client, monkeypatch):
-    async def fail(*args):
+    async def fail(turn, io):
         raise RuntimeError('sensitive provider detail')
-    monkeypatch.setattr(gateway, 'respond', fail)
+        yield
+    provider = FakeProvider([fail])
+    async def open_session(conv):
+        return await provider.open_session(conv, None)
+    monkeypatch.setattr(turns, 'open_conversation_session', open_session)
     response = client.post('/chat', json={'text': 'hi'})
     assert response.status_code == 502
     assert 'sensitive' not in response.text

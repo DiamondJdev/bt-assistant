@@ -2,8 +2,9 @@ import asyncio
 from types import SimpleNamespace
 
 from bt.library import MemoryStore
-from bt.llm import router
+from bt.llm import ollama
 from bt.personality import system_prompt
+from bt.personality.system_prompt import recent_user_text, turn_note
 
 
 def test_text_path_sends_session_facts(monkeypatch):
@@ -11,9 +12,10 @@ def test_text_path_sends_session_facts(monkeypatch):
     async def complete(provider, messages, tools=None):
         seen.append(messages)
         return SimpleNamespace(content='Local answer', tool_calls=None)
-    monkeypatch.setattr(router, '_complete', complete)
+    monkeypatch.setattr(ollama, '_complete', complete)
     history = [{'role': 'user', 'content': 'What time is it?'}]
-    asyncio.run(router.respond(history, 'What time is it?', session_id='s1'))
+    note = turn_note(recent_user_text(history), session_id='s1', turns=1)
+    asyncio.run(ollama.respond(history, note))
     system, user = seen[0][0], seen[0][-1]
     assert system['role'] == 'system' and 'Session s1' not in system['content']
     assert user['content'].startswith('What time is it?')
@@ -30,13 +32,14 @@ def test_text_path_recalls_memory_for_a_bare_yes(monkeypatch, tmp_path):
     async def complete(provider, messages, tools=None):
         seen.append(messages)
         return SimpleNamespace(content='Fix dinner, then chemistry.', tool_calls=None)
-    monkeypatch.setattr(router, '_complete', complete)
+    monkeypatch.setattr(ollama, '_complete', complete)
     history = [
         {'role': 'user', 'content': 'Can you read me my to-do list?'},
         {'role': 'assistant', 'content': 'Shall I proceed?'},
         {'role': 'user', 'content': 'Yes.'},
     ]
-    asyncio.run(router.respond(history, 'Yes.', session_id='s1'))
+    note = turn_note(recent_user_text(history), session_id='s1', turns=2)
+    asyncio.run(ollama.respond(history, note))
     assert 'Do chemistry homework.' in seen[0][-1]['content']
 
 
@@ -55,7 +58,7 @@ def _reply(content=None, tool_calls=None):
 
 @pytest.fixture
 def providers(monkeypatch):
-    monkeypatch.setattr(router, '_PROVIDERS', {})
+    monkeypatch.setattr(ollama, '_PROVIDERS', {})
     calls = []
     def install(**replies):
         async def complete(provider, messages, tools=None, metrics=None):
@@ -64,47 +67,47 @@ def providers(monkeypatch):
             if isinstance(reply, Exception):
                 raise reply
             return reply
-        monkeypatch.setattr(router, '_complete', complete)
+        monkeypatch.setattr(ollama, '_complete', complete)
         return calls
     return install
 
 
 def test_thinking_is_stripped_from_replies(providers):
     providers(ollama=[_reply('<think>reasoning</think>\nHello, Pilot.')])
-    result = asyncio.run(router.respond([], 'hello'))
+    result = asyncio.run(ollama.respond([], 'hello'))
     assert result.text == 'Hello, Pilot.'
 
 
 def test_thinking_only_reply_is_an_error(providers):
     providers(ollama=[_reply('<think>reasoning that never ends')])
     with pytest.raises(ValueError, match='empty reply'):
-        asyncio.run(router.respond([], 'hello'))
+        asyncio.run(ollama.respond([], 'hello'))
 
 
 def test_ollama_errors_are_not_retried_elsewhere(providers):
     calls = providers(ollama=[openai.APIConnectionError(request=_REQUEST)])
     with pytest.raises(openai.APIConnectionError):
-        asyncio.run(router.respond([], 'hello'))
+        asyncio.run(ollama.respond([], 'hello'))
     assert [key for key, _ in calls] == ['ollama']
 
 
 def test_provider_clients_have_bounded_timeout(providers):
-    client = router._provider('ollama').client
-    assert client.timeout == router.LLM_TIMEOUT_SECS and client.max_retries == 1
+    client = ollama._provider('ollama').client
+    assert client.timeout == ollama.LLM_TIMEOUT_SECS and client.max_retries == 1
 
 
 def test_tool_budget_final_call_forbids_more_tools(providers, monkeypatch):
     async def dispatch(name, arguments, ctx):
         return 'nothing'
-    monkeypatch.setattr(router, 'dispatch_call', dispatch)
+    monkeypatch.setattr(ollama, 'dispatch_call', dispatch)
     call = SimpleNamespace(id='c1', function=SimpleNamespace(name='memory_search', arguments='{}'))
     seen = []
     async def complete(provider, messages, tools=None, tool_choice=None):
         seen.append((tools, tool_choice))
         return _reply('Done.') if tool_choice == 'none' else _reply(None, [call])
-    monkeypatch.setattr(router, '_complete', complete)
-    monkeypatch.setattr(router, 'openai_tools', lambda: [{'type': 'function'}])
-    result = asyncio.run(router.respond([], 'loop', ctx=SimpleNamespace(used=[])))
+    monkeypatch.setattr(ollama, '_complete', complete)
+    monkeypatch.setattr(ollama, 'openai_tools', lambda: [{'type': 'function'}])
+    result = asyncio.run(ollama.respond([], 'loop', ctx=SimpleNamespace(used=[])))
     assert result.text == 'Done.'
     assert seen[-1] == ([{'type': 'function'}], 'none')
 
@@ -118,32 +121,32 @@ def test_streaming_forwards_deltas_and_returns_final_text(monkeypatch):
         await on_text('Hel')
         await on_text('lo')
         return _reply('Hello')
-    monkeypatch.setattr(router, 'stream_complete', stream)
+    monkeypatch.setattr(ollama, 'stream_complete', stream)
     deltas = []
     async def on_delta(text):
         deltas.append(text)
-    result = asyncio.run(router.respond([], 'hi', on_delta=on_delta))
+    result = asyncio.run(ollama.respond([], 'hi', on_delta=on_delta))
     assert deltas == ['Hel', 'lo'] and result.text == 'Hello'
 
 
 def test_client_tool_calls_go_to_the_client(monkeypatch):
-    monkeypatch.setattr(router, 'CONFIG', replace(router.CONFIG, tools_enabled=True))
-    monkeypatch.setattr(router, 'openai_tools', lambda: list(SERVER_TOOLS))
+    monkeypatch.setattr(ollama, 'CONFIG', replace(ollama.CONFIG, tools_enabled=True))
+    monkeypatch.setattr(ollama, 'openai_tools', lambda: list(SERVER_TOOLS))
     async def dispatch(name, arguments, ctx):
         raise AssertionError('client tools must not reach the server registry')
-    monkeypatch.setattr(router, 'dispatch_call', dispatch)
+    monkeypatch.setattr(ollama, 'dispatch_call', dispatch)
     call = SimpleNamespace(id='c1', function=SimpleNamespace(name='calendar_list_events', arguments='{}'))
     seen = []
     async def complete(provider, messages, tools=None, tool_choice=None):
         seen.append((list(messages), tools))
         return _reply(None, [call]) if len(seen) == 1 else _reply('Nothing today.')
-    monkeypatch.setattr(router, '_complete', complete)
+    monkeypatch.setattr(ollama, '_complete', complete)
     client_calls = []
     async def call_client(call_id, name, raw):
         client_calls.append((call_id, name, raw))
         return 'No events'
     ctx = SimpleNamespace(used=[])
-    result = asyncio.run(router.respond([], 'what is on today?', ctx=ctx, client_tools=[CLIENT_TOOL], call_client=call_client))
+    result = asyncio.run(ollama.respond([], 'what is on today?', ctx=ctx, client_tools=[CLIENT_TOOL], call_client=call_client))
     offered_names = [t['function']['name'] for t in seen[0][1]]
     assert offered_names == ['memory_search', 'calendar_list_events']
     assert client_calls == [('c1', 'calendar_list_events', '{}')]
@@ -156,8 +159,8 @@ def test_client_tools_are_not_offered_without_a_tool_context(monkeypatch):
     async def complete(provider, messages, tools=None):
         seen_tools.append(tools)
         return _reply('Hi.')
-    monkeypatch.setattr(router, '_complete', complete)
-    asyncio.run(router.respond([], 'hi', client_tools=[CLIENT_TOOL]))
+    monkeypatch.setattr(ollama, '_complete', complete)
+    asyncio.run(ollama.respond([], 'hi', client_tools=[CLIENT_TOOL]))
     assert seen_tools == [None]
 
 
@@ -166,30 +169,31 @@ def test_context_goes_on_the_latest_user_message(monkeypatch):
     async def complete(provider, messages, tools=None):
         seen.append(messages)
         return _reply('Ready.')
-    monkeypatch.setattr(router, '_complete', complete)
-    asyncio.run(router.respond([{'role': 'user', 'content': 'Start'}], 'Start', context='Pomodoro idle'))
+    monkeypatch.setattr(ollama, '_complete', complete)
+    history = [{'role': 'user', 'content': 'Start'}]
+    asyncio.run(ollama.respond(history, turn_note('Start', context='Pomodoro idle')))
     assert 'App context: Pomodoro idle' in seen[0][-1]['content']
     assert 'Pomodoro idle' not in seen[0][0]['content']
 
 
 def test_telemetry_records_each_model_call_and_client_tool_wait(monkeypatch):
     from bt.llm.telemetry import TurnMetrics
-    monkeypatch.setattr(router, 'CONFIG', replace(router.CONFIG, tools_enabled=True))
-    monkeypatch.setattr(router, 'openai_tools', lambda: list(SERVER_TOOLS))
+    monkeypatch.setattr(ollama, 'CONFIG', replace(ollama.CONFIG, tools_enabled=True))
+    monkeypatch.setattr(ollama, 'openai_tools', lambda: list(SERVER_TOOLS))
     call = SimpleNamespace(id='c1', function=SimpleNamespace(name='calendar_list_events', arguments='{}'))
     rounds = []
     async def complete(provider, messages, tools=None, tool_choice=None, metrics=None):
         rounds.append(metrics)
         metrics.usage(SimpleNamespace(prompt_tokens=100 * len(rounds), completion_tokens=5))
         return _reply(None, [call]) if len(rounds) == 1 else _reply('Nothing today.')
-    monkeypatch.setattr(router, '_complete', complete)
+    monkeypatch.setattr(ollama, '_complete', complete)
     async def call_client(call_id, name, raw):
         return 'No events'
     published = []
     async def on_update(snapshot):
         published.append(snapshot)
     turn = TurnMetrics('turn', on_update=on_update)
-    asyncio.run(router.respond(
+    asyncio.run(ollama.respond(
         [], 'what is on today?', ctx=SimpleNamespace(used=[]),
         client_tools=[CLIENT_TOOL], call_client=call_client, telemetry=turn,
     ))
@@ -204,4 +208,35 @@ def test_telemetry_records_each_model_call_and_client_tool_wait(monkeypatch):
 
 def test_responses_always_come_from_ollama(providers):
     providers(ollama=[_reply('Local answer')])
-    assert asyncio.run(router.respond([], 'escalate')).compute == 'ollama'
+    assert asyncio.run(ollama.respond([], 'escalate')).compute == 'ollama'
+
+
+def test_session_turns_the_loop_into_provider_events(monkeypatch):
+    from bt.llm.provider import Conversation, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
+
+    async def respond(messages, note, ctx=None, *, on_delta, on_tool, **kw):
+        await on_delta('Hel')
+        await on_delta('lo')
+        on_tool('memory_search')
+        await on_delta('Done')
+        return None
+
+    async def failing(messages, note, ctx=None, **kw):
+        raise ValueError('secret')
+
+    async def run(fn):
+        monkeypatch.setattr(ollama, 'respond', fn)
+        session = await ollama.OllamaProvider().open_session(Conversation('s1', None), None)
+        await session.start_turn(TurnInput('hi', 'note', []), TurnIO())
+        events = []
+        async for event in session.events():
+            events.append(event)
+            if isinstance(event, TurnEnd):
+                return events
+
+    assert asyncio.run(run(respond)) == [
+        TextDelta('m0', 0, 'Hel'), TextDelta('m0', 3, 'lo'), ToolItem('memory_search'),
+        TextDelta('m1', 0, 'Done'), TurnEnd('completed'),
+    ]
+    failed = asyncio.run(run(failing))[-1]
+    assert (failed.status, failed.failure.message, failed.failure.retryable) == ('failed', 'ValueError', True)

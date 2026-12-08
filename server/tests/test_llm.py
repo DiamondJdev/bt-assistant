@@ -4,7 +4,7 @@ import httpx
 import pytest
 from openai import AsyncOpenAI
 
-from bt.llm import router
+from bt.llm import ollama
 
 LOCAL_OK = {
     'id': 'x', 'object': 'chat.completion', 'created': 0, 'model': 'm',
@@ -18,7 +18,7 @@ def _client(body, status=200):
 
 
 def _install(monkeypatch, body, status=200):
-    monkeypatch.setattr(router, '_PROVIDERS', {'ollama': router.Provider('ollama', 'local', _client(body, status))})
+    monkeypatch.setattr(ollama, '_PROVIDERS', {'ollama': ollama.Endpoint('ollama', 'local', _client(body, status))})
 
 
 @pytest.mark.parametrize('body', [
@@ -30,10 +30,10 @@ def _install(monkeypatch, body, status=200):
 def test_malformed_local_reply_is_an_error(body, monkeypatch):
     _install(monkeypatch, body)
     with pytest.raises(Exception):
-        asyncio.run(router.respond([{'role': 'user', 'content': 'hello'}], 'hello'))
+        asyncio.run(ollama.respond([{'role': 'user', 'content': 'hello'}], 'hello'))
 
 
 def test_local_answer_reports_ollama(monkeypatch):
     _install(monkeypatch, LOCAL_OK)
-    result = asyncio.run(router.respond([], 'hello'))
+    result = asyncio.run(ollama.respond([], 'hello'))
     assert (result.text, result.compute) == ('Local answer', 'ollama')

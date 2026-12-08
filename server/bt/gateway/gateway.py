@@ -20,7 +20,8 @@ from bt.gateway.chat_ws import ChatText
 from bt.gateway.chat_ws import router as chat_ws_router
 from bt.gateway.origin import OriginMiddleware
 from bt.library import get_memory
-from bt.llm.router import respond
+from bt.llm import turns
+from bt.llm.provider import Conversation, TurnIO
 from bt.tools.registry import default_context
 from bt.transcript.store import Turn, get_store
 
@@ -146,12 +147,13 @@ async def chat(req: ChatRequest) -> ChatResponse:
 	try:
 		with store.conversation(session_id):
 			try:
-				await asyncio.to_thread(store.add_turn, session_id, "user", req.text, input_mode="text")
-				history = await asyncio.to_thread(store.as_chat_messages, session_id)
+				turn = await turns.prepare_turn(session_id, req.text, None, store=store)
 				ctx = default_context(session_id, "text") if CONFIG.tools_enabled else None
-				result = await respond(history, req.text, ctx=ctx, session_id=session_id)
-				if not result:
-					raise RuntimeError("LLM did not return a response")
+				session = await turns.open_conversation_session(Conversation(session_id, ctx))
+				try:
+					result = await turns.run_turn(session, CONFIG.active_provider, turn, TurnIO(), on_delta=None)
+				finally:
+					await session.close()
 				await asyncio.to_thread(store.add_turn, session_id, "bt", result.text, compute=result.compute)
 				return ChatResponse(
 					session_id=session_id,

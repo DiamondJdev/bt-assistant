@@ -10,13 +10,13 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-import openai
 from openai import AsyncOpenAI
 
 from bt.config import CONFIG
 from bt.llm.streaming import completion_kwargs, stream_complete
 from bt.llm.telemetry import CallMetrics, TurnMetrics
-from bt.personality.system_prompt import recent_user_text, render_system_prompt, turn_note, with_turn_note
+from bt.llm.provider import Conversation, EventStream, Failure, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
+from bt.personality.system_prompt import render_system_prompt, with_turn_note
 from bt.tools.registry import ToolContext, dispatch_call, openai_tools
 
 from pipecat.processors.aggregators.llm_context import LLMContextMessage
@@ -44,24 +44,24 @@ class LLMResponse:
 
 
 @dataclass(frozen=True)
-class Provider:
+class Endpoint:
 	key: str
 	model: str
 	client: AsyncOpenAI
 
-_PROVIDERS: dict[str, Provider] = {}
+_PROVIDERS: dict[str, Endpoint] = {}
 
-def _provider(key: str = "ollama") -> Provider:
+def _provider(key: str = "ollama") -> Endpoint:
 	if key not in _PROVIDERS:
 		# Ollama ignores the key, but the SDK insists on one being present.
 		client = AsyncOpenAI(base_url=CONFIG.ollama_url("v1"), api_key="ollama", timeout=LLM_TIMEOUT_SECS, max_retries=1)
-		_PROVIDERS[key] = Provider(key, CONFIG.ollama_model, client)
+		_PROVIDERS[key] = Endpoint(key, CONFIG.ollama_model, client)
 	return _PROVIDERS[key]
 
 
 # Returns the whole assistant message including tool calls
 async def _complete(
-	provider: Provider,
+	provider: Endpoint,
 	messages: list[Any],
 	tools: list[dict[str, Any]] | None = None,
 	tool_choice: str | None = None,
@@ -81,28 +81,23 @@ async def _complete(
 	return resp.choices[0].message
 
 
-def _user_turns(messages: list[Any]) -> int:
-	return sum(1 for m in messages if m.get("role") == "user")
-
-
 # Respond to a user message with the local Ollama model.
 #
-# messages is prior chat history plus latest user input, in role/content form.
+# messages is chat history ending with the latest user input, in role/content form.
+# note is the per-turn context (see turn_note) that rides on that last message.
 async def respond(
 	messages: list[LLMContextMessage],
-	user_text: str,
+	note: str,
 	ctx: ToolContext | None = None,
-	session_id: str | None = None,
 	*,
-	context: str | None = None,
 	on_delta: Callable[[str], Awaitable[None]] | None = None,
+	on_tool: Callable[[str], None] | None = None,
 	client_tools: list[dict[str, Any]] | None = None,
 	call_client: Callable[[str, str, str], Awaitable[str]] | None = None,
 	telemetry: TurnMetrics | None = None,
 ) -> LLMResponse | None:
 	current = _provider()
 
-	note = turn_note(recent_user_text(messages), session_id=session_id, turns=_user_turns(messages), context=context)
 	working: list[Any] = [
 		{"role": "system", "content": render_system_prompt(surface="text")},
 		*with_turn_note(messages, note),
@@ -189,7 +184,7 @@ def _assistant_turn(message) -> dict[str, Any]:
 	}
 
 
-def _result(message, provider: Provider, ctx: ToolContext | None) -> LLMResponse:
+def _result(message, provider: Endpoint, ctx: ToolContext | None) -> LLMResponse:
 	text = strip_thinking(message.content)
 	if not text:
 		raise ValueError(f"{provider.key} returned an empty reply")
@@ -198,3 +193,67 @@ def _result(message, provider: Provider, ctx: ToolContext | None) -> LLMResponse
 		compute=provider.key,
 		tools_used=tuple(ctx.used) if ctx else (),
 	)
+
+
+class OllamaSession:
+	native_ref = None
+
+	def __init__(self, conv: Conversation):
+		self._conv = conv
+		self._events = EventStream()
+		self._task: asyncio.Task | None = None
+
+	def events(self) -> EventStream:
+		return self._events
+
+	async def start_turn(self, turn: TurnInput, io: TurnIO) -> None:
+		self._task = asyncio.create_task(self._run(turn, io))
+
+	async def _run(self, turn: TurnInput, io: TurnIO) -> None:
+		# Text between tool calls is one item; a tool call closes it.
+		item, offset = 0, 0
+
+		async def on_delta(text: str) -> None:
+			nonlocal offset
+			self._events.put(TextDelta(f"m{item}", offset, text))
+			offset += len(text)
+
+		def on_tool(name: str) -> None:
+			nonlocal item, offset
+			self._events.put(ToolItem(name))
+			item, offset = item + 1, 0
+
+		try:
+			await respond(
+				turn.history, turn.note, self._conv.ctx,
+				on_delta=on_delta, on_tool=on_tool,
+				client_tools=list(self._conv.client_tools) or None,
+				call_client=io.call_client, telemetry=io.telemetry,
+			)
+			end = TurnEnd("completed")
+		except Exception as exc:
+			# Error type only; the loop has already logged what it may.
+			end = TurnEnd("failed", Failure("other", type(exc).__name__, True))
+		self._events.put(end)
+
+	async def interrupt(self) -> None:
+		if self._task and not self._task.done():
+			self._task.cancel()
+			await asyncio.gather(self._task, return_exceptions=True)
+			self._events.put(TurnEnd("interrupted"))
+
+	async def close(self) -> None:
+		if self._task and not self._task.done():
+			self._task.cancel()
+			await asyncio.gather(self._task, return_exceptions=True)
+
+
+class OllamaProvider:
+	key = "ollama"
+	model = CONFIG.ollama_model
+
+	async def open_session(self, conv: Conversation, resume_ref: str | None) -> OllamaSession:
+		return OllamaSession(conv)
+
+	async def status(self) -> None:
+		raise NotImplementedError("Provider status arrives with Task 3")

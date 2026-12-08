@@ -15,7 +15,8 @@ from fastapi import APIRouter, Query, WebSocket
 from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationError
 
 from bt.config import CONFIG
-from bt.llm.router import respond
+from bt.llm import turns
+from bt.llm.provider import Conversation, TurnIO
 from bt.llm.telemetry import TurnMetrics
 from bt.tools.registry import default_context, openai_tools
 from bt.transcript.store import get_store
@@ -222,29 +223,23 @@ class _Connection:
 
 	async def answer(self, message: Message, telemetry: TurnMetrics | None = None) -> None:
 		sid = self.session_id
-		await asyncio.to_thread(store.add_turn, sid, "user", message.text, input_mode="text", context=message.context)
-		history = await asyncio.to_thread(store.as_chat_messages, sid)
+		turn = await turns.prepare_turn(sid, message.text, message.context, store=store)
 		if telemetry:
-			telemetry.history_turns = len(history)
+			telemetry.history_turns = len(turn.history)
 			telemetry.context_chars = len(message.context or "")
 		ctx = default_context(sid, "text") if CONFIG.tools_enabled else None
 
 		async def delta(text: str) -> None:
 			await self.ws.send_json({"type": "delta", "text": text})
 
-		result = await respond(
-			history,
-			message.text,
-			ctx=ctx,
-			session_id=sid,
-			context=message.context,
-			on_delta=delta,
-			client_tools=self.client_tools,
-			call_client=self.call_client,
-			telemetry=telemetry,
-		)
-		if not result:
-			raise ValueError("LLM did not return a response")
+		session = await turns.open_conversation_session(Conversation(sid, ctx, tuple(self.client_tools or ())))
+		try:
+			result = await turns.run_turn(
+				session, CONFIG.active_provider, turn, TurnIO(self.call_client, telemetry), on_delta=delta
+			)
+		finally:
+			# Until sessions outlive a turn (Task 5), each turn closes its own.
+			await session.close()
 		await asyncio.to_thread(store.add_turn, sid, "bt", result.text, compute=result.compute)
 		done = {
 			"type": "done",
