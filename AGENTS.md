@@ -21,6 +21,9 @@ Paths below are relative to `server/`.
 | `bt/llm/claude.py`, `bt/llm/ollama.py` | `ClaudeProvider` (Agent SDK) and `OllamaProvider` |
 | `bt/llm/sessions.py` | `SESSIONS`: one live provider session per conversation |
 | `bt/llm/status.py` | `STATUS`: provider readiness from the CLI, cached |
+| `bt/llm/tool_catalog.py`, `bt/llm/tokens.py` | One conversation's tools for every MCP server; `/mcp` bearer tokens |
+| `bt/approvals.py` | `APPROVALS`: saved approval requests, live waits and queued agent calls |
+| `bt/gateway/mcp.py` | The `/mcp` endpoint (official `mcp` package, stateless) |
 | `bt/transcript/` | SQLite sessions and conversation history |
 | `bt/voice/` | Streaming voice pipeline, WebSocket audio, and transcript persistence |
 | `bt/stt/`, `bt/tts/` | Direct speech recognition and playback helpers |
@@ -41,6 +44,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
 - Claude sessions must keep `setting_sources=[]` and `tools=[]`, or the owner's own Claude Code settings and built-in tools load into BT.
 - Tests block the real `claude` binary through `BT_CLAUDE_BIN`; record new fixtures with `scripts/record_claude_fixture.py` and scrub them before committing.
+- `/mcp` is a Route, not a Mount (a mount redirects `/mcp` to `/mcp/`), and its session manager runs from BT's lifespan because a mounted app's own lifespan never runs. A manager's `run()` works once, so each lifespan builds a new one.
 - Claude Code agent worktrees branch from `main`, not the current branch. Reset a fresh worktree onto the intended base before building on it.
 - Checking SwiftUI screens offscreen with `ImageRenderer` leaves `ScrollView`s blank and draws `TextField`s as yellow boxes. Check those in the running app.
 

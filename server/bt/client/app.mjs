@@ -1,10 +1,13 @@
 import { Playback, audioMessage, level } from './audio.mjs';
 import { VoiceConnection } from './connection.mjs';
 import { usageLimitMessage } from './limit.mjs';
+import { requestLabel, sortRequests } from './requests.mjs';
 
 const $ = id => document.getElementById(id);
 const status = message => { $('status').textContent = message; };
 const READY_POLL_MS = 15000;
+const REQUESTS_POLL_MS = 5000;
+const REQUESTS_POLL_SENDING_MS = 1000;
 let sessionId = localStorage.getItem('bt-session');
 let playback, micContext, micStream, talking = false, voiceReady = false, sending = false;
 let openTurn = null, server = { state: 'warn', text: 'Checking…' }, voiceState = 'disconnected';
@@ -360,10 +363,58 @@ async function initialize() {
   $('message').focus();
 }
 
+// ---- Approval requests ----
+
+let shownRequests = '';
+
+function renderRequests(requests) {
+  // Polling must not rebuild the buttons under a click in progress.
+  const key = requests.map(r => r.id).join();
+  if (key === shownRequests) return;
+  shownRequests = key;
+  $('requests').replaceChildren(...requests.map(request => {
+    const card = document.createElement('div');
+    card.className = 'request';
+    const label = document.createElement('strong');
+    label.textContent = requestLabel(request);
+    const summary = document.createElement('code');
+    summary.textContent = request.summary;
+    const row = document.createElement('div');
+    row.className = 'row';
+    for (const [text, decision] of [['Allow', 'accept'], ['Deny', 'decline']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ghost';
+      button.textContent = text;
+      button.onclick = () => answerRequest(request.id, decision);
+      row.append(button);
+    }
+    card.append(label, summary, row);
+    return card;
+  }));
+}
+
+async function answerRequest(id, decision) {
+  try { await api(`/requests/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ decision }) }); }
+  catch (error) { status(error.message); }
+  await refreshRequests();
+}
+
+async function refreshRequests() {
+  // An older server has no /requests; show nothing rather than an error.
+  try { renderRequests(sortRequests(await api('/requests'))); } catch { renderRequests([]); }
+}
+
+async function pollRequests() {
+  if (!document.hidden) await refreshRequests();
+  setTimeout(pollRequests, sending ? REQUESTS_POLL_SENDING_MS : REQUESTS_POLL_MS);
+}
+
 window.addEventListener('pagehide', disconnect);
 window.addEventListener('online', checkServer);
 window.addEventListener('offline', checkServer);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseTalk(); else checkServer(); });
 setInterval(checkServer, READY_POLL_MS);
 checkServer();
+pollRequests();
 initialize().catch(error => { server = { state: 'bad', text: 'Offline' }; showStatus(); status(error.message); });
