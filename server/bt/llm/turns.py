@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 
+from bt.approvals import APPROVALS
 from bt.config import get_config
 from bt.llm import sessions
 from bt.llm.handoff import history_preamble
@@ -144,6 +145,8 @@ async def answer_turn(
 		await manager.discard(session_id, forget_ref=False, store=store)
 		raise
 	finally:
+		# Every way a turn ends settles its pending approvals.
+		APPROVALS.cancel_for(session_id)
 		LIVE.pop(session_id, None)
 		manager.release(session_id)
 
