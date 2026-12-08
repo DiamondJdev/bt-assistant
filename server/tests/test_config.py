@@ -31,7 +31,7 @@ def test_context_limit_is_optional(monkeypatch):
     assert Config().context_limit == 8192
 
 
-@pytest.mark.parametrize('var', ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY'])
+@pytest.mark.parametrize('var', ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY'])
 def test_api_keys_in_the_environment_stop_startup(monkeypatch, var):
     monkeypatch.setenv(var, 'sk-test')
     with pytest.raises(ValueError, match=var):
@@ -62,3 +62,18 @@ def test_claude_settings_have_defaults(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     cfg = Config()
     assert (cfg.claude_bin, cfg.claude_model, cfg.claude_cwd) == ('claude', None, 'claude-home')
+
+
+def test_claude_cwd_defaults_next_to_the_database(monkeypatch, tmp_path):
+    import os
+    monkeypatch.delenv('BT_CLAUDE_CWD', raising=False)
+    monkeypatch.setenv('BT_DB_PATH', str(tmp_path / 'bt.sqlite3'))
+    assert Config().claude_cwd == os.path.join(str(tmp_path), 'claude-home')
+    monkeypatch.setenv('BT_DB_PATH', ':memory:')
+    assert Config().claude_cwd == 'claude-home'
+
+
+def test_explicit_claude_cwd_wins(monkeypatch, tmp_path):
+    monkeypatch.setenv('BT_DB_PATH', str(tmp_path / 'bt.sqlite3'))
+    monkeypatch.setenv('BT_CLAUDE_CWD', '/srv/claude')
+    assert Config().claude_cwd == '/srv/claude'

@@ -144,4 +144,5 @@ async def record(out: Path, prompts: list[str]) -> None:
 if __name__ == "__main__":
 	if len(sys.argv) < 3:
 		sys.exit(__doc__)
+	get_config().validate_llm()
 	asyncio.run(record(Path(sys.argv[1]), sys.argv[2:]))

@@ -26,6 +26,7 @@ async def main(key: str) -> int:
 	from bt.tools.registry import default_context
 	from bt.transcript.store import get_store
 
+	get_config().validate_llm()
 	status = await STATUS.get(key)
 	print(f"provider={status.key} version={status.version} status={status.status}")
 	if status.message:

@@ -245,6 +245,7 @@ def test_session_turns_the_loop_into_provider_events(monkeypatch):
 def test_session_drives_the_real_loop_and_reports_tools(monkeypatch):
     from bt.llm.provider import Conversation, TurnInput, TurnIO
     from bt.llm.turns import run_turn
+    from bt.tools.registry import ToolContext
 
     monkeypatch.setattr(ollama, 'CONFIG', replace(ollama.CONFIG, tools_enabled=True))
     monkeypatch.setattr(ollama, 'openai_tools', lambda: list(SERVER_TOOLS))
@@ -260,7 +261,7 @@ def test_session_drives_the_real_loop_and_reports_tools(monkeypatch):
     monkeypatch.setattr(ollama, 'stream_complete', stream)
 
     async def go():
-        conv = Conversation('s1', SimpleNamespace(used=[]))
+        conv = Conversation('s1', ToolContext('s1', None, None, 'text'))
         session = await ollama.OllamaProvider().open_session(conv, None)
         seen = []
         async def collect(chunk):
@@ -273,3 +274,31 @@ def test_session_drives_the_real_loop_and_reports_tools(monkeypatch):
     assert result.tools_used == ('memory_search',)
     assert seen == ['Let me look.', '\n\n', 'Found it.']
     assert result.text == 'Let me look.\n\nFound it.'
+
+
+def test_each_ollama_turn_gets_fresh_skill_state(monkeypatch):
+    from bt.llm.provider import Conversation, TurnEnd, TurnInput, TurnIO
+    from bt.tools.registry import ToolContext
+
+    seen = []
+
+    async def respond(messages, note, ctx=None, *, on_delta, on_tool, **kw):
+        seen.append((set(ctx.loaded_skills), list(ctx.used)))
+        ctx.loaded_skills.add('focus')
+        ctx.used.append('load_skill')
+        await on_delta('ok')
+
+    monkeypatch.setattr(ollama, 'respond', respond)
+    ctx = ToolContext('s1', None, None, 'text')
+
+    async def go():
+        session = await ollama.OllamaProvider().open_session(Conversation('s1', ctx), None)
+        for _ in range(2):
+            await session.start_turn(TurnInput('hi', 'note', []), TurnIO())
+            async for event in session.events():
+                if isinstance(event, TurnEnd):
+                    break
+        await session.close()
+
+    asyncio.run(go())
+    assert seen == [(set(), []), (set(), [])]

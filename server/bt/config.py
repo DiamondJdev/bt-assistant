@@ -19,7 +19,7 @@ def _env_flag(name: str) -> bool:
 	return os.environ.get(name, "") == "1"
 
 
-_API_KEY_VARS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+_API_KEY_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
 
 # Tailscale's IPv4 (CGNAT) and IPv6 ranges.
 _TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
@@ -32,6 +32,17 @@ def _positive_int(name: str) -> int | None:
 	if not raw.isdigit() or int(raw) <= 0:
 		raise ValueError(f"{name} must be a positive whole number of tokens, got {raw!r}")
 	return int(raw)
+
+
+# Beside the database, so a deploy keeps it in the writable state directory.
+def _claude_cwd() -> str:
+	explicit = os.environ.get("BT_CLAUDE_CWD", "").strip()
+	if explicit:
+		return explicit
+	db = os.environ.get("BT_DB_PATH", "bt.sqlite3")
+	if db == ":memory:":
+		return "claude-home"
+	return os.path.join(os.path.dirname(os.path.abspath(db)), "claude-home")
 
 
 def _private_bind(host: str) -> bool:
@@ -59,7 +70,7 @@ class Config:
 	# Claude, through the owner's subscription (the `claude` CLI). No API keys.
 	claude_bin: str = field(default_factory=lambda: os.environ.get("BT_CLAUDE_BIN", "").strip() or "claude")
 	claude_model: str | None = field(default_factory=lambda: os.environ.get("BT_CLAUDE_MODEL", "").strip() or None)
-	claude_cwd: str = field(default_factory=lambda: os.environ.get("BT_CLAUDE_CWD", "").strip() or "claude-home")
+	claude_cwd: str = field(default_factory=_claude_cwd)
 
 	# Local LLM (Ollama)
 	ollama_base_url: str = field(default_factory=lambda: os.environ.get("BT_OLLAMA_URL", "http://127.0.0.1:11434"))

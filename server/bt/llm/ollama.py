@@ -7,7 +7,7 @@ import re
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from openai import AsyncOpenAI
@@ -232,8 +232,12 @@ class OllamaSession:
 			item, offset = item + 1, 0
 
 		try:
+			# Ollama rebuilds history each turn without tool output, so skill state starts empty too.
+			ctx = self._conv.ctx
+			if ctx is not None:
+				ctx = replace(ctx, loaded_skills=set(), used=[])
 			await respond(
-				turn.history, turn.note, self._conv.ctx,
+				turn.history, turn.note, ctx,
 				on_delta=on_delta, on_tool=on_tool,
 				client_tools=list(self._conv.client_tools) or None,
 				call_client=io.call_client, telemetry=io.telemetry,

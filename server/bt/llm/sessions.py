@@ -52,7 +52,17 @@ class SessionManager:
 			await self.discard(sid, forget_ref=False)
 		store = store or get_store()
 		ref = await asyncio.to_thread(store.native_ref, sid, provider_key)
-		session = await self._providers[provider_key].open_session(conv, ref)
+		provider = self._providers[provider_key]
+		try:
+			session = await provider.open_session(conv, ref)
+		except Exception as exc:
+			if ref is None:
+				raise
+			# A stale ref can stop the CLI during connect; drop it and start fresh once.
+			log.warning("resume failed to open, starting fresh error_type=%s", type(exc).__name__)
+			await asyncio.to_thread(store.set_native_ref, sid, provider_key, None)
+			ref = None
+			session = await provider.open_session(conv, None)
 		self._live[sid] = _Live(session, provider_key, tools)
 		return session, ref is None, ref is not None
 

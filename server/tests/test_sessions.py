@@ -218,3 +218,62 @@ async def test_resumed_stream_that_ends_after_a_tool_is_not_retried(monkeypatch,
     assert provider.opened == ['kept']
     assert db.native_ref(sid, 'claude') == 'kept'
     await manager.close_all()
+
+
+@sync
+async def test_failed_delivery_leaves_no_stale_reply_for_the_next_turn(monkeypatch, db):
+    provider, manager = _install(monkeypatch, _reply('One'), _reply('Two'))
+    sid = db.new_session()
+
+    async def broken_socket(chunk):
+        raise RuntimeError('socket closed')
+
+    with pytest.raises(RuntimeError):
+        await answer_turn(sid, 'a', None, Conversation(sid, None), TurnIO(), broken_socket, store=db)
+    assert provider.sessions[0].closed
+    assert provider.interrupted == 1
+    assert (await _ask(db, sid, 'b')).text == 'Two'
+    # The failed turn stored no ref, so the next turn opens a new session.
+    assert provider.opened == [None, None]
+    await manager.close_all()
+
+
+class _StaleRefProvider(FakeProvider):
+    async def open_session(self, conv, resume_ref):
+        if resume_ref is not None:
+            self.opened.append(resume_ref)
+            raise RuntimeError('resume failed')
+        return await super().open_session(conv, resume_ref)
+
+
+@sync
+async def test_resume_that_fails_to_open_starts_fresh(monkeypatch, db):
+    provider = _StaleRefProvider([_reply('Fresh')], key='claude')
+    manager = SessionManager({'claude': provider})
+    monkeypatch.setattr(sessions, 'SESSIONS', manager)
+    sid = db.new_session()
+    db.add_turn(sid, 'user', 'earlier question')
+    db.add_turn(sid, 'bt', 'earlier answer')
+    db.set_native_ref(sid, 'claude', 'gone')
+    assert (await _ask(db, sid, 'now')).text == 'Fresh'
+    assert provider.opened == ['gone', None]
+    assert 'earlier question' in provider.turns[0].preamble
+    assert db.native_ref(sid, 'claude') == 'ref-2'
+    await manager.close_all()
+
+
+@sync
+async def test_fresh_open_failure_after_a_bad_resume_raises(monkeypatch, db):
+    class Broken(FakeProvider):
+        async def open_session(self, conv, resume_ref):
+            self.opened.append(resume_ref)
+            raise RuntimeError('cannot start')
+
+    provider = Broken([], key='claude')
+    monkeypatch.setattr(sessions, 'SESSIONS', SessionManager({'claude': provider}))
+    sid = db.new_session()
+    db.set_native_ref(sid, 'claude', 'gone')
+    with pytest.raises(RuntimeError):
+        await _ask(db, sid, 'now')
+    assert provider.opened == ['gone', None]
+    assert db.native_ref(sid, 'claude') is None

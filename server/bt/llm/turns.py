@@ -53,7 +53,17 @@ async def run_turn(
 					raise TurnFailed(event.failure or Failure("other", "failed", True), bool(parts or tools))
 				if event.status == "interrupted":
 					raise TurnFailed(Failure("other", "interrupted", True), bool(parts or tools))
-				return TurnResult("".join(parts).strip(), provider_key, tuple(tools))
+				text = "".join(parts).strip()
+				if not text:
+					raise TurnFailed(Failure("other", "Claude returned an empty reply.", True), bool(tools))
+				return TurnResult(text, provider_key, tuple(tools))
+	except TurnFailed:
+		raise
+	except Exception:
+		# A failed delivery (say a dropped socket) leaves the provider mid-turn; stop it.
+		with suppress(Exception):
+			await session.interrupt()
+		raise
 	except asyncio.CancelledError:
 		# Leave no stale TurnEnd behind for the session's next turn.
 		with suppress(Exception):
@@ -119,7 +129,9 @@ async def answer_turn(
 		if session.native_ref:
 			await asyncio.to_thread(store.set_native_ref, session_id, key, session.native_ref)
 		return result
-	except asyncio.CancelledError:
+	except TurnFailed:
+		raise
+	except (Exception, asyncio.CancelledError):
 		# The interrupted session may be out of step; the next turn resumes by ref.
 		await manager.discard(session_id, forget_ref=False, store=store)
 		raise

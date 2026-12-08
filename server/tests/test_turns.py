@@ -96,3 +96,18 @@ def test_session_is_reusable_after_a_cancelled_turn():
 
     assert asyncio.run(go()).text == 'Second'
     assert provider.interrupted == 1
+
+
+def test_empty_reply_is_a_failure():
+    _, go = _run([[TextDelta('m1', 0, '  '), TurnEnd('completed')]])
+    with pytest.raises(TurnFailed) as err:
+        asyncio.run(go())
+    assert err.value.failure == Failure('other', 'Claude returned an empty reply.', True)
+    assert not err.value.output
+
+
+def test_empty_reply_after_a_tool_reports_output():
+    _, go = _run([[ToolItem('memory_write'), TurnEnd('completed')]])
+    with pytest.raises(TurnFailed) as err:
+        asyncio.run(go())
+    assert err.value.output
