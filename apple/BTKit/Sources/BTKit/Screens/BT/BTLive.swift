@@ -25,6 +25,12 @@ enum BTLive {
         }
     }
 
+    /// Who is asking, for a request card. Outside agents on /mcp report as "mcp".
+    static func requestLabel(_ request: ServerRequest) -> String {
+        let asker = request.provider == "mcp" ? "An agent" : (providerName(request.provider) ?? request.provider)
+        return "\(asker) asks to run \(request.kind)"
+    }
+
     /// The server's memory index as "BT remembers" rows, tagged by memory type.
     static func memories(_ server: [ServerMemory]) -> [Memory] {
         let iso = ISO8601DateFormatter()
@@ -71,6 +77,32 @@ struct BTApprovalCard: View {
                 HStack(spacing: 8) {
                     Button("Approve") { Task { await chat.approve(approval.id) } }.buttonStyle(.pill(.primary))
                     Button("Deny") { Task { await chat.deny(approval.id) } }.buttonStyle(.pill(.secondary))
+                }
+                .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: 460, alignment: .leading)
+    }
+}
+
+/// A saved approval request from the server, answerable from any client.
+struct BTRequestCard: View {
+    let request: ServerRequest
+    let chat: ChatModel
+
+    var body: some View {
+        PaperCard {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(BTLive.requestLabel(request)).monoLabel(10, color: .btAccentText)
+                Text(request.summary).font(.mono(11)).foregroundStyle(Color.btMuted).textSelection(.enabled)
+                HStack(spacing: 8) {
+                    Button("Allow") { Task { await chat.answer(request.id, "accept") } }.buttonStyle(.pill(.primary))
+                    if request.conversationID != nil {
+                        Button("Allow for this chat") { Task { await chat.answer(request.id, "accept_for_session") } }
+                            .buttonStyle(.pill(.secondary))
+                    }
+                    Button("Deny") { Task { await chat.answer(request.id, "decline") } }.buttonStyle(.pill(.secondary))
                 }
                 .padding(.top, 4)
             }

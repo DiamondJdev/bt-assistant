@@ -24,6 +24,22 @@ struct ChatWireTests {
         #expect(try frame(#"{"type":"reset"}"#) == .unknown)
     }
 
+    @Test func decodesApprovalRequestFrames() throws {
+        let request = ServerRequest(id: "r1", conversationID: nil, provider: "mcp", kind: "memory_write",
+                                    summary: "memory_write {}", createdAt: 5)
+        let row = #"{"id":"r1","conversation_id":null,"provider":"mcp","kind":"memory_write","summary":"memory_write {}","status":"pending","decision":null,"created_at":5}"#
+        #expect(try frame(#"{"type":"session","session_id":"s1","providers":[],"requests":["# + row + "]}") == .session(id: "s1", requests: [request]))
+        #expect(try frame(#"{"type":"request","request":"# + row + "}") == .request(request))
+        #expect(try frame(#"{"type":"request_resolved","id":"r1","status":"resolved","decision":"accept"}"#) == .requestResolved(id: "r1"))
+    }
+
+    @Test func encodesDecisions() throws {
+        #expect(try object(.decision(requestID: "r1", decision: "accept", feedback: nil))
+            == ["type": "decision", "request_id": "r1", "decision": "accept"] as NSDictionary)
+        #expect(try object(.decision(requestID: "r1", decision: "decline", feedback: "no"))
+            == ["type": "decision", "request_id": "r1", "decision": "decline", "feedback": "no"] as NSDictionary)
+    }
+
     @Test func encodesClientFramesInTheServerShape() throws {
         #expect(try object(.toolApproval(id: "c1")) == ["type": "tool_approval", "id": "c1"] as NSDictionary)
         #expect(try frame(#"{"type":"tool_approved","id":"c1"}"#) == .toolApproved(id: "c1"))

@@ -9,9 +9,33 @@ enum ChatJSON {
     }
 }
 
+/// A saved approval request from the server. Every client sees every pending one.
+public struct ServerRequest: Identifiable, Equatable, Decodable, Sendable {
+    public let id: String
+    /// Nil for requests from outside agents, which belong to no conversation.
+    public let conversationID: String?
+    public let provider: String
+    public let kind: String
+    public let summary: String
+    public let createdAt: Double
+
+    private enum CodingKeys: String, CodingKey { case id, conversationID = "conversationId", provider, kind, summary, createdAt }
+
+    public init(id: String, conversationID: String?, provider: String, kind: String, summary: String, createdAt: Double) {
+        self.id = id
+        self.conversationID = conversationID
+        self.provider = provider
+        self.kind = kind
+        self.summary = summary
+        self.createdAt = createdAt
+    }
+}
+
 /// A frame from the server. Decode with `ChatJSON.decoder`.
 public enum ServerFrame: Decodable, Equatable, Sendable {
-    case session(id: String)
+    case session(id: String, requests: [ServerRequest] = [])
+    case request(ServerRequest)
+    case requestResolved(id: String)
     case delta(String)
     case done(text: String, compute: String, toolsUsed: [String], turnID: String? = nil, metrics: ServerMetrics? = nil)
     case metrics(turnID: String, metrics: ServerMetrics)
@@ -23,14 +47,19 @@ public enum ServerFrame: Decodable, Equatable, Sendable {
     case unknown
 
     private enum CodingKeys: String, CodingKey {
-        case type, sessionId, text, compute, toolsUsed, message, id, name, args, turnId, metrics, resetAt
+        case type, sessionId, text, compute, toolsUsed, message, id, name, args, turnId, metrics, resetAt, requests, request
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         switch try c.decode(String.self, forKey: .type) {
         case "session":
-            self = .session(id: try c.decode(String.self, forKey: .sessionId))
+            self = .session(id: try c.decode(String.self, forKey: .sessionId),
+                            requests: (try? c.decode([ServerRequest].self, forKey: .requests)) ?? [])
+        case "request":
+            self = .request(try c.decode(ServerRequest.self, forKey: .request))
+        case "request_resolved":
+            self = .requestResolved(id: try c.decode(String.self, forKey: .id))
         case "delta":
             self = .delta(try c.decode(String.self, forKey: .text))
         case "done":
@@ -74,8 +103,13 @@ public enum ClientFrame: Encodable, Equatable, Sendable {
     case message(text: String, context: String?, turnID: String? = nil, diagnostics: Bool = false)
     case toolResult(id: String, ok: Bool, content: String)
     case toolApproval(id: String)
+    /// The owner's answer to a `ServerRequest`: accept, accept_for_session, decline or cancel.
+    case decision(requestID: String, decision: String, feedback: String?)
 
-    private enum CodingKeys: String, CodingKey { case type, tools, text, context, id, ok, content, turnID = "turn_id", diagnostics }
+    private enum CodingKeys: String, CodingKey {
+        case type, tools, text, context, id, ok, content, turnID = "turn_id", diagnostics
+        case requestID = "request_id", decision, feedback
+    }
     private enum ToolKeys: String, CodingKey { case name, description, parameters }
 
     public func encode(to encoder: any Encoder) throws {
@@ -99,6 +133,11 @@ public enum ClientFrame: Encodable, Equatable, Sendable {
                 try c.encode(true, forKey: .diagnostics)
                 try c.encodeIfPresent(turnID, forKey: .turnID)
             }
+        case .decision(let requestID, let decision, let feedback):
+            try c.encode("decision", forKey: .type)
+            try c.encode(requestID, forKey: .requestID)
+            try c.encode(decision, forKey: .decision)
+            try c.encodeIfPresent(feedback, forKey: .feedback)
         case .toolApproval(let id):
             try c.encode("tool_approval", forKey: .type)
             try c.encode(id, forKey: .id)
@@ -155,6 +194,11 @@ public struct ChatEndpoints: Equatable, Sendable {
 
     public var sessionsURL: URL { url(path: "/sessions") }
     public var memoriesURL: URL { url(path: "/memories") }
+    public var requestsURL: URL { url(path: "/requests") }
+
+    public func requestURL(id: String) -> URL {
+        url(path: "/requests/\(id)")
+    }
 
     public func historyURL(sessionID: String) -> URL {
         url(path: "/history", query: [URLQueryItem(name: "session_id", value: sessionID)])

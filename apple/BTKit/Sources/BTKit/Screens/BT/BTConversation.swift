@@ -41,6 +41,7 @@ struct BTConversation: View {
                 BTMessageView(store: store, message: message)
             }
             if let chat = store.chat, store.btIsLive {
+                ForEach(chat.serverRequests) { BTRequestCard(request: $0, chat: chat) }
                 ForEach(chat.pendingApprovals) { BTApprovalCard(approval: $0, chat: chat) }
                 if let error = chat.errorMessage { BTErrorRow(message: error, chat: chat) }
             }

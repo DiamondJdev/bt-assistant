@@ -39,6 +39,44 @@ struct ChatModelTests {
         try await waitUntil { model.sessions == api.summaries }
     }
 
+    private static let request = ServerRequest(id: "r1", conversationID: "s1", provider: "claude", kind: "Bash",
+                                               summary: "Bash {}", createdAt: 1)
+
+    @Test func requestFramesAddAndRemoveCards() async throws {
+        let model = makeModel()
+        let socket = await sendHi(model)
+        socket.push(.request(Self.request))
+        try await waitUntil { model.serverRequests == [Self.request] }
+        await model.answer("r1", "accept")
+        #expect(model.serverRequests.isEmpty)
+        #expect(socket.sent.last == .decision(requestID: "r1", decision: "accept", feedback: nil))
+
+        socket.push(.request(Self.request))
+        try await waitUntil { model.serverRequests.count == 1 }
+        socket.push(.requestResolved(id: "r1"))
+        try await waitUntil { model.serverRequests.isEmpty }
+
+        socket.push(.session(id: "s1", requests: [Self.request]))
+        try await waitUntil { model.serverRequests == [Self.request] }
+    }
+
+    @Test func pendingRequestsLoadWithTheListAndAnswerOverHTTPWithoutASocket() async throws {
+        api.pendingRequests = [Self.request]
+        let model = makeModel()
+        try await waitUntil { model.serverRequests == [Self.request] }
+        await model.answer("r1", "decline")
+        #expect(model.serverRequests.isEmpty)
+        #expect(api.answers.map(\.0) == ["r1"])
+        #expect(api.answers.map(\.1) == ["decline"])
+        #expect(factory.made.isEmpty)
+    }
+
+    @Test func requestLabelsNameTheAsker() {
+        #expect(BTLive.requestLabel(Self.request) == "Claude asks to run Bash")
+        let agent = ServerRequest(id: "r2", conversationID: nil, provider: "mcp", kind: "memory_write", summary: "", createdAt: 1)
+        #expect(BTLive.requestLabel(agent) == "An agent asks to run memory_write")
+    }
+
     @Test func newConversationAdoptsTheServerSessionID() async throws {
         let model = makeModel()
         model.startNewConversation()
@@ -492,6 +530,14 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
 }
 
 private final class FakeChatAPI: ChatAPI, @unchecked Sendable {
+    var pendingRequests: [ServerRequest] = []
+    var answers: [(String, String)] = []
+
+    func requests() async throws -> [ServerRequest] { pendingRequests }
+    func answer(requestID: String, decision: String, feedback: String?) async throws {
+        answers.append((requestID, decision))
+    }
+
     let summaries = [ChatSessionSummary(id: "s1", label: "Chemistry", updatedAt: 2)]
     let turns = [ChatTurn(id: "t1", ts: 1, role: "user", text: "Study plan", compute: nil)]
 
