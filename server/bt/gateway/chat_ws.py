@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Query, WebSocket
 from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationError
 
+from bt.approvals import APPROVALS, Decision, RequestRow
 from bt.config import CONFIG
 from bt.llm import turns
 from bt.llm.provider import Conversation, TurnFailed, TurnIO
@@ -36,6 +37,7 @@ FAILED = "Response failed. Try again."
 UNRECOGNIZED = "Unrecognized message."
 LIMITED = "Claude's usage limit was reached."
 SIGNED_OUT = "Claude is signed out. Run claude auth login on the server."
+ANSWERED = "That request was already answered."
 
 
 # The error message and any extra frame fields for a failed turn.
@@ -95,7 +97,23 @@ class ToolApproval(BaseModel):
 	id: str
 
 
-Frame = TypeAdapter(Annotated[Hello | Message | ToolResult | ToolApproval, Field(discriminator="type")])
+# The owner's answer to a saved approval request, from any connected client.
+class DecisionFrame(BaseModel):
+	type: Literal["decision"]
+	request_id: str = Field(max_length=36)
+	decision: Decision
+	feedback: str | None = Field(default=None, max_length=2000)
+
+
+Frame = TypeAdapter(
+	Annotated[Hello | Message | ToolResult | ToolApproval | DecisionFrame, Field(discriminator="type")]
+)
+
+
+def request_frame(event: str, row: RequestRow) -> dict[str, Any]:
+	if event == "request":
+		return {"type": "request", "request": row.wire()}
+	return {"type": "request_resolved", "id": row.id, "status": row.status, "decision": row.decision}
 
 
 def _frame_error(exc: ValidationError) -> str:
@@ -142,6 +160,7 @@ class _Connection:
 		self.client_tools: list[dict[str, Any]] | None = None
 		self.turn: asyncio.Task | None = None
 		self.pending: dict[str, _PendingTool] = {}
+		self.sending: set[asyncio.Task] = set()
 
 	async def error(self, message: str) -> None:
 		await self.ws.send_json({"type": "error", "message": message})
@@ -162,9 +181,14 @@ class _Connection:
 			await self.on_hello(frame)
 		elif isinstance(frame, Message):
 			if self.turn and not self.turn.done():
-				await self.error("Wait for the current reply.")
+				# Typing while an approval waits declines it, with the text as feedback.
+				if not APPROVALS.decline_for(self.session_id, frame.text):
+					await self.error("Wait for the current reply.")
 				return
 			self.turn = asyncio.create_task(self.run_turn(frame))
+		elif isinstance(frame, DecisionFrame):
+			if not APPROVALS.answer(frame.request_id, frame.decision, frame.feedback):
+				await self.error(ANSWERED)
 		elif isinstance(frame, ToolApproval):
 			pending = self.pending.get(frame.id)
 			now = asyncio.get_running_loop().time()
@@ -182,6 +206,16 @@ class _Connection:
 			pending = self.pending.get(frame.id)
 			if pending and not pending.waiter.done():
 				pending.waiter.set_result(frame)
+
+	# Approval listeners are sync; the send runs as its own task.
+	def on_request_event(self, event: str, row: RequestRow) -> None:
+		task = asyncio.get_running_loop().create_task(self._send_quietly(request_frame(event, row)))
+		self.sending.add(task)
+		task.add_done_callback(self.sending.discard)
+
+	async def _send_quietly(self, frame: dict[str, Any]) -> None:
+		with suppress(Exception):
+			await self.ws.send_json(frame)
 
 	async def on_hello(self, hello: Hello) -> None:
 		if not CONFIG.tools_enabled:
@@ -305,8 +339,13 @@ async def chat_socket(websocket: WebSocket, session_id: str | None = Query(defau
 
 	conn = _Connection(websocket, session_id)
 	providers = [s.wire() for s in await STATUS.active()]
-	await conn.ws.send_json({"type": "session", "session_id": session_id, "providers": providers})
+	# Every client sees every pending request, whichever conversation it has open.
+	requests = [r.wire() for r in await asyncio.to_thread(APPROVALS.pending)]
+	stop_listening = APPROVALS.listen(conn.on_request_event)
 	try:
+		await conn.ws.send_json(
+			{"type": "session", "session_id": session_id, "providers": providers, "requests": requests}
+		)
 		while True:
 			event = await websocket.receive()
 			if event["type"] == "websocket.disconnect":
@@ -318,3 +357,4 @@ async def chat_socket(websocket: WebSocket, session_id: str | None = Query(defau
 			conn.turn.cancel()
 			with suppress(asyncio.CancelledError):
 				await conn.turn
+		stop_listening()

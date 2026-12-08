@@ -494,3 +494,103 @@ def test_disconnect_interrupts_the_session(client, monkeypatch):
         time.sleep(0.01)
     assert provider.interrupted == 1
     assert _roles(client, sid) == ['user']
+
+
+@pytest.fixture
+def requests_db(client, monkeypatch):
+    from bt import approvals
+    db = chat_ws.store
+    monkeypatch.setattr(approvals.APPROVALS, '_store', db)
+    return db
+
+
+def _queue(client, kind='noop'):
+    from bt.approvals import APPROVALS
+    return client.portal.call(APPROVALS.queue, 'mcp', kind, f'{kind} {{}}', {})
+
+
+def _next(ws, kind):
+    while True:
+        frame = ws.receive_json()
+        if frame['type'] == kind:
+            return frame
+
+
+def test_session_frame_lists_pending_requests(client, requests_db):
+    row = _queue(client)
+    with client.websocket_connect('/chat/ws') as ws:
+        session = ws.receive_json()
+    assert [r['id'] for r in session['requests']] == [row.id]
+    assert 'arguments' not in session['requests'][0]
+
+
+def test_request_frames_reach_every_socket(client, requests_db):
+    with client.websocket_connect('/chat/ws') as a, client.websocket_connect('/chat/ws') as b:
+        a.receive_json()
+        b.receive_json()
+        row = _queue(client)
+        assert _next(a, 'request')['request']['id'] == row.id
+        assert _next(b, 'request')['request']['summary'] == 'noop {}'
+        a.send_json({'type': 'decision', 'request_id': row.id, 'decision': 'decline'})
+        for ws in (a, b):
+            assert _next(ws, 'request_resolved') == {
+                'type': 'request_resolved', 'id': row.id, 'status': 'resolved', 'decision': 'decline'}
+
+
+def _asking_turn(answers):
+    from bt.approvals import APPROVALS
+
+    async def turn(turn, io):
+        answer = await APPROVALS.ask(answers['sid'], 'claude', 'Bash', 'Bash {}')
+        answers['answer'] = answer
+        yield TextDelta('m1', 0, f'{answer.decision}:{answer.feedback}')
+        yield TurnEnd('completed')
+    return turn
+
+
+def test_decision_from_a_second_socket_releases_the_tool(client, monkeypatch, requests_db):
+    answers = {}
+    _install(monkeypatch, _asking_turn(answers))
+    with client.websocket_connect('/chat/ws') as a, client.websocket_connect('/chat/ws') as b:
+        answers['sid'] = a.receive_json()['session_id']
+        b.receive_json()
+        a.send_json({'type': 'message', 'text': 'run ls'})
+        request = _next(b, 'request')['request']
+        assert request['conversation_id'] == answers['sid']
+        b.send_json({'type': 'decision', 'request_id': request['id'], 'decision': 'accept'})
+        assert _next(a, 'done')['text'] == 'accept:None'
+
+
+def test_closing_the_asking_socket_cancels_its_request(client, monkeypatch, requests_db):
+    answers = {}
+    _install(monkeypatch, _asking_turn(answers))
+    with client.websocket_connect('/chat/ws') as b:
+        b.receive_json()
+        with client.websocket_connect('/chat/ws') as a:
+            answers['sid'] = a.receive_json()['session_id']
+            a.send_json({'type': 'message', 'text': 'run ls'})
+            request = _next(b, 'request')['request']
+        resolved = _next(b, 'request_resolved')
+    assert resolved['id'] == request['id'] and resolved['status'] == 'cancelled'
+    assert requests_db.get_request(request['id']).status == 'cancelled'
+
+
+def test_message_during_a_pending_request_declines_it(client, monkeypatch, requests_db):
+    answers = {}
+    _install(monkeypatch, _asking_turn(answers))
+    with client.websocket_connect('/chat/ws') as ws:
+        answers['sid'] = ws.receive_json()['session_id']
+        ws.send_json({'type': 'message', 'text': 'run ls'})
+        _next(ws, 'request')
+        ws.send_json({'type': 'message', 'text': 'no, use dir instead'})
+        assert _next(ws, 'done')['text'] == 'decline:no, use dir instead'
+    assert _roles(client, answers['sid']) == ['user', 'bt']
+
+
+def test_decision_for_an_unknown_id_is_an_error(client, requests_db):
+    with client.websocket_connect('/chat/ws') as ws:
+        ws.receive_json()
+        ws.send_json({'type': 'decision', 'request_id': 'nope', 'decision': 'accept'})
+        assert ws.receive_json() == {'type': 'error', 'message': 'That request was already answered.'}
+        ws.send_json({'type': 'decision', 'request_id': 'nope', 'decision': 'maybe'})
+        assert ws.receive_json()['type'] == 'error'
