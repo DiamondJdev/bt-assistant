@@ -90,8 +90,8 @@ def health() -> dict[str, str]:
 async def ready() -> dict | JSONResponse:
 	try:
 		await asyncio.to_thread(store.list_sessions)
-		# Startup validated the OpenAI settings; remote auth is not checked here.
-		if CONFIG.llm_provider == "openai":
+		# Task 3 adds the Claude check.
+		if CONFIG.active_provider == "claude":
 			return {"status": "ready", "voice_enabled": CONFIG.voice_enabled}
 		async with httpx.AsyncClient(timeout=5) as client:
 			response = await client.get(CONFIG.ollama_url("/api/tags"))
@@ -113,7 +113,7 @@ def _unavailable(reason: str) -> JSONResponse:
 
 @app.get("/config")
 def config() -> dict[str, bool | str]:
-	return {"voice_enabled": CONFIG.voice_enabled, "provider": CONFIG.llm_provider, "model": CONFIG.primary_model}
+	return {"voice_enabled": CONFIG.voice_enabled, "provider": CONFIG.active_provider, "model": CONFIG.active_model}
 
 
 @app.get("/sessions")

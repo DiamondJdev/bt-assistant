@@ -26,9 +26,8 @@ def index() -> HTMLResponse:
 def config() -> JSONResponse:
 	return JSONResponse({
 		"dev_mode_enabled": CONFIG.developer_mode,
-		"provider": CONFIG.llm_provider,
-		"model": CONFIG.primary_model,
-		"cloud_enabled": bool(CONFIG.openai_api_key),
+		"provider": CONFIG.active_provider,
+		"model": CONFIG.active_model,
 		"piper_voice": CONFIG.piper_voice,
 		"whisper_model": CONFIG.whisper_model,
 		"voice_enabled": CONFIG.voice_enabled,

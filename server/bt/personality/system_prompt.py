@@ -62,8 +62,9 @@ def _tool_lines(surface: str) -> list[str]:
 def situation(surface: str) -> list[str]:
 	lines = [
 		f"You are running on {platform.node()}, a {platform.system()} host.",
-		f"Your primary model is {CONFIG.primary_model} via {'OpenAI' if CONFIG.llm_provider == 'openai' else 'Ollama'};"
-		" some turns may use another model.",
+		f"Your model is {CONFIG.ollama_model} via Ollama."
+		if CONFIG.local
+		else "You run on Claude through the owner's subscription.",
 		"This turn is spoken aloud."
 		if surface == "voice"
 		else "This turn is delivered as text, not spoken.",

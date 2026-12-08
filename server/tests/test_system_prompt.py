@@ -60,9 +60,9 @@ def test_recent_user_text_covers_short_follow_ups():
     assert system_prompt.recent_user_text(messages) == 'read my to-do list Yes.'
 
 
-def test_prompt_names_the_configured_primary_model(monkeypatch):
-    cfg = replace(system_prompt.CONFIG, tools_enabled=False, llm_provider='openai', openai_model='gpt-x')
+def test_prompt_names_the_active_model(monkeypatch):
+    cfg = replace(system_prompt.CONFIG, tools_enabled=False, local=True, ollama_model='qwen3:8b')
     monkeypatch.setattr(system_prompt, 'CONFIG', cfg)
-    assert 'Your primary model is gpt-x via OpenAI' in system_prompt.render_system_prompt()
-    monkeypatch.setattr(system_prompt, 'CONFIG', replace(cfg, llm_provider='ollama', ollama_model='qwen3:8b'))
-    assert 'Your primary model is qwen3:8b via Ollama' in system_prompt.render_system_prompt()
+    assert 'Your model is qwen3:8b via Ollama.' in system_prompt.render_system_prompt()
+    monkeypatch.setattr(system_prompt, 'CONFIG', replace(cfg, local=False))
+    assert "You run on Claude through the owner's subscription." in system_prompt.render_system_prompt()
