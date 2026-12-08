@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from bt.approvals import APPROVALS
 from bt.config import CONFIG
 from bt.gateway.chat_ws import ChatText, failure_reply
 from bt.gateway.chat_ws import router as chat_ws_router
@@ -36,6 +37,8 @@ STATIC = Path(__file__).parents[1] / "client"
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 	CONFIG.validate_access()
 	CONFIG.validate_llm()
+	# Live approval waits died with the last process.
+	await asyncio.to_thread(APPROVALS.expire_pending)
 	app.state.voice_busy = False
 	app.state.voice_services = None
 	if CONFIG.voice_enabled:

@@ -101,3 +101,20 @@ def test_native_refs_round_trip_per_provider(store):
     store.set_native_ref(sid, 'claude', None)
     assert store.native_ref(sid, 'claude') is None
     assert store.native_ref(sid, 'ollama') == 'xyz'
+
+
+def test_requests_settle_once_and_only_live_waits_expire(store):
+    from bt.transcript.store import RequestRow
+
+    sid = store.new_session()
+    live = RequestRow('r1', sid, 'claude', 'Bash', 's', 'pending', None, 1.0)
+    queued = RequestRow('r2', None, 'mcp', 'memory_write', 's', 'pending', None, 2.0, '{"name": "a"}')
+    store.add_request(live)
+    store.add_request(queued)
+    assert [r.id for r in store.pending_requests()] == ['r1', 'r2']
+    assert store.settle_request('r1', 'resolved', 'accept').decision == 'accept'
+    assert store.settle_request('r1', 'cancelled', 'cancel') is None
+    store.add_request(RequestRow('r3', sid, 'claude', 'Bash', 's', 'pending', None, 3.0))
+    assert store.expire_pending() == 1
+    assert store.get_request('r3').status == 'expired'
+    assert [r.id for r in store.pending_requests()] == ['r2']

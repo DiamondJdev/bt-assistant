@@ -47,6 +47,20 @@ CREATE TABLE IF NOT EXISTS provider_refs (
 	updated_at REAL NOT NULL,
 	PRIMARY KEY (session_id, provider)
 );
+
+-- Approval requests. conversation_id is NULL for outside agents; arguments is set only
+-- for queued agent calls, which BT runs itself on accept.
+CREATE TABLE IF NOT EXISTS requests (
+	id TEXT PRIMARY KEY,
+	conversation_id TEXT REFERENCES sessions(id),
+	provider TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	summary TEXT NOT NULL,
+	status TEXT NOT NULL,        -- 'pending' | 'resolved' | 'expired' | 'cancelled'
+	decision TEXT,
+	created_at REAL NOT NULL,
+	arguments TEXT
+);
 """
 
 # Data Class for a single turn in a session.
@@ -63,6 +77,26 @@ class Turn:
 	input_mode: str | None = None
 	compute: str | None = None
 	context: str | None = None
+
+
+@dataclass(frozen=True)
+class RequestRow:
+	id: str
+	conversation_id: str | None
+	provider: str
+	kind: str
+	summary: str
+	status: str
+	decision: str | None
+	created_at: float
+	arguments: str | None = None  # JSON, queued agent calls only
+
+	# What clients see; queued arguments stay on the server.
+	def wire(self) -> dict:
+		return {k: v for k, v in self.__dict__.items() if k != "arguments"}
+
+
+_REQUEST_COLUMNS = "id, conversation_id, provider, kind, summary, status, decision, created_at, arguments"
 
 
 class TranscriptStore:
@@ -185,6 +219,45 @@ class TranscriptStore:
 					(session_id, provider, ref, time.time()),
 				)
 			self._conn.commit()
+
+	def add_request(self, row: RequestRow) -> None:
+		with self._lock:
+			self._conn.execute(
+				f"INSERT INTO requests ({_REQUEST_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				tuple(row.__dict__.values()),
+			)
+			self._conn.commit()
+
+	def get_request(self, request_id: str) -> RequestRow | None:
+		with self._lock:
+			row = self._conn.execute(f"SELECT {_REQUEST_COLUMNS} FROM requests WHERE id = ?", (request_id,)).fetchone()
+		return RequestRow(*row) if row else None
+
+	# Settles a pending row; returns the settled row, or None if it was not pending.
+	def settle_request(self, request_id: str, status: str, decision: str | None) -> RequestRow | None:
+		with self._lock:
+			changed = self._conn.execute(
+				"UPDATE requests SET status = ?, decision = ? WHERE id = ? AND status = 'pending'",
+				(status, decision, request_id),
+			).rowcount
+			self._conn.commit()
+		return self.get_request(request_id) if changed else None
+
+	def pending_requests(self) -> list[RequestRow]:
+		with self._lock:
+			rows = self._conn.execute(
+				f"SELECT {_REQUEST_COLUMNS} FROM requests WHERE status = 'pending' ORDER BY created_at, rowid"
+			).fetchall()
+		return [RequestRow(*row) for row in rows]
+
+	# Live waits die with the process; queued agent calls keep waiting.
+	def expire_pending(self) -> int:
+		with self._lock:
+			count = self._conn.execute(
+				"UPDATE requests SET status = 'expired' WHERE status = 'pending' AND arguments IS NULL"
+			).rowcount
+			self._conn.commit()
+		return count
 
 	# Same as history(), but formatted for an LLM chat call (role/content only)
 	def as_chat_messages(self, session_id: str, limit: int = 50) -> list[LLMContextMessage]:
