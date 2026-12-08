@@ -150,7 +150,7 @@ The client supports typed chat, saved conversations, foreground push-to-talk and
 
 For the NixOS service, private Tailscale HTTPS, backup/restore steps and deployment checks, follow [the deployment guide](docs/DEPLOYMENT.md). The service remains bound to loopback behind Tailscale Serve. Developer mode is not needed by the browser client.
 
-`GET /health` reports process availability. Authenticated `GET /ready` checks storage and the active provider. For Claude it runs `claude --version` and `claude auth status` (cached for five minutes) and reports a signed-out or missing CLI as unavailable. For Ollama it checks that Ollama is reachable and the model is installed. It never makes a model call. Run one server process; conversation leases are process-local.
+`GET /health` reports process availability. Authenticated `GET /ready` checks storage and the active provider. For Claude it runs `claude --version` and `claude auth status` (cached for five minutes). It returns 503 only when the CLI isn't installed; a signed-out CLI still returns 200 and shows its status in `providers`. For Ollama it checks that Ollama is reachable and the model is installed. It never makes a model call. Run one server process; conversation leases are process-local.
 
 ## Native macOS client
 
@@ -167,7 +167,7 @@ Copy [server/.env.example](server/.env.example) to `server/.env`; all options ha
 | `BT_LOCAL` | Answer through Ollama instead of Claude when set to `1`; voice requires it | off |
 | `BT_CLAUDE_BIN` | Path to the `claude` CLI | `claude` |
 | `BT_CLAUDE_MODEL` | Claude model; unset uses the CLI default | none |
-| `BT_CLAUDE_CWD` | Working directory for Claude sessions | `claude-home` |
+| `BT_CLAUDE_CWD` | Working directory for Claude sessions | `claude-home` next to `BT_DB_PATH` |
 | `BT_OLLAMA_URL` | Ollama server URL | `http://127.0.0.1:11434` |
 | `BT_OLLAMA_MODEL` | Local chat model | `qwen3:8b` |
 | `BT_HOST` | Server bind address (see [Remote access](#remote-access-over-tailscale)) | `127.0.0.1` |
@@ -182,9 +182,9 @@ Copy [server/.env.example](server/.env.example) to `server/.env`; all options ha
 
 `BT_LOCAL` picks the model for text. It is read at startup, so restart BT after changing it. Voice runs on Ollama only, so BT refuses to start with `BT_VOICE=1` unless `BT_LOCAL=1` is also set.
 
-By default every text turn goes to Claude through the Agent SDK, using your subscription. BT never reads `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` and refuses to start if either is set, so a stray key cannot move you onto per-token billing. Each conversation keeps a Claude session that BT resumes after a restart. If Claude hits a usage limit or is signed out, the reply says so; BT does not switch to another model on its own.
+By default every text turn goes to Claude through the Agent SDK, using your subscription. BT never reads `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `OPENAI_API_KEY` and refuses to start if any of them is set, so a stray key cannot move you onto per-token billing. Each conversation keeps a Claude session that BT resumes after a restart. If Claude hits a usage limit or is signed out, the reply says so; BT does not switch to another model on its own.
 
-Claude runs with its own tools and settings turned off. It can use only BT's tools (memory, skills and the app's client tools).
+Claude runs with its own tools and settings turned off. It can use only BT's tools: memory and skills on the server, plus the Mac app's client tools (calendar, Pomodoro). BT relays client tool calls through its tool server, so they should work under Claude, but nobody has checked one end to end yet. Confirm one calendar call in the Mac app before relying on them.
 
 With `BT_LOCAL=1` BT answers through Ollama. Nothing leaves your machine, and there is no cloud escalation.
 
