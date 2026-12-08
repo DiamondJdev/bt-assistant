@@ -60,7 +60,7 @@ async def run_turn(
 			await session.interrupt()
 			await asyncio.wait_for(_drain_to_end(session), INTERRUPT_DRAIN_SECS)
 		raise
-	raise TurnFailed(Failure("crashed", "events ended without a turn end", False))
+	raise TurnFailed(Failure("crashed", "events ended without a turn end", False), bool(parts or tools))
 
 
 async def _drain_to_end(session: Session) -> None:

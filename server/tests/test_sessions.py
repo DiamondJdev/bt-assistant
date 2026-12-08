@@ -195,3 +195,26 @@ async def test_cancelled_turn_closes_its_session(monkeypatch, db):
     assert (await _ask(db, sid, 'b')).text == 'Two'
     assert provider.opened == ['kept', 'kept']
     await manager.close_all()
+
+
+@sync
+async def test_resumed_stream_that_ends_after_a_tool_is_not_retried(monkeypatch, db):
+    provider, manager = _install(monkeypatch, [])
+    open_session = provider.open_session
+
+    async def open_ending(conv, resume_ref):
+        session = await open_session(conv, resume_ref)
+
+        async def ends():
+            yield ToolItem('calendar_create')
+        session.events = ends
+        return session
+    monkeypatch.setattr(provider, 'open_session', open_ending)
+    sid = db.new_session()
+    db.set_native_ref(sid, 'claude', 'kept')
+    with pytest.raises(TurnFailed) as failed:
+        await _ask(db, sid, 'now')
+    assert failed.value.failure.kind == 'crashed'
+    assert provider.opened == ['kept']
+    assert db.native_ref(sid, 'claude') == 'kept'
+    await manager.close_all()
