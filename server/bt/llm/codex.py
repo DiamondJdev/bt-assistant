@@ -155,7 +155,7 @@ class CodexSession:
 					await asyncio.wait_for(self._closed.wait(), CLOSE_WAIT_SECS)
 			except (AppServerGone, RpcError) as exc:
 				log.warning("codex unsubscribe failed error_type=%s", type(exc).__name__)
-		self._server.detach(self._thread)
+		self._server.detach(self._thread, self)
 		for task in list(self._tasks):
 			task.cancel()
 

@@ -166,7 +166,9 @@ def test_api_key_account_is_not_ready(codex_server, monkeypatch):
 			return await codex_status(FAKE_CODEX)
 		finally:
 			await codex_server.close()
-	assert asyncio.run(go()).status != 'ready'
+	s = asyncio.run(go())
+	assert s.status != 'ready'
+	assert 'Mac app' in s.message
 
 
 def test_codex_not_installed():

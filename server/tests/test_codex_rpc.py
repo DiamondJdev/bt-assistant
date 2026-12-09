@@ -185,6 +185,7 @@ async def test_request_without_a_process_is_gone():
 async def test_child_env_has_no_api_keys(monkeypatch, tmp_path):
 	monkeypatch.setenv('OPENAI_API_KEY', 'sk-test')
 	monkeypatch.setenv('ANTHROPIC_API_KEY', 'sk-test')
+	monkeypatch.setenv('CODEX_API_KEY', 'sk-test')
 	log = use_fixture(monkeypatch, tmp_path, [])
 	server = AppServer(fake_argv)
 	await server.ensure()
@@ -192,6 +193,7 @@ async def test_child_env_has_no_api_keys(monkeypatch, tmp_path):
 	await server.close()
 	assert 'OPENAI_API_KEY' not in env[0]['env_keys']
 	assert 'ANTHROPIC_API_KEY' not in env[0]['env_keys']
+	assert 'CODEX_API_KEY' not in env[0]['env_keys']
 	assert env[0]['codex_home'] == config.get_config().codex_home
 
 
@@ -220,3 +222,49 @@ async def test_ensure_creates_codex_home(monkeypatch, tmp_path, state_dir):
 	await server.close()
 	assert home.is_dir() and (home.stat().st_mode & 0o777) == 0o700
 	assert (state_dir / 'codex-work').is_dir()
+
+
+def test_detach_leaves_a_newer_sink_alone():
+	server = AppServer(fake_argv)
+	old, new = Sink(), Sink()
+	server.attach('t1', old)
+	server.attach('t1', new)
+	server.detach('t1', old)
+	assert server._sinks['t1'] is new
+	server.detach('t1', new)
+	assert 't1' not in server._sinks
+
+
+@sync
+async def test_failed_handshake_kills_the_process(monkeypatch, tmp_path):
+	log = use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'initialize'},
+		{'id': '@', 'error': {'code': -32603, 'message': 'boom'}},
+	])
+	server = AppServer(fake_argv)
+	with pytest.raises(RpcError):
+		await server.ensure()
+	assert server._process.returncode is not None
+	use_fixture(monkeypatch, tmp_path, [])
+	await server.ensure()
+	assert await server.request('account/read', {})
+	await server.close()
+
+
+@sync
+async def test_malformed_messages_do_not_stop_the_reader(monkeypatch, tmp_path):
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'go'},
+		{'id': '@', 'result': {}},
+		{'id': [1], 'result': {}},
+		{'method': 'item/agentMessage/delta', 'params': {'threadId': ['x'], 'delta': 'bad'}},
+		{'method': 'item/agentMessage/delta', 'params': {'threadId': 't1', 'delta': 'ok'}},
+	])
+	server = AppServer(fake_argv)
+	await server.ensure()
+	sink = Sink()
+	server.attach('t1', sink)
+	await server.request('go', None)
+	await until(lambda: sink.notes)
+	assert server._process.returncode is None
+	await server.close()

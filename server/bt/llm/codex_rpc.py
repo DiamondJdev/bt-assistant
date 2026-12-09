@@ -58,8 +58,12 @@ def _bt_version() -> str:
 		return "0"
 
 
+# Codex reads CODEX_API_KEY too; the child must only ever use the ChatGPT sign-in.
+_CHILD_STRIPPED = (*_API_KEY_VARS, "CODEX_API_KEY")
+
+
 def _child_env() -> dict[str, str]:
-	env = {k: v for k, v in os.environ.items() if k not in _API_KEY_VARS}
+	env = {k: v for k, v in os.environ.items() if k not in _CHILD_STRIPPED}
 	env["CODEX_HOME"] = get_config().codex_home
 	return env
 
@@ -107,10 +111,17 @@ class AppServer:
 			self._process = process
 			self._spawn(self._read(process))
 			self._spawn(self._drain_stderr(process))
-			await self._call(process, "initialize", {
-				"clientInfo": {"name": "bt", "version": _bt_version()}, "capabilities": None,
-			})
-			await self._write(process, {"method": "initialized"})
+			try:
+				await self._call(process, "initialize", {
+					"clientInfo": {"name": "bt", "version": _bt_version()}, "capabilities": None,
+				})
+				await self._write(process, {"method": "initialized"})
+			except BaseException:
+				# An uninitialized process would refuse every request; the next ensure() starts afresh.
+				if process.returncode is None:
+					process.kill()
+					await process.wait()
+				raise
 
 	async def request(self, method: str, params: dict | None) -> dict:
 		process = self._process
@@ -121,8 +132,10 @@ class AppServer:
 	def attach(self, thread_id: str, sink: ThreadSink) -> None:
 		self._sinks[thread_id] = sink
 
-	def detach(self, thread_id: str) -> None:
-		self._sinks.pop(thread_id, None)
+	# Only the given sink: a resumed session may already own the thread id again.
+	def detach(self, thread_id: str, sink: ThreadSink) -> None:
+		if self._sinks.get(thread_id) is sink:
+			del self._sinks[thread_id]
 
 	def on_global(self, method: str, fn: Callable[[dict], None]) -> None:
 		self._globals.setdefault(method, []).append(fn)
@@ -189,7 +202,11 @@ class AppServer:
 					continue
 				if self._tap:
 					self._tap("in", message)
-				self._dispatch(process, message)
+				try:
+					self._dispatch(process, message)
+				except Exception as exc:
+					bad += 1
+					logger.warning("codex app-server message not understood (%s)", type(exc).__name__)
 		except (ValueError, asyncio.LimitOverrunError):
 			logger.warning("codex app-server wrote an oversized line")
 			process.kill()
