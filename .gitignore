@@ -17,6 +17,8 @@ memory/
 
 # Claude session working directory (BT_CLAUDE_CWD)
 claude-home/
+codex-home/
+codex-work/
 
 # Swift / Xcode
 .build/

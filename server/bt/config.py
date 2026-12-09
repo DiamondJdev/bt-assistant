@@ -36,14 +36,32 @@ def _positive_int(name: str) -> int | None:
 
 
 # Beside the database, so a deploy keeps it in the writable state directory.
-def _claude_cwd() -> str:
-	explicit = os.environ.get("BT_CLAUDE_CWD", "").strip()
-	if explicit:
-		return explicit
+def _beside_db(name: str) -> str:
 	db = os.environ.get("BT_DB_PATH", "bt.sqlite3")
 	if db == ":memory:":
-		return "claude-home"
-	return os.path.join(os.path.dirname(os.path.abspath(db)), "claude-home")
+		return name
+	return os.path.join(os.path.dirname(os.path.abspath(db)), name)
+
+
+def _claude_cwd() -> str:
+	return os.environ.get("BT_CLAUDE_CWD", "").strip() or _beside_db("claude-home")
+
+
+_PROVIDERS = ("claude", "codex")
+
+
+def _provider() -> str:
+	raw = os.environ.get("BT_PROVIDER", "").strip() or "claude"
+	if raw not in _PROVIDERS:
+		raise ValueError(f"BT_PROVIDER must be one of {', '.join(_PROVIDERS)}, got {raw!r}")
+	return raw
+
+
+def _port() -> int:
+	raw = os.environ.get("BT_PORT", "").strip() or "8080"
+	if not raw.isdigit() or not 0 < int(raw) < 65536:
+		raise ValueError(f"BT_PORT must be a port number, got {raw!r}")
+	return int(raw)
 
 
 def _private_bind(host: str) -> bool:
@@ -73,6 +91,15 @@ class Config:
 	claude_model: str | None = field(default_factory=lambda: os.environ.get("BT_CLAUDE_MODEL", "").strip() or None)
 	claude_cwd: str = field(default_factory=_claude_cwd)
 
+	# Which subscription answers text chat when BT_LOCAL is off. Phase 5 makes this per conversation.
+	provider: str = field(default_factory=_provider)
+
+	# Codex, through the owner's ChatGPT subscription (`codex app-server`). Its own home keeps ~/.codex out.
+	codex_bin: str = field(default_factory=lambda: os.environ.get("BT_CODEX_BIN", "").strip() or "codex")
+	codex_model: str | None = field(default_factory=lambda: os.environ.get("BT_CODEX_MODEL", "").strip() or None)
+	codex_home: str = field(default_factory=lambda: _beside_db("codex-home"))
+	codex_cwd: str = field(default_factory=lambda: _beside_db("codex-work"))
+
 	# Local LLM (Ollama)
 	ollama_base_url: str = field(default_factory=lambda: os.environ.get("BT_OLLAMA_URL", "http://127.0.0.1:11434"))
 	ollama_model: str = field(default_factory=lambda: os.environ.get("BT_OLLAMA_MODEL", "qwen3:8b"))
@@ -92,6 +119,7 @@ class Config:
 	whisper_device: str = field(default_factory=lambda: os.environ.get("BT_WHISPER_DEVICE", "auto"))
 
 	host: str = field(default_factory=lambda: os.environ.get("BT_HOST", "127.0.0.1"))
+	port: int = field(default_factory=_port)
 	# Long-lived bearer token for outside agents on /mcp; unset allows only per-conversation tokens.
 	mcp_token: str | None = field(default_factory=lambda: os.environ.get("BT_MCP_TOKEN", "").strip() or None)
 
@@ -125,11 +153,20 @@ class Config:
 
 	@property
 	def active_provider(self) -> str:
-		return "ollama" if self.local else "claude"
+		return "ollama" if self.local else self.provider
 
 	@property
 	def active_model(self) -> str:
-		return self.ollama_model if self.local else (self.claude_model or "default")
+		if self.local:
+			return self.ollama_model
+		model = self.codex_model if self.provider == "codex" else self.claude_model
+		return model or "default"
+
+	# Where a provider's own CLI reaches BT's tools.
+	@property
+	def mcp_url(self) -> str:
+		host = f"[{self.host}]" if ":" in self.host else self.host
+		return f"http://{host}:{self.port}/mcp"
 
 	def validate_llm(self) -> None:
 		for name in _API_KEY_VARS:
