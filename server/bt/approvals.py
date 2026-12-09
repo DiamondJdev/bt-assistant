@@ -49,6 +49,8 @@ class Approvals:
 		self._runner = runner
 		self._waiting: dict[str, tuple[asyncio.Future[Answer], str | None]] = {}
 		self._granted: set[tuple[str, str]] = set()
+		# Rows whose provider keeps its own "for this session" grants (remember=False).
+		self._unremembered: set[str] = set()
 		self._listeners: list[Listener] = []
 		self._running: set[asyncio.Task] = set()
 
@@ -56,13 +58,18 @@ class Approvals:
 	def store(self) -> TranscriptStore:
 		return self._store or get_store()
 
-	# Waits, with no timeout, until a client answers or the turn ends.
-	async def ask(self, conversation_id: str | None, provider: str, kind: str, summary: str) -> Answer:
-		if conversation_id is not None and (conversation_id, kind) in self._granted:
+	# Waits, with no timeout, until a client answers or the turn ends. With remember=False the
+	# session grant cache is neither read nor written; the caller keeps its own.
+	async def ask(
+		self, conversation_id: str | None, provider: str, kind: str, summary: str, *, remember: bool = True
+	) -> Answer:
+		if remember and conversation_id is not None and (conversation_id, kind) in self._granted:
 			return Answer("accept", None)
 		row = self._row(conversation_id, provider, kind, summary, None)
 		future: asyncio.Future[Answer] = asyncio.get_running_loop().create_future()
 		self._waiting[row.id] = (future, conversation_id)
+		if not remember:
+			self._unremembered.add(row.id)
 		# The insert runs to the end even if the turn is cancelled, so the cancel settles a written row.
 		insert = asyncio.ensure_future(asyncio.to_thread(self.store.add_request, row))
 		try:
@@ -76,6 +83,7 @@ class Approvals:
 			raise
 		finally:
 			self._waiting.pop(row.id, None)
+			self._unremembered.discard(row.id)
 
 	# Saves an agent call to run on accept and returns at once.
 	async def queue(self, provider: str, kind: str, summary: str, arguments: dict[str, Any]) -> RequestRow:
@@ -88,7 +96,7 @@ class Approvals:
 		row = self._settle(request_id, decision, feedback)
 		if row is None:
 			return False
-		if decision == "accept_for_session" and row.conversation_id is not None:
+		if decision == "accept_for_session" and row.conversation_id is not None and row.id not in self._unremembered:
 			self._granted.add((row.conversation_id, row.kind))
 		if row.arguments is not None and decision in ("accept", "accept_for_session"):
 			task = asyncio.get_running_loop().create_task(self._run(row))

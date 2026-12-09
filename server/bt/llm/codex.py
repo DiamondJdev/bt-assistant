@@ -8,11 +8,13 @@ from contextlib import suppress
 from types import SimpleNamespace
 from typing import Any
 
+from bt.approvals import APPROVALS, Answer
 from bt.config import get_config
 from bt.llm.codex_rpc import APP_SERVER, AppServer, AppServerGone, NotHandled, RpcError
 from bt.llm.provider import Conversation, EventStream, Failure, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
 from bt.llm.status import STATUS, ProviderStatus
 from bt.llm.telemetry import CallMetrics
+from bt.llm.tool_catalog import summarize
 from bt.llm.tokens import TOKENS
 from bt.personality.system_prompt import render_system_prompt
 
@@ -24,6 +26,12 @@ OTHER_ERROR = "Codex returned an error."
 # How long close() waits for thread/closed, so a resume right after loads the thread with the new token.
 CLOSE_WAIT_SECS = 5.0
 _LIMIT_CODES = ("usageLimitExceeded", "rateLimitExceeded")
+# BT's decisions in Codex's wording. Codex keeps its own scoped "for this session" grants.
+_DECISIONS = {"accept": "accept", "accept_for_session": "acceptForSession", "decline": "decline", "cancel": "cancel"}
+_APPROVALS = {
+	"item/commandExecution/requestApproval": ("codex_command", "command", ("command", "cwd")),
+	"item/fileChange/requestApproval": ("codex_file_change", "file change", ("reason", "grantRoot")),
+}
 
 
 def thread_config(token: str) -> dict:
@@ -58,8 +66,9 @@ def failure_from(error: dict | None, reset_at: float | None) -> Failure:
 
 
 class CodexSession:
-	def __init__(self, provider: CodexProvider, thread_id: str):
+	def __init__(self, provider: CodexProvider, thread_id: str, session_id: str):
 		self.native_ref: str | None = thread_id
+		self._session_id = session_id
 		self.dead = False
 		self.io = TurnIO()
 		self._provider = provider
@@ -181,8 +190,39 @@ class CodexSession:
 		elif method == "turn/completed":
 			self._completed(params.get("turn") or {})
 
+	# Every server request gets an answer; only shell, file and question requests reach the owner.
 	async def on_request(self, method: str, params: dict) -> dict:
+		if method in _APPROVALS:
+			kind, name, keys = _APPROVALS[method]
+			if not self._in_turn:
+				return {"decision": "decline"}
+			args = {k: params[k] for k in keys if params.get(k) is not None}
+			answer = await self._ask(kind, summarize(name, args))
+			return {"decision": _DECISIONS[answer.decision]}
+		if method == "item/tool/requestUserInput":
+			return await self._questions(params)
+		if method == "mcpServer/elicitation/request":
+			# BT's own tools never ask the owner (phase 3); anything else is refused.
+			return {"action": "accept" if params.get("serverName") == "bt" else "decline", "content": None}
+		if method == "item/permissions/requestApproval":
+			return {"permissions": {}}  # BT never widens the sandbox
+		if method in ("execCommandApproval", "applyPatchApproval"):
+			return {"decision": "denied"}
 		raise NotHandled(method)
+
+	async def _ask(self, kind: str, summary: str) -> Answer:
+		return await APPROVALS.ask(self._session_id, "codex", kind, summary, remember=False)
+
+	async def _questions(self, params: dict) -> dict:
+		questions = [q for q in params.get("questions") or [] if isinstance(q, dict) and q.get("id")]
+		if not self._in_turn or not questions:
+			return {"answers": {}}
+		answer = await self._ask("codex_question", summarize("question", {
+			"text": " / ".join(str(q.get("question", "")) for q in questions),
+		}))
+		if answer.decision == "cancel" or not answer.feedback:
+			return {"answers": {}}
+		return {"answers": {q["id"]: {"answers": [answer.feedback]} for q in questions}}
 
 	def on_exit(self) -> None:
 		self.dead = True
@@ -303,7 +343,7 @@ class CodexProvider:
 			result = await self.server.request("thread/start", params)
 		else:
 			result = await self._resume({**params, "threadId": resume_ref, "excludeTurns": True})
-		session = CodexSession(self, result["thread"]["id"])
+		session = CodexSession(self, result["thread"]["id"], conv.session_id)
 		self.server.attach(session.native_ref, session)
 		return session
 

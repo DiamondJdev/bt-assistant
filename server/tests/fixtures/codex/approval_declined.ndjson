@@ -1,0 +1,12 @@
+{"replay": "expect", "method": "thread/start"}
+{"id": "@", "result": {"thread": {"id": "00000000-0000-7000-8000-000000000001"}, "model": "gpt-5"}}
+{"replay": "expect", "method": "turn/start"}
+{"id": "@", "result": {"turn": {"id": "00000000-0000-7000-8000-000000000002", "status": "inProgress"}}}
+{"method": "turn/started", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turn": {"id": "00000000-0000-7000-8000-000000000002", "status": "inProgress"}}}
+{"method": "item/started", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turnId": "00000000-0000-7000-8000-000000000002", "item": {"type": "commandExecution", "id": "00000000-0000-7000-8000-000000000007", "command": "ls", "cwd": "<scrubbed>", "status": "inProgress"}}}
+{"id": 0, "method": "item/commandExecution/requestApproval", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turnId": "00000000-0000-7000-8000-000000000002", "itemId": "00000000-0000-7000-8000-000000000007", "command": "ls", "cwd": "<scrubbed>", "startedAtMs": 0}}
+{"replay": "expect_reply", "id": 0}
+{"method": "serverRequest/resolved", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "requestId": 0}}
+{"method": "item/completed", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turnId": "00000000-0000-7000-8000-000000000002", "item": {"type": "commandExecution", "id": "00000000-0000-7000-8000-000000000007", "command": "ls", "cwd": "<scrubbed>", "status": "declined"}}}
+{"method": "item/agentMessage/delta", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turnId": "00000000-0000-7000-8000-000000000002", "itemId": "00000000-0000-7000-8000-000000000003", "delta": "I can't run that."}}
+{"method": "turn/completed", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turn": {"id": "00000000-0000-7000-8000-000000000002", "status": "completed"}}}

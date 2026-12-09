@@ -222,3 +222,22 @@ async def test_cancel_during_a_slow_insert_leaves_no_pending_row(store, sid):
 	await asyncio.gather(asking, return_exceptions=True)
 	await asyncio.sleep(0.2)
 	assert store.pending_requests() == []
+
+
+@sync
+async def test_remember_false_skips_the_session_cache(store, sid):
+	approvals = Approvals(store)
+	waiter = asyncio.create_task(approvals.ask(sid, 'codex', 'codex_command', 'ls', remember=False))
+	[row] = await _pending_soon(approvals)
+	approvals.answer(row.id, 'accept_for_session', None)
+	assert await waiter == Answer('accept_for_session', None)
+	second = asyncio.create_task(approvals.ask(sid, 'codex', 'codex_command', 'ls', remember=False))
+	[again] = await _pending_soon(approvals)
+	assert again.id != row.id
+	approvals.answer(again.id, 'decline', None)
+	assert (await second).decision == 'decline'
+	# Nor was a grant written for a later remembering ask.
+	third = asyncio.create_task(approvals.ask(sid, 'codex', 'codex_command', 'ls'))
+	[last] = await _pending_soon(approvals)
+	approvals.answer(last.id, 'accept', None)
+	await third
