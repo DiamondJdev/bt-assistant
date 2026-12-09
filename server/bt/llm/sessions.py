@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from bt.llm.claude import ClaudeProvider
+from bt.llm.codex import CodexProvider
 from bt.llm.ollama import OllamaProvider
 from bt.approvals import APPROVALS
 from bt.llm.provider import Conversation, Provider, Session
@@ -114,4 +115,4 @@ async def _close(session: Session) -> None:
 		log.warning("session close failed error_type=%s", type(exc).__name__)
 
 
-SESSIONS = SessionManager({"claude": ClaudeProvider(), "ollama": OllamaProvider()})
+SESSIONS = SessionManager({"claude": ClaudeProvider(), "codex": CodexProvider(), "ollama": OllamaProvider()})

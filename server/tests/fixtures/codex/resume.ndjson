@@ -1,0 +1,19 @@
+{"replay": "expect", "method": "thread/start"}
+{"id": "@", "result": {"thread": {"id": "00000000-0000-7000-8000-000000000001"}, "model": "gpt-5"}}
+{"replay": "expect", "method": "turn/start"}
+{"id": "@", "result": {"turn": {"id": "00000000-0000-7000-8000-000000000002", "status": "inProgress"}}}
+{"method": "turn/started", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turn": {"id": "00000000-0000-7000-8000-000000000002", "status": "inProgress"}}}
+{"method": "item/agentMessage/delta", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turnId": "00000000-0000-7000-8000-000000000002", "itemId": "00000000-0000-7000-8000-000000000003", "delta": "ready"}}
+{"method": "turn/completed", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turn": {"id": "00000000-0000-7000-8000-000000000002", "status": "completed"}}}
+{"replay": "expect", "method": "thread/unsubscribe"}
+{"id": "@", "result": {"status": "unsubscribed"}}
+{"method": "thread/closed", "params": {"threadId": "00000000-0000-7000-8000-000000000001"}}
+{"replay": "expect", "method": "thread/resume"}
+{"id": "@", "result": {"thread": {"id": "00000000-0000-7000-8000-000000000001"}, "model": "gpt-5"}}
+{"replay": "expect", "method": "turn/start"}
+{"id": "@", "result": {"turn": {"id": "00000000-0000-7000-8000-000000000004", "status": "inProgress"}}}
+{"method": "turn/started", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turn": {"id": "00000000-0000-7000-8000-000000000004", "status": "inProgress"}}}
+{"method": "item/started", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turnId": "00000000-0000-7000-8000-000000000004", "item": {"type": "mcpToolCall", "id": "00000000-0000-7000-8000-000000000006", "server": "bt", "tool": "memory_search", "status": "inProgress"}}}
+{"method": "item/completed", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turnId": "00000000-0000-7000-8000-000000000004", "item": {"type": "mcpToolCall", "id": "00000000-0000-7000-8000-000000000006", "server": "bt", "tool": "memory_search", "status": "completed"}}}
+{"method": "item/agentMessage/delta", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turnId": "00000000-0000-7000-8000-000000000004", "itemId": "00000000-0000-7000-8000-000000000005", "delta": "Found it."}}
+{"method": "turn/completed", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turn": {"id": "00000000-0000-7000-8000-000000000004", "status": "completed"}}}
