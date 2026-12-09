@@ -1,9 +1,11 @@
 """Smoke-test one chat provider with a real turn. Manual only, never in CI.
 
-    uv run python scripts/smoke_provider.py [claude|ollama]
+    uv run python scripts/smoke_provider.py [claude|codex|ollama]
 
 Runs in a temporary database. Prints the provider status (no account fields),
 the reply, the elapsed time and the tools used. Exit 0 on a completed turn.
+Codex reaches BT's tools over /mcp, so for codex this serves BT in-process on a
+free loopback port and asks a question that needs memory_search.
 """
 
 from __future__ import annotations
@@ -15,9 +17,19 @@ import tempfile
 import time
 
 PROMPT = "Reply with the single word: ready"
+TOOL_PROMPT = "Use the memory_search tool to look for notes about plums, then say what you found in one sentence."
 
 
 async def main(key: str) -> int:
+	if key != "codex":
+		return await smoke(key, PROMPT)
+	from codex_live import serving
+
+	async with serving():
+		return await smoke(key, TOOL_PROMPT)
+
+
+async def smoke(key: str, prompt: str) -> int:
 	from bt.config import get_config
 	from bt.llm.provider import Conversation, TurnIO
 	from bt.llm.sessions import SESSIONS
@@ -34,13 +46,13 @@ async def main(key: str) -> int:
 	if status.status != "ready":
 		return 1
 	if get_config().active_provider != key:
-		print(f"active provider is {get_config().active_provider}; set BT_LOCAL=1 for ollama")
+		print(f"active provider is {get_config().active_provider}; set BT_LOCAL=1 for ollama or BT_PROVIDER=codex")
 		return 1
 	store = get_store()
 	session_id = store.new_session("smoke")
 	started = time.monotonic()
 	try:
-		result = await answer_turn(session_id, PROMPT, None, Conversation(session_id, default_context(session_id, "text")), TurnIO(), None)
+		result = await answer_turn(session_id, prompt, None, Conversation(session_id, default_context(session_id, "text")), TurnIO(), None)
 	except Exception as exc:
 		print(f"turn failed: {type(exc).__name__}")
 		return 1
@@ -52,11 +64,16 @@ async def main(key: str) -> int:
 
 if __name__ == "__main__":
 	key = sys.argv[1] if len(sys.argv) > 1 else "claude"
-	if key not in ("claude", "ollama"):
+	if key not in ("claude", "codex", "ollama"):
 		sys.exit(__doc__)
-	tmp = tempfile.mkdtemp(prefix="bt-smoke-")
-	os.environ["BT_DB_PATH"] = os.path.join(tmp, "smoke.sqlite3")
-	os.environ["BT_MEMORY_DIR"] = os.path.join(tmp, "memory")
+	if key == "codex":
+		from codex_live import prepare_env
+
+		prepare_env()
+	else:
+		tmp = tempfile.mkdtemp(prefix="bt-smoke-")
+		os.environ["BT_DB_PATH"] = os.path.join(tmp, "smoke.sqlite3")
+		os.environ["BT_MEMORY_DIR"] = os.path.join(tmp, "memory")
 	if key == "ollama":
 		os.environ["BT_LOCAL"] = "1"
 	sys.exit(asyncio.run(main(key)))
