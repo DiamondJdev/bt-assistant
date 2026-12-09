@@ -22,6 +22,7 @@ from bt.gateway.chat_ws import ANSWERED, ChatText, failure_reply
 from bt.gateway.chat_ws import router as chat_ws_router
 from bt.gateway.mcp import MCP
 from bt.gateway.origin import OriginMiddleware
+from bt.gateway.providers import router as providers_router
 from bt.library import get_memory
 from bt.llm import sessions as llm_sessions
 from bt.llm import turns
@@ -64,6 +65,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(OriginMiddleware)
 app.include_router(chat_ws_router)
+app.include_router(providers_router)
 # A Route, not a Mount: a mount redirects /mcp to /mcp/, which MCP clients do not follow.
 app.router.routes.append(Route("/mcp", endpoint=MCP))
 if STATIC.exists():
