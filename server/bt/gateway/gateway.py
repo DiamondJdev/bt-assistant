@@ -28,7 +28,7 @@ from bt.llm import turns
 from bt.llm.provider import Conversation, TurnIO
 from bt.llm.status import STATUS, ollama_status
 from bt.tools.registry import default_context
-from bt.llm.codex_rpc import APP_SERVER
+from bt.llm import codex_rpc
 from bt.transcript.store import Turn, get_store
 
 log = logging.getLogger("bt.gateway")
@@ -57,7 +57,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 		app.state.voice_services = None
 		await llm_sessions.SESSIONS.close_all()
 		# Started on first use, never at boot; stopped with the server.
-		await APP_SERVER.close()
+		await codex_rpc.APP_SERVER.close()
 		store.close()
 
 
@@ -115,6 +115,11 @@ async def ready() -> dict | JSONResponse:
 	except (ValueError, KeyError, TypeError, OSError, RuntimeError, sqlite3.Error):
 		log.exception("readiness check failed")
 		return _unavailable("Server check failed")
+
+
+@app.get("/providers")
+async def providers() -> list[dict]:
+	return [status.wire() for status in await STATUS.all()]
 
 
 def _unavailable(reason: str) -> JSONResponse:

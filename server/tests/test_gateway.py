@@ -180,3 +180,35 @@ def test_requests_can_be_listed_and_answered_over_http(client, monkeypatch):
     assert again.json()['detail'] == 'That request was already answered.'
     assert client.post(f'/requests/{row.id}', json={'decision': 'maybe'}).status_code == 422
     assert client.get('/requests').json() == []
+
+
+@pytest.fixture
+def fake_codex(monkeypatch, tmp_path):
+    from bt.llm import codex_rpc
+    from fakes.codex_replay import FAKE_CODEX, fake_argv, use_fixture
+    monkeypatch.setenv('BT_DB_PATH', str(tmp_path / 'bt.sqlite3'))
+    monkeypatch.setenv('BT_CODEX_BIN', FAKE_CODEX)
+    monkeypatch.setattr(config, '_config', None)
+    use_fixture(monkeypatch, tmp_path, [])
+    server = codex_rpc.AppServer(fake_argv)
+    monkeypatch.setattr(codex_rpc, 'APP_SERVER', server)
+    STATUS._cache.clear()
+    STATUS._limited.clear()
+    yield server
+    STATUS._cache.clear()
+
+
+def test_ready_reports_codex_when_selected(client, monkeypatch, fake_codex):
+    monkeypatch.setattr(gateway, 'CONFIG', replace(gateway.CONFIG, local=False, provider='codex'))
+    body = client.get('/ready').json()
+    assert body['status'] == 'ready'
+    assert [p['key'] for p in body['providers']] == ['codex']
+    assert body['providers'][0]['status'] == 'ready'
+
+
+def test_providers_lists_both(client, monkeypatch, fake_codex):
+    monkeypatch.setenv('BT_CLAUDE_BIN', FAKE_CLAUDE)
+    monkeypatch.setattr(config, '_config', None)
+    body = client.get('/providers').json()
+    assert [p['key'] for p in body] == ['claude', 'codex']
+    assert all('email' not in p for p in body)

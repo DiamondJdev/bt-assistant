@@ -299,6 +299,9 @@ class CodexProvider:
 		self.server = app_server
 		self._limits: dict[str, Any] = {}
 		app_server.on_global("account/rateLimits/updated", self._merge_limits)
+		# A sign-in or sign-out changes what the status check would say.
+		app_server.on_global("account/updated", lambda _p: STATUS.invalidate("codex"))
+		app_server.on_global("account/login/completed", lambda _p: STATUS.invalidate("codex"))
 
 	@property
 	def model(self) -> str:
