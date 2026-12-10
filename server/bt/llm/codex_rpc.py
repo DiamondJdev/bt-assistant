@@ -47,8 +47,8 @@ class ThreadSink(Protocol):
 	def on_exit(self) -> None: ...
 
 
-# Codex features that would hand the model tools other than BT's own /mcp server.
-_DISABLED_FEATURES = ("apps", "plugins", "browser_use", "computer_use", "image_generation")
+# Codex features BT keeps off. ChatGPT apps (codex_apps) stay on: BT has no mail or calendar tools.
+_DISABLED_FEATURES = ("plugins", "browser_use", "computer_use", "image_generation")
 
 
 def default_argv() -> list[str]:
