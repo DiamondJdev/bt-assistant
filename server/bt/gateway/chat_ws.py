@@ -63,6 +63,8 @@ def failure_reply(exc: BaseException) -> tuple[str, dict[str, Any]]:
 		failures = []
 		for provider, failure in exc.failures.items():
 			text, extra = _provider_failure(provider, failure)
+			if text == FAILED:
+				text = f"{PROVIDER_NAMES.get(provider, provider)} failed."
 			failures.append({"provider": provider, "kind": failure.kind, "message": text, **extra})
 		return BOTH_UNAVAILABLE, {"failures": failures}
 	if not isinstance(exc, TurnFailed):

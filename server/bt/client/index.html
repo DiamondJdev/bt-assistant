@@ -40,7 +40,10 @@
         <textarea id="message" rows="1" maxlength="16000" placeholder="Message BT" required></textarea>
         <div class="row">
           <button id="voice" class="ghost" type="button" title="Start a voice session">🎙 Voice</button>
-          <button id="send" class="send" aria-label="Send">↑</button>
+          <span class="row-end">
+            <select id="provider" class="provider" aria-label="Who answers" hidden></select>
+            <button id="send" class="send" aria-label="Send">↑</button>
+          </span>
         </div>
       </form>
 

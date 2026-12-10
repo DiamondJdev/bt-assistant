@@ -1,6 +1,7 @@
 import { Playback, audioMessage, level } from './audio.mjs';
 import { VoiceConnection } from './connection.mjs';
 import { usageLimitMessage } from './limit.mjs';
+import { PROVIDER_NAMES, SWITCHABLE, bothUnavailable, fallbackNotice, optionLabel, switchLabel } from './providers.mjs';
 import { requestLabel } from './requests.mjs';
 
 const $ = id => document.getElementById(id);
@@ -12,6 +13,8 @@ let sessionId = localStorage.getItem('bt-session');
 let playback, micContext, micStream, talking = false, voiceReady = false, sending = false;
 let openTurn = null, server = { state: 'warn', text: 'Checking…' }, voiceState = 'disconnected';
 let talkStarted = 0, timerId = null;
+// The open conversation's provider; `picked` is the owner's switch not yet sent.
+let defaultProvider = null, providerStatuses = [], conversation = { provider: null, fallbackFrom: null }, picked = null;
 
 async function api(path, options = {}) {
   const response = await fetch(path, { ...options, headers: { 'Content-Type': 'application/json', ...options.headers } });
@@ -20,7 +23,9 @@ async function api(path, options = {}) {
   if (!response.ok) {
     const detail = data.detail;
     if (detail?.session_id) saveSession(detail.session_id);
-    throw new Error(typeof detail === 'string' ? detail : (detail?.message && usageLimitMessage(detail.message, detail.reset_at)) || `Request failed (${response.status})`);
+    const message = detail?.failures ? `${detail.message} ${bothUnavailable(detail.failures)}`
+      : detail?.message && usageLimitMessage(detail.message, detail.reset_at);
+    throw new Error(typeof detail === 'string' ? detail : message || `Request failed (${response.status})`);
   }
   return data;
 }
@@ -38,9 +43,6 @@ function welcome() {
   element.innerHTML = '<div class="avatar">BT</div><h2>How can I help?</h2><p>Type a message, or start a voice session and hold to talk.</p>';
   $('log').replaceChildren(element);
 }
-
-// Old transcripts still say openai.
-const PROVIDER_NAMES = { claude: 'Claude', ollama: 'Ollama', openai: 'OpenAI' };
 
 function metaText({ ts, compute, input_mode: mode } = {}) {
   const parts = [];
@@ -87,6 +89,9 @@ async function refreshSessions() {
     return item;
   });
   $('sessions').replaceChildren(...items);
+  const current = sessions.find(s => s.id === sessionId);
+  conversation = { provider: current?.provider ?? null, fallbackFrom: current?.fallback_from ?? null };
+  renderProviders();
   $('title').textContent = sessions.find(s => s.id === sessionId)?.label || 'New chat';
   controls();
 }
@@ -102,6 +107,7 @@ async function restoreHistory() {
 async function openSession(id) {
   if (voice.wanted || sending) return;
   sessionId = id;
+  picked = null;
   if (id) saveSession(id); else localStorage.removeItem('bt-session');
   closeSidebar();
   try { await restoreHistory(); await refreshSessions(); } catch (error) { status(error.message); }
@@ -114,6 +120,7 @@ $('sessions').onclick = event => {
 $('new').onclick = async () => {
   try {
     saveSession((await api('/sessions', { method: 'POST' })).session_id);
+    picked = null;
     await refreshSessions();
     await restoreHistory();
     closeSidebar();
@@ -143,10 +150,50 @@ async function checkServer() {
     const response = await fetch('/ready', { cache: 'no-store' });
     const data = await response.json().catch(() => ({}));
     server = response.ok ? { state: 'ok', text: 'Ready' } : { state: 'warn', text: data.reason || 'Unavailable' };
+    await refreshProviders();
   } catch {
     server = { state: 'bad', text: 'Offline' };
   }
   showStatus();
+}
+
+// ---- Provider switch ----
+
+// Hidden in local mode, where /config's provider is ollama and there is nothing to switch.
+function renderProviders() {
+  const select = $('provider');
+  const shown = providerStatuses.filter(s => SWITCHABLE.includes(s.key));
+  select.hidden = !SWITCHABLE.includes(defaultProvider) || !shown.length;
+  if (select.hidden) return;
+  const current = picked ?? conversation.provider ?? defaultProvider;
+  const options = shown.map(s => {
+    const option = document.createElement('option');
+    const { label, disabled } = optionLabel(s);
+    option.value = s.key;
+    // The selected entry says when a fallback moved the conversation; a limited one can still be picked.
+    option.textContent = s.key === current && !picked && conversation.fallbackFrom
+      ? switchLabel(s.key, conversation.fallbackFrom) : label;
+    option.disabled = disabled && s.key !== current;
+    return option;
+  });
+  select.replaceChildren(...options);
+  select.value = current;
+}
+
+async function refreshProviders() {
+  const response = await fetch('/providers', { cache: 'no-store' });
+  if (response.ok) providerStatuses = await response.json();
+  renderProviders();
+}
+
+$('provider').onchange = () => { picked = $('provider').value; renderProviders(); };
+
+function notice(text) {
+  const element = document.createElement('div');
+  element.className = 'notice';
+  element.setAttribute('role', 'status');
+  element.textContent = text;
+  $('log').append(element);
 }
 
 // ---- Text chat ----
@@ -154,6 +201,7 @@ async function checkServer() {
 function controls() {
   const busy = sending || voice.wanted;
   $('send').disabled = busy;
+  $('provider').disabled = busy;
   $('message').disabled = busy;
   $('new').disabled = busy;
   for (const button of $('sessions').querySelectorAll('button')) button.disabled = busy;
@@ -187,10 +235,13 @@ $('chat').onsubmit = async event => {
   growInput();
   status('BT is thinking…');
   try {
-    const response = await api('/chat', { method: 'POST', body: JSON.stringify({ text, session_id: sessionId }) });
+    const body = { text, session_id: sessionId, ...(picked ? { provider: picked } : {}) };
+    const response = await api('/chat', { method: 'POST', body: JSON.stringify(body) });
     saveSession(response.session_id);
+    picked = null;
     await restoreHistory();
     await refreshSessions();
+    if (response.fallback) notice(fallbackNotice(response.fallback));
     status(PROVIDER_NAMES[response.compute] ? `Answered by ${PROVIDER_NAMES[response.compute]}.` : '');
   } catch (error) {
     status(error.message);
@@ -354,6 +405,7 @@ async function initialize() {
   welcome();
   const config = await api('/config');
   $('model-text').textContent = config.model || '—';
+  defaultProvider = config.provider;
   $('voice').hidden = !config.voice_enabled;
   if (sessionId) {
     try { await restoreHistory(); }

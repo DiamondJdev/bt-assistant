@@ -215,7 +215,7 @@ def test_failed_turn_reports_and_stores_no_reply(client, monkeypatch):
         ws.send_json({'type': 'message', 'text': 'Hi'})
         error = _next(ws, 'error')
     assert error['message'] == 'Claude and Codex are both unavailable.'
-    assert [f['message'] for f in error['failures']] == ['Response failed. Try again.'] * 2
+    assert [f['message'] for f in error['failures']] == ['Claude failed.', 'Codex failed.']
     assert _roles(client, sid) == ['user']
 
 
