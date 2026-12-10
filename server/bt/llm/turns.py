@@ -32,6 +32,7 @@ class TurnResult:
 	text: str
 	compute: str
 	tools_used: tuple[str, ...]
+	turn_id: str = ""  # the stored reply's id, set by answer_turn
 
 
 async def run_turn(
@@ -92,13 +93,13 @@ async def prepare_turn(
 	session_id: str, text: str, context: str | None, *, store: TranscriptStore | None = None
 ) -> TurnInput:
 	store = store or get_store()
-	await asyncio.to_thread(store.add_turn, session_id, "user", text, input_mode="text", context=context)
+	user = await asyncio.to_thread(store.add_turn, session_id, "user", text, input_mode="text", context=context)
 	history = await asyncio.to_thread(store.as_chat_messages, session_id)
 	note = turn_note(recent_user_text(history), session_id=session_id, turns=_user_turns(history), context=context)
-	return TurnInput(text, note, history)
+	return TurnInput(text, note, history, turn_id=user.id)
 
 
-# Answers through the conversation's live session, retrying once fresh when a just-resumed one fails silently.
+# Answers through the conversation's live session, stores the reply and moves the provider's marker.
 async def answer_turn(
 	session_id: str,
 	text: str,
@@ -117,27 +118,10 @@ async def answer_turn(
 	manager = sessions.SESSIONS
 	LIVE[session_id] = (conv, io)
 	try:
-		session, fresh, resumed = await manager.acquire(conv, key, store=store)
-		if fresh:
-			turn = replace(turn, preamble=await _preamble(store, session_id))
-		try:
-			result = await run_turn(session, key, turn, io, on_delta)
-		except TurnFailed as exc:
-			# Only a just-resumed session that produced nothing can be a stale ref safe to replay.
-			if not resumed or exc.output or exc.failure.kind not in RETRY_KINDS:
-				raise
-			log.warning("resumed session failed, retrying fresh error_type=%s", exc.failure.kind)
-			await manager.discard(session_id, forget_ref=True, store=store)
-			session, _, _ = await manager.acquire(conv, key, store=store)
-			turn = replace(turn, preamble=await _preamble(store, session_id))
-			result = await run_turn(session, key, turn, io, on_delta)
-		if session.native_ref:
-			try:
-				await asyncio.to_thread(store.set_native_ref, session_id, key, session.native_ref)
-			except Exception as exc:
-				# The reply is done; a lost ref only means the next restart starts fresh.
-				log.warning("could not save the resume ref error_type=%s", type(exc).__name__)
-		return result
+		result, session = await _attempt(store, conv, key, turn, io, on_delta)
+		reply = await asyncio.to_thread(store.add_turn, session_id, "bt", result.text, compute=key)
+		await _save_ref(store, session_id, key, session.native_ref, reply.id)
+		return replace(result, turn_id=reply.id)
 	except TurnFailed:
 		raise
 	except (Exception, asyncio.CancelledError):
@@ -154,7 +138,53 @@ async def answer_turn(
 		manager.release(session_id)
 
 
-async def _preamble(store: TranscriptStore, session_id: str) -> str | None:
+# One provider's try, retrying once fresh when a just-resumed session fails before any output.
+async def _attempt(
+	store: TranscriptStore,
+	conv: Conversation,
+	key: str,
+	turn: TurnInput,
+	io: TurnIO,
+	on_delta: Callable[[str], Awaitable[None]] | None,
+) -> tuple[TurnResult, Session]:
+	sid = conv.session_id
+	manager = sessions.SESSIONS
+	session, _, resumed = await manager.acquire(conv, key, store=store)
+	turn = replace(turn, preamble=await _handoff(store, sid, key))
+	try:
+		try:
+			return await run_turn(session, key, turn, io, on_delta), session
+		except TurnFailed as exc:
+			# Only a just-resumed session that produced nothing can be a stale ref safe to replay.
+			if not resumed or exc.output or exc.failure.kind not in RETRY_KINDS:
+				raise
+			log.warning("resumed session failed, retrying fresh error_type=%s", exc.failure.kind)
+			await manager.discard(sid, forget_ref=True, store=store)
+			session, _, _ = await manager.acquire(conv, key, store=store)
+			turn = replace(turn, preamble=await _handoff(store, sid, key))
+			return await run_turn(session, key, turn, io, on_delta), session
+	except TurnFailed as exc:
+		# Output means the provider took the message; don't hand it the same message again.
+		if exc.output:
+			await _save_ref(store, sid, key, session.native_ref, turn.turn_id)
+		raise
+
+
+async def _save_ref(store: TranscriptStore, session_id: str, key: str, ref: str | None, seen: str | None) -> None:
+	if not ref:
+		return
+	try:
+		await asyncio.to_thread(store.set_native_ref, session_id, key, ref, seen)
+	except Exception as exc:
+		# The reply is done; a lost ref only means the next turn starts fresh with recent history.
+		log.warning("could not save the resume ref error_type=%s", type(exc).__name__)
+
+
+# The turns this provider has not seen, before the new message. Ollama gets its history another way.
+async def _handoff(store: TranscriptStore, session_id: str, key: str) -> str | None:
+	if get_config().local:
+		return None
+	seen = await asyncio.to_thread(store.seen_turn, session_id, key)
 	# The byte budget trims; the row limit only bounds the read.
-	earlier = await asyncio.to_thread(store.history, session_id, PREAMBLE_TURNS)
-	return handoff_preamble(earlier[:-1], first=True)
+	unseen = await asyncio.to_thread(store.turns_after, session_id, seen, PREAMBLE_TURNS)
+	return handoff_preamble(unseen[:-1], first=seen is None)

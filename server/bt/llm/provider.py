@@ -50,6 +50,7 @@ class TurnInput:
 	note: str  # the turn_note(...) string
 	history: list[LLMContextMessage]  # ends with the current user message
 	preamble: str | None = None
+	turn_id: str | None = None  # the stored user turn
 
 
 # Per-turn hooks. A session outlives a socket, so these come with each turn.

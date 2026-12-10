@@ -185,7 +185,6 @@ async def chat(req: ChatRequest) -> ChatResponse:
 				ctx = default_context(session_id, "text") if CONFIG.tools_enabled else None
 				conv = Conversation(session_id, ctx)
 				result = await turns.answer_turn(session_id, req.text, None, conv, TurnIO(), None, store=store)
-				await asyncio.to_thread(store.add_turn, session_id, "bt", result.text, compute=result.compute)
 				return ChatResponse(
 					session_id=session_id,
 					text=result.text,

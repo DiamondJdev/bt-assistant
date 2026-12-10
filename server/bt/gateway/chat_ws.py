@@ -284,7 +284,6 @@ class _Connection:
 		conv = Conversation(sid, ctx, tuple(self.client_tools or ()))
 		io = TurnIO(self.call_client, telemetry)
 		result = await turns.answer_turn(sid, message.text, message.context, conv, io, delta, store=store)
-		await asyncio.to_thread(store.add_turn, sid, "bt", result.text, compute=result.compute)
 		done = {
 			"type": "done",
 			"text": result.text,

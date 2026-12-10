@@ -395,3 +395,157 @@ async def test_acquire_waits_for_an_idle_close_of_the_same_conversation(db):
     await manager.acquire(Conversation(sid, None), 'codex', store=db)
     assert events == ['open:ref', 'close-start', 'close-end', 'open:ref']
     await manager.close_all()
+
+
+# ---- phase 5: last-seen markers drive the handoff ----
+
+from dataclasses import replace as _replace
+
+from bt import config as config_mod
+
+
+def _use(monkeypatch, provider='claude', local=False):
+    monkeypatch.setattr(config_mod, '_config', _replace(config_mod.get_config(), provider=provider, local=local))
+
+
+def _install_two(monkeypatch, claude_script, codex_script):
+    claude = FakeProvider(claude_script, key='claude')
+    codex = FakeProvider(codex_script, key='codex')
+    manager = SessionManager({'claude': claude, 'codex': codex})
+    monkeypatch.setattr(sessions, 'SESSIONS', manager)
+    return claude, codex, manager
+
+
+@sync
+async def test_same_provider_gets_no_preamble_after_its_own_reply(monkeypatch, db):
+    _use(monkeypatch)
+    provider, manager = _install(monkeypatch, _reply('One'), _reply('Two'))
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    await _ask(db, sid, 'b')
+    assert provider.turns[1].preamble is None
+    await manager.close_all()
+
+
+@sync
+async def test_switch_back_sends_only_unseen_turns(monkeypatch, db):
+    claude, codex, manager = _install_two(monkeypatch, [_reply('A1'), _reply('A3')], [_reply('C2')])
+    sid = db.new_session()
+    _use(monkeypatch, 'claude')
+    await _ask(db, sid, 'u1')
+    _use(monkeypatch, 'codex')
+    await _ask(db, sid, 'u2')
+    assert 'u1' in codex.turns[0].preamble and 'A1' in codex.turns[0].preamble
+    _use(monkeypatch, 'claude')
+    await _ask(db, sid, 'u3')
+    preamble = claude.turns[1].preamble
+    assert preamble.startswith('Since you last answered')
+    assert 'Pilot: u2' in preamble and 'BT: C2' in preamble
+    assert 'u1' not in preamble and 'A1' not in preamble and 'u3' not in preamble
+    await manager.close_all()
+
+
+@sync
+async def test_failure_before_output_does_not_move_the_marker(monkeypatch, db):
+    _use(monkeypatch)
+    failed = [TurnEnd('failed', Failure('other', 'boom', True))]
+    provider, manager = _install(monkeypatch, _reply('One'), failed, _reply('Three'))
+    sid = db.new_session()
+    first = await _ask(db, sid, 'a')
+    with pytest.raises(TurnFailed):
+        await _ask(db, sid, 'b')
+    assert db.seen_turn(sid, 'claude') == first.turn_id
+    await _ask(db, sid, 'c')
+    assert 'Pilot: b' in provider.turns[2].preamble
+    await manager.close_all()
+
+
+@sync
+async def test_failure_after_output_moves_the_marker_to_the_message(monkeypatch, db):
+    _use(monkeypatch)
+    partial = [TextDelta('m1', 0, 'half'), TurnEnd('failed', Failure('other', 'boom', True))]
+    provider, manager = _install(monkeypatch, _reply('One'), partial, _reply('Three'))
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    with pytest.raises(TurnFailed):
+        await _ask(db, sid, 'b')
+    b = [t for t in db.history(sid) if t.text == 'b'][0]
+    assert db.seen_turn(sid, 'claude') == b.id
+    await _ask(db, sid, 'c')
+    assert provider.turns[2].preamble is None
+    await manager.close_all()
+
+
+@sync
+async def test_reply_is_stored_once_with_its_provider(monkeypatch, db):
+    _use(monkeypatch)
+    _, manager = _install(monkeypatch, _reply('One'))
+    sid = db.new_session()
+    result = await _ask(db, sid, 'a')
+    history = db.history(sid)
+    assert [(t.role, t.text) for t in history] == [('user', 'a'), ('bt', 'One')]
+    assert history[-1].compute == 'claude' and history[-1].id == result.turn_id
+    assert db.seen_turn(sid, 'claude') == result.turn_id
+    await manager.close_all()
+
+
+@sync
+async def test_stale_ref_on_first_turn_sends_recent_history(monkeypatch, db):
+    _use(monkeypatch)
+    stale = [TurnEnd('failed', Failure('crashed', 'gone', False))]
+    provider, manager = _install(monkeypatch, stale, _reply('Fresh'))
+    sid = db.new_session()
+    db.add_turn(sid, 'user', 'early')
+    seen = db.add_turn(sid, 'bt', 'early reply')
+    db.set_native_ref(sid, 'claude', 'r-old', seen_turn_id=seen.id)
+    await _ask(db, sid, 'now')
+    assert provider.turns[0].preamble is None
+    assert provider.turns[1].preamble.startswith('Earlier in this conversation')
+    assert 'early reply' in provider.turns[1].preamble
+    await manager.close_all()
+
+
+@sync
+async def test_stale_ref_on_open_sends_recent_history(monkeypatch, db):
+    _use(monkeypatch)
+    provider = _StaleRefProvider([_reply('Fresh')], key='claude')
+    manager = SessionManager({'claude': provider})
+    monkeypatch.setattr(sessions, 'SESSIONS', manager)
+    sid = db.new_session()
+    db.add_turn(sid, 'user', 'early')
+    seen = db.add_turn(sid, 'bt', 'early reply')
+    db.set_native_ref(sid, 'claude', 'gone', seen_turn_id=seen.id)
+    await _ask(db, sid, 'now')
+    assert provider.turns[0].preamble.startswith('Earlier in this conversation')
+    await manager.close_all()
+
+
+@sync
+async def test_local_mode_sends_no_preamble(monkeypatch, db):
+    _use(monkeypatch, local=True)
+    provider = FakeProvider([_reply('1'), _reply('2')], key='ollama')
+    manager = SessionManager({'ollama': provider})
+    monkeypatch.setattr(sessions, 'SESSIONS', manager)
+    sid = db.new_session()
+    db.add_turn(sid, 'user', 'early')
+    await _ask(db, sid, 'a')
+    await _ask(db, sid, 'b')
+    assert [t.preamble for t in provider.turns] == [None, None]
+    await manager.close_all()
+
+
+@sync
+async def test_first_switch_into_long_conversation_points_at_the_reader(monkeypatch, db):
+    claude, codex, manager = _install_two(monkeypatch, [], [_reply('C')])
+    sid = db.new_session()
+    last = None
+    for i in range(300):
+        last = db.add_turn(sid, 'user' if i % 2 == 0 else 'bt', ('FIRST ' if i == 0 else f't{i} ') + 'x' * 994)
+    db.set_native_ref(sid, 'claude', 'r', seen_turn_id=last.id)
+    _use(monkeypatch, 'codex')
+    await _ask(db, sid, 'now')
+    preamble = codex.turns[0].preamble
+    assert len(preamble.encode()) <= 64_000
+    assert 'FIRST' in preamble
+    assert 'messages were left out to save space. Read one with bt_conversation_read(skip=S, count=1) at skip ' in preamble
+    await manager.close_all()
