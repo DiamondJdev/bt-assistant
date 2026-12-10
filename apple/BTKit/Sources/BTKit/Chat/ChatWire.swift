@@ -71,6 +71,33 @@ public struct ProviderStatus: Decodable, Equatable, Sendable {
     }
 }
 
+/// One provider's failure when both subscriptions failed. Decode with `ChatJSON.decoder`.
+public struct ProviderFailure: Decodable, Equatable, Sendable {
+    public let provider: String
+    public let kind: String
+    public let message: String
+    public let resetAt: Date?
+
+    private enum CodingKeys: String, CodingKey { case provider, kind, message, resetAt }
+
+    public init(provider: String, kind: String, message: String, resetAt: Date?) {
+        self.provider = provider
+        self.kind = kind
+        self.message = message
+        self.resetAt = resetAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            provider: try c.decode(String.self, forKey: .provider),
+            kind: try c.decode(String.self, forKey: .kind),
+            message: try c.decode(String.self, forKey: .message),
+            resetAt: try c.decodeIfPresent(Double.self, forKey: .resetAt).map(Date.init(timeIntervalSince1970:))
+        )
+    }
+}
+
 /// A Codex device-code sign-in from `/providers/codex/login`. Decode with `ChatJSON.decoder`.
 public struct CodexLogin: Decodable, Equatable, Sendable {
     public let loginID: String
@@ -95,13 +122,20 @@ public struct CodexLogin: Decodable, Equatable, Sendable {
 
 /// A frame from the server. Decode with `ChatJSON.decoder`.
 public enum ServerFrame: Decodable, Equatable, Sendable {
-    case session(id: String, requests: [ServerRequest] = [])
+    /// `provider` is the conversation's (or the server's default); `providers` lists both subscriptions.
+    case session(id: String, requests: [ServerRequest] = [], provider: String? = nil, fallbackFrom: String? = nil,
+                 providers: [ProviderStatus] = [])
+    /// Changed provider statuses only; merge by key.
+    case providers([ProviderStatus])
+    /// The chosen provider failed before any output, so the other one is answering this turn.
+    case fallback(from: String, to: String, kind: String, resetAt: Date?)
     case request(ServerRequest)
     case requestResolved(id: String)
     case delta(String)
-    case done(text: String, compute: String, toolsUsed: [String], turnID: String? = nil, metrics: ServerMetrics? = nil)
+    case done(text: String, compute: String, toolsUsed: [String], turnID: String? = nil, metrics: ServerMetrics? = nil,
+              provider: String? = nil, fallbackFrom: String? = nil)
     case metrics(turnID: String, metrics: ServerMetrics)
-    case error(String, turnID: String? = nil, metrics: ServerMetrics? = nil, resetAt: Date? = nil)
+    case error(String, turnID: String? = nil, metrics: ServerMetrics? = nil, resetAt: Date? = nil, failures: [ProviderFailure] = [])
     case toolApproved(id: String)
     case toolCancelled(id: String)
     /// A call to one of the tools offered in `hello`; answer with `ClientFrame.toolResult`.
@@ -110,6 +144,7 @@ public enum ServerFrame: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, sessionId, text, compute, toolsUsed, message, id, name, args, turnId, metrics, resetAt, requests, request
+        case provider, fallbackFrom, providers, from, to, kind, failures
     }
 
     public init(from decoder: any Decoder) throws {
@@ -117,7 +152,16 @@ public enum ServerFrame: Decodable, Equatable, Sendable {
         switch try c.decode(String.self, forKey: .type) {
         case "session":
             self = .session(id: try c.decode(String.self, forKey: .sessionId),
-                            requests: (try? c.decode([ServerRequest].self, forKey: .requests)) ?? [])
+                            requests: (try? c.decode([ServerRequest].self, forKey: .requests)) ?? [],
+                            provider: try? c.decode(String.self, forKey: .provider),
+                            fallbackFrom: try? c.decode(String.self, forKey: .fallbackFrom),
+                            providers: (try? c.decode([ProviderStatus].self, forKey: .providers)) ?? [])
+        case "providers":
+            self = .providers(try c.decode([ProviderStatus].self, forKey: .providers))
+        case "fallback":
+            self = .fallback(from: try c.decode(String.self, forKey: .from), to: try c.decode(String.self, forKey: .to),
+                             kind: try c.decode(String.self, forKey: .kind),
+                             resetAt: (try? c.decode(Double.self, forKey: .resetAt)).map(Date.init(timeIntervalSince1970:)))
         case "request":
             self = .request(try c.decode(ServerRequest.self, forKey: .request))
         case "request_resolved":
@@ -130,7 +174,9 @@ public enum ServerFrame: Decodable, Equatable, Sendable {
                 compute: try c.decode(String.self, forKey: .compute),
                 toolsUsed: try c.decode([String].self, forKey: .toolsUsed),
                 turnID: try? c.decode(String.self, forKey: .turnId),
-                metrics: try? c.decode(ServerMetrics.self, forKey: .metrics)
+                metrics: try? c.decode(ServerMetrics.self, forKey: .metrics),
+                provider: try? c.decode(String.self, forKey: .provider),
+                fallbackFrom: try? c.decode(String.self, forKey: .fallbackFrom)
             )
         case "metrics":
             if let turnID = try? c.decode(String.self, forKey: .turnId),
@@ -143,7 +189,8 @@ public enum ServerFrame: Decodable, Equatable, Sendable {
             self = .error(try c.decode(String.self, forKey: .message),
                           turnID: try? c.decode(String.self, forKey: .turnId),
                           metrics: try? c.decode(ServerMetrics.self, forKey: .metrics),
-                          resetAt: (try? c.decode(Double.self, forKey: .resetAt)).map(Date.init(timeIntervalSince1970:)))
+                          resetAt: (try? c.decode(Double.self, forKey: .resetAt)).map(Date.init(timeIntervalSince1970:)),
+                          failures: (try? c.decode([ProviderFailure].self, forKey: .failures)) ?? [])
         case "tool_approved":
             self = .toolApproved(id: try c.decode(String.self, forKey: .id))
         case "tool_cancelled":
@@ -162,14 +209,15 @@ public enum ServerFrame: Decodable, Equatable, Sendable {
 /// never sends `tool_call` to a client that offered none.
 public enum ClientFrame: Encodable, Equatable, Sendable {
     case hello(tools: [ToolDefinition])
-    case message(text: String, context: String?, turnID: String? = nil, diagnostics: Bool = false)
+    /// `provider` switches the conversation's provider; nil keeps it.
+    case message(text: String, context: String?, turnID: String? = nil, diagnostics: Bool = false, provider: String? = nil)
     case toolResult(id: String, ok: Bool, content: String)
     case toolApproval(id: String)
     /// The owner's answer to a `ServerRequest`: accept, accept_for_session, decline or cancel.
     case decision(requestID: String, decision: String, feedback: String?)
 
     private enum CodingKeys: String, CodingKey {
-        case type, tools, text, context, id, ok, content, turnID = "turn_id", diagnostics
+        case type, tools, text, context, id, ok, content, turnID = "turn_id", diagnostics, provider
         case requestID = "request_id", decision, feedback
     }
     private enum ToolKeys: String, CodingKey { case name, description, parameters }
@@ -187,10 +235,11 @@ public enum ClientFrame: Encodable, Equatable, Sendable {
                 try t.encode(tool.description, forKey: .description)
                 try t.encode(tool.parameters, forKey: .parameters)
             }
-        case .message(let text, let context, let turnID, let diagnostics):
+        case .message(let text, let context, let turnID, let diagnostics, let provider):
             try c.encode("message", forKey: .type)
             try c.encode(text, forKey: .text)
             try c.encodeIfPresent(context, forKey: .context)
+            try c.encodeIfPresent(provider, forKey: .provider)
             if diagnostics {
                 try c.encode(true, forKey: .diagnostics)
                 try c.encodeIfPresent(turnID, forKey: .turnID)
@@ -216,6 +265,9 @@ public struct ChatSessionSummary: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let label: String
     public let updatedAt: Double
+    /// Nil until the conversation has a stored provider (older servers send neither).
+    public var provider: String? = nil
+    public var fallbackFrom: String? = nil
 }
 
 /// One entry of the server's memory index (`GET /memories`).

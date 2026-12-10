@@ -21,6 +21,12 @@ public protocol ChatAPI: Sendable {
     func memories() async throws -> [ServerMemory]
     func requests() async throws -> [ServerRequest]
     func answer(requestID: String, decision: String, feedback: String?) async throws
+    /// Both subscriptions' readiness, for the composer switch.
+    func providers() async throws -> [ProviderStatus]
+}
+
+extension ChatAPI {
+    public func providers() async throws -> [ProviderStatus] { [] }
 }
 
 /// Provider status and the Codex device-code sign-in, for the settings window.

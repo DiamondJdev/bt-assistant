@@ -153,6 +153,9 @@ struct BTComposer: View {
         @Bindable var state = store.btScreen
         let draft = store.chat.flatMap { chat in store.btIsLive ? Bindable(chat).draft : nil } ?? $state.draft
         VStack(alignment: .leading, spacing: 10) {
+            if let notice = liveChat?.notice {
+                Text(notice).font(.mono(11)).foregroundStyle(Color.btMuted).accessibilityAddTraits(.isStaticText)
+            }
             HStack(spacing: 6) {
                 ForEach(Self.chips, id: \.self) { chip in
                     Button {
@@ -165,6 +168,10 @@ struct BTComposer: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Insert \(chip)")
+                }
+                if let chat = liveChat, let options = switchOptions(chat) {
+                    Spacer()
+                    BTProviderMenu(chat: chat, options: options)
                 }
             }
             HStack(spacing: 10) {
@@ -194,6 +201,14 @@ struct BTComposer: View {
         .padding(.bottom, 20)
     }
 
+    private var liveChat: ChatModel? { store.btIsLive ? store.chat : nil }
+
+    /// Both subscriptions, in server order; nil (no switch) in local mode or before the server lists them.
+    private func switchOptions(_ chat: ChatModel) -> [ProviderStatus]? {
+        let options = chat.providers.filter { ["claude", "codex"].contains($0.key) }
+        return options.count == 2 ? options : nil
+    }
+
     private func send() {
         if let chat = store.chat, store.btIsLive {
             Task { await chat.send() }
@@ -203,5 +218,40 @@ struct BTComposer: View {
         guard !text.isEmpty else { return }
         store.btScreen.draft = ""
         store.selectedThreadID = store.sendToBT(text, threadID: store.selectedThreadID)
+    }
+}
+
+/// The composer's provider switch. A provider that isn't ready is greyed, except the current one.
+struct BTProviderMenu: View {
+    let chat: ChatModel
+    let options: [ProviderStatus]
+
+    var body: some View {
+        let current = chat.provider
+        Menu {
+            ForEach(options, id: \.key) { status in
+                Button {
+                    chat.choose(status.key)
+                } label: {
+                    if status.key == current {
+                        Label(BTLive.optionLabel(status, now: Date(), calendar: .current), systemImage: "checkmark")
+                    } else {
+                        Text(BTLive.optionLabel(status, now: Date(), calendar: .current))
+                    }
+                }
+                .disabled(status.status != "ready" && status.key != current)
+            }
+        } label: {
+            Text(current.map { BTLive.switchLabel(provider: $0, fallbackFrom: chat.fallbackFrom) } ?? "Default")
+                .font(.mono(11)).padding(.horizontal, 10).frame(height: 28)
+                .overlay(Rectangle().strokeBorder(Color.btLine, lineWidth: 1))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .foregroundStyle(Color.btInk)
+        .fixedSize()
+        .disabled(chat.isSending)
+        .accessibilityLabel("Who answers")
     }
 }

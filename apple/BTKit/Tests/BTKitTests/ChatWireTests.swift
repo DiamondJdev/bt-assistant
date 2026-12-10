@@ -109,4 +109,40 @@ struct ChatWireTests {
             == "Conversation not found")
         #expect(ChatServerError(status: 500, body: Data("oops".utf8)).message == "BT server error (500).")
     }
+
+    // MARK: Provider switching
+
+    private static let readyCodex = ProviderStatus(key: "codex", installed: true, version: "0.175.0", signedIn: true,
+                                                   accountLabel: "plus", status: "ready", resetAt: nil, message: nil)
+    private static let codexJSON = #"{"key":"codex","installed":true,"version":"0.175.0","signed_in":true,"account_label":"plus","status":"ready"}"#
+
+    @Test func sessionFrameCarriesTheConversationProvider() throws {
+        let json = #"{"type":"session","session_id":"s1","provider":"codex","fallback_from":"claude","providers":["# + Self.codexJSON + #"],"requests":[]}"#
+        #expect(try frame(json) == .session(id: "s1", provider: "codex", fallbackFrom: "claude", providers: [Self.readyCodex]))
+    }
+
+    @Test func decodesProvidersAndFallbackFrames() throws {
+        #expect(try frame(#"{"type":"providers","providers":["# + Self.codexJSON + #"]}"#) == .providers([Self.readyCodex]))
+        #expect(try frame(#"{"type":"fallback","from":"claude","to":"codex","kind":"usage_limit","reset_at":1796331600}"#)
+            == .fallback(from: "claude", to: "codex", kind: "usage_limit", resetAt: Date(timeIntervalSince1970: 1796331600)))
+        #expect(try frame(#"{"type":"fallback","from":"claude","to":"codex","kind":"auth"}"#)
+            == .fallback(from: "claude", to: "codex", kind: "auth", resetAt: nil))
+    }
+
+    @Test func doneAndErrorCarryProviderDetails() throws {
+        #expect(try frame(#"{"type":"done","text":"Hi","compute":"codex","provider":"codex","fallback_from":"claude","tools_used":[]}"#)
+            == .done(text: "Hi", compute: "codex", toolsUsed: [], provider: "codex", fallbackFrom: "claude"))
+        let error = #"{"type":"error","message":"Claude and Codex are both unavailable.","failures":[{"provider":"claude","kind":"usage_limit","message":"Claude's usage limit was reached.","reset_at":1796331600},{"provider":"codex","kind":"auth","message":"Codex is signed out."}]}"#
+        #expect(try frame(error) == .error("Claude and Codex are both unavailable.", failures: [
+            ProviderFailure(provider: "claude", kind: "usage_limit", message: "Claude's usage limit was reached.",
+                            resetAt: Date(timeIntervalSince1970: 1796331600)),
+            ProviderFailure(provider: "codex", kind: "auth", message: "Codex is signed out.", resetAt: nil),
+        ]))
+    }
+
+    @Test func messageEncodesProviderOnlyWhenSet() throws {
+        #expect(try object(.message(text: "Hi", context: nil, provider: "codex"))
+            == ["type": "message", "text": "Hi", "provider": "codex"] as NSDictionary)
+        #expect(try object(.message(text: "Hi", context: nil)) == ["type": "message", "text": "Hi"] as NSDictionary)
+    }
 }
