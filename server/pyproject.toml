@@ -36,3 +36,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["bt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

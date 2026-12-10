@@ -34,3 +34,14 @@ def test_fixture_keeps_protocol_and_scrubs_private_values():
 	assert lines[4] == {'replay': 'expect_reply', 'id': 7}
 	assert lines[5]['params']['turn']['id'] == lines[2]['params']['turnId']
 	assert len(lines) == 6
+
+
+def test_any_uuid_is_replaced_whatever_its_key():
+	real = '01a26141-af3e-73d2-b61d-a63627c734a2'
+	tapped = [
+		('out', {'id': 1, 'method': 'turn/start', 'params': {}}),
+		('in', {'id': 1, 'result': {'turn': {'id': 'real-turn', 'rootTurnId': real, 'status': 'inProgress'}}}),
+	]
+	text = json.dumps(recorder.to_fixture(tapped))
+	assert real not in text
+	assert '00000000-0000-7000-8000-' in text

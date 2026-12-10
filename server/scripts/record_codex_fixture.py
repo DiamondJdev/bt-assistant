@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -41,10 +42,11 @@ SERVER_REQUESTS = {
 SKIPPED_REQUESTS = {"initialize", "account/read", "account/rateLimits/read"}
 SCRUB_KEYS = {
 	"email", "userId", "accountId", "userCode", "verificationUrl", "codexHome", "userAgent", "cwd", "path",
-	"installationId", "environmentId", "preview", "message", "command", "reason", "grantRoot",
+	"installationId", "environmentId", "planType", "preview", "message", "command", "reason", "grantRoot",
 }
 ID_KEYS = {"threadId", "turnId", "itemId", "loginId", "requestId"}
 ITEM_FIELDS = ("type", "id", "status", "server", "tool")
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 class Scrubber:
@@ -73,6 +75,8 @@ class Scrubber:
 			return [self(v, key) for v in value]
 		if isinstance(value, str) and (key in SCRUB_KEYS or value.startswith(("/", "~"))):
 			return "<scrubbed>"
+		if isinstance(value, str):
+			return UUID.sub(lambda m: self.fixed(m.group()), value)
 		return value
 
 
