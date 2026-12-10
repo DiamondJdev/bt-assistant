@@ -169,7 +169,7 @@ struct BTComposer: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Insert \(chip)")
                 }
-                if let chat = liveChat, let options = switchOptions(chat) {
+                if let chat = liveChat, let options = chat.switchOptions {
                     Spacer()
                     BTProviderMenu(chat: chat, options: options)
                 }
@@ -202,12 +202,6 @@ struct BTComposer: View {
     }
 
     private var liveChat: ChatModel? { store.btIsLive ? store.chat : nil }
-
-    /// Both subscriptions, in server order; nil (no switch) in local mode or before the server lists them.
-    private func switchOptions(_ chat: ChatModel) -> [ProviderStatus]? {
-        let options = chat.providers.filter { ["claude", "codex"].contains($0.key) }
-        return options.count == 2 ? options : nil
-    }
 
     private func send() {
         if let chat = store.chat, store.btIsLive {

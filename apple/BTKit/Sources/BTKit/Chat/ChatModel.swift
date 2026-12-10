@@ -40,7 +40,8 @@ public final class ChatModel {
     public private(set) var memories: [ServerMemory] = []
     public var selectedSessionID: String? {
         didSet {
-            guard selectedSessionID != oldValue else { return }
+            // A new chat getting its id is still the same conversation.
+            guard selectedSessionID != oldValue, oldValue != nil else { return }
             // The provider frames described the old conversation.
             framed = (nil, nil)
             picked = nil
@@ -61,6 +62,14 @@ public final class ChatModel {
     public var fallbackFrom: String? {
         if picked != nil { return nil }
         return framed.provider != nil ? framed.fallbackFrom : currentSummary?.fallbackFrom
+    }
+
+    /// Both subscriptions, in server order, for the composer switch; nil when there is nothing to switch.
+    public var switchOptions: [ProviderStatus]? {
+        // Local mode lists ollama, and every turn goes to it whatever the switch says.
+        if provider == "ollama" || providers.contains(where: { $0.key == "ollama" }) { return nil }
+        let options = providers.filter { ["claude", "codex"].contains($0.key) }
+        return options.count == 2 ? options : nil
     }
 
     /// Switches the conversation's provider from the next message on.
@@ -375,6 +384,8 @@ public final class ChatModel {
             clearApprovals()
             await loadSessions()
         case .error(let message, let turnID, let metrics, let resetAt, let failures):
+            // A fallback that then failed too did not answer.
+            notice = nil
             #if BT_DIAGNOSTICS
             if let diagnosticTurnID, turnID == diagnosticTurnID, let metrics {
                 DiagnosticsRecorder.shared.update(turnID: diagnosticTurnID, metrics: metrics)
@@ -425,6 +436,9 @@ public final class ChatModel {
         turns = []
         streamingText = nil
         errorMessage = nil
+        picked = nil
+        framed = (nil, nil)
+        notice = nil
     }
 
     #if BT_DIAGNOSTICS

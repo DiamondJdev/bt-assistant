@@ -571,6 +571,50 @@ struct ChatModelTests {
         try await waitUntil { model.providers.map(\.key) == ["claude", "codex"] }
     }
 
+    private static func ready(_ key: String) -> ProviderStatus {
+        ProviderStatus(key: key, installed: true, version: nil, signedIn: true, accountLabel: nil, status: "ready", resetAt: nil, message: nil)
+    }
+
+    @Test func localModeHasNoSwitch() async throws {
+        api.statuses = ["claude", "codex", "ollama"].map(Self.ready)
+        let model = makeModel()
+        try await waitUntil { model.providers.count == 3 }
+        #expect(model.switchOptions == nil)
+    }
+
+    @Test func bothSubscriptionsGiveASwitch() async throws {
+        api.statuses = ["claude", "codex"].map(Self.ready)
+        let model = makeModel()
+        try await waitUntil { model.providers.count == 2 }
+        #expect(model.switchOptions?.map(\.key) == ["claude", "codex"])
+    }
+
+    @Test func failureAfterAFallbackClearsTheNotice() async throws {
+        let model = makeModel()
+        let socket = await sendHi(model)
+        socket.push(.fallback(from: "claude", to: "codex", kind: "auth", resetAt: nil))
+        try await waitUntil { model.notice != nil }
+        socket.push(.error("Claude and Codex are both unavailable."))
+        try await waitUntil { model.streamingText == nil }
+        #expect(model.notice == nil)
+    }
+
+    @Test func pickOnANewChatSurvivesTheSessionFrame() async throws {
+        let model = makeModel()
+        model.choose("codex")
+        let socket = await sendHi(model)
+        socket.push(.session(id: "s9", provider: "claude"))
+        try await waitUntil { model.selectedSessionID == "s9" }
+        #expect(model.provider == "codex")
+    }
+
+    @Test func openingAnotherConversationDropsAPick() async {
+        let model = makeModel()
+        model.choose("codex")
+        await model.select("s1")
+        #expect(model.provider == nil)
+    }
+
     @Test func providersFrameMergesByKey() async throws {
         let model = makeModel()
         let socket = await sendHi(model)
