@@ -21,13 +21,15 @@ The systemd unit itself is not shipped from this repo — it lives in the host's
    BT_OLLAMA_MODEL=qwen3:8b
    BT_WHISPER_DEVICE=cpu
    BT_WHISPER_COMPUTE=int8
-   # Answers through Ollama instead of Claude (required for voice):
+   # Provider for new conversations, claude (default) or codex:
+   # BT_PROVIDER=claude
+   # Answers through Ollama instead of Claude or Codex (required for voice):
    # BT_LOCAL=1
    # Lets outside agents use /mcp (32+ characters):
    # BT_MCP_TOKEN=
    ```
 
-   Install the selected Ollama model before starting BT. Whisper's faster-whisper backend uses CPU or CUDA; an AMD GPU used by Ollama does not automatically accelerate Whisper. The first voice startup downloads Whisper, Piper and VAD assets into the service's writable cache. Allow network access during this setup.
+   Install the provider CLIs before starting BT (see [Providers](#providers)), and the selected Ollama model if you use one. Whisper's faster-whisper backend uses CPU or CUDA; an AMD GPU used by Ollama does not automatically accelerate Whisper. The first voice startup downloads Whisper, Piper and VAD assets into the service's writable cache. Allow network access during this setup.
 
 3. Enable the service in the host's NixOS configuration (module and options are host-specific; see that repo for `services.bt-assistant.*`):
 
@@ -51,19 +53,19 @@ The systemd unit itself is not shipped from this repo — it lives in the host's
 
    The macOS app uses the same HTTPS address: enter it under BT › Settings. Its chat socket, `/chat/ws`, goes through the same Serve port, so no extra port is needed.
 
-5. Test typed chat and a foreground voice session from each device. Restart BT, reopen the browser, and confirm the conversation is restored. Check readiness with an authenticated `GET /ready`. It returns 503 only when the database can't be read or the active provider isn't usable: with Claude, the `claude` CLI isn't installed; with `BT_LOCAL=1`, Ollama is unreachable or the model is missing. A signed-out Claude CLI still returns 200, and its status shows in the `providers` field. Run a 24-hour trial before depending on the service daily.
+5. Test typed chat and a foreground voice session from each device. Restart BT, reopen the browser, and confirm the conversation is restored. Check readiness with `GET /ready`. It checks the provider in `BT_PROVIDER` (Ollama with `BT_LOCAL=1`) and returns 503 only when the database can't be read or that provider isn't usable: its CLI (`claude` or `codex`) isn't installed, or Ollama is unreachable or missing the model. A signed-out CLI still returns 200, and its status shows in the `providers` field. `GET /providers` shows both subscriptions. Run a 24-hour trial before depending on the service daily.
 
 The browser microphone needs HTTPS or localhost. iOS background/lock-screen listening and wake words are outside this release. Denying microphone permission leaves typed chat available. Every device that can reach BT sees every conversation; this is not a multi-user service. To revoke a device, remove its tailnet access.
 
-## Upgrading to Claude
+## Providers
 
-Text chat now answers through the owner's Claude subscription by default. Before deploying this release on a host that ran the OpenAI build:
+Text chat runs on the owner's subscriptions. BT uses no API keys and refuses to start while `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `OPENAI_API_KEY` is set, so keep all three out of `bt.env` and the service environment. A host that keeps voice, or should stay on Ollama, sets `BT_LOCAL=1` and needs neither CLI.
 
-1. Remove `OPENAI_API_KEY` from `/etc/bt-assistant/bt.env`. BT refuses to start while `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set.
-2. If the host keeps voice or should stay on Ollama, add `BT_LOCAL=1` and stop here.
-3. Otherwise install the `claude` CLI where the service can run it (set `BT_CLAUDE_BIN` if it isn't on the service's `PATH`). Then sign in as the service user with `claude auth login`.
+Each conversation answers through Claude or Codex, and BT falls back to the other one when the first fails before any output. Install and sign in to both so the fallback has somewhere to go. `BT_PROVIDER` only picks the provider for new conversations.
 
-Claude sessions run in `BT_CLAUDE_CWD`. By default that's a `claude-home` folder next to the database, so it lands in the service's writable state directory and survives each release. Set `BT_CLAUDE_CWD` only to put it somewhere else.
+Claude: install the `claude` CLI where the service can run it (set `BT_CLAUDE_BIN` if it isn't on the service's `PATH`), then sign in as the service user with `claude auth login`. Claude sessions run in `BT_CLAUDE_CWD`. By default that's a `claude-home` folder next to the database, so it lands in the service's writable state directory and survives each release. Set `BT_CLAUDE_CWD` only to put it somewhere else.
+
+Codex: install the pinned CLI, 0.175.0 (`npm install -g @openai/codex@0.175.0`), where the service can run it, and set `BT_CODEX_BIN` if it isn't on the service's `PATH`. BT starts one `codex app-server` with `CODEX_HOME` set to a `codex-home` folder next to the database, so the service user's `~/.codex` is never read. Sign in from the Codex section of the Mac app's settings once BT is running. It shows a code and a link to enter it on, and the sign-in lands in that `codex-home`. Codex's working folder, `codex-work`, sits beside it. The app-server reaches BT's tools at `/mcp` on `BT_HOST` and `BT_PORT`.
 
 ## Updates
 
@@ -98,7 +100,7 @@ To restore, stop BT and keep a copy of the current database and any WAL/SHM file
 
 Run one Uvicorn process. Conversation leases and voice capacity live in that process; adding workers would bypass them. A busy conversation returns HTTP 409 rather than mixing two devices' turns. Failed chat input remains in history and the client keeps the draft so you can retry deliberately.
 
-Voice streams locally and falls back to cloud if the provider fails before producing response text. A failure after text starts surfaces an error instead of replaying an answer you have partly heard. Voice models are prepared during startup; after disconnect they are loaded in a background thread for the next connection. Reconnect can therefore take several seconds. The client mutes microphone transmission until you hold the talk button and never resumes recording automatically after a network interruption.
+Voice streams through local Ollama only and never falls back to a subscription. A failure surfaces an error instead of replaying an answer you have partly heard. Voice models are prepared during startup; after disconnect they are loaded in a background thread for the next connection. Reconnect can therefore take several seconds. The client mutes microphone transmission until you hold the talk button and never resumes recording automatically after a network interruption.
 
 Keep `BT_DEVUI=0` in production. The `/` client works without developer routes. The old standalone dashboard is for localhost development; BT rejects cross-origin requests, so the dashboard cannot reach a remote server.
 
