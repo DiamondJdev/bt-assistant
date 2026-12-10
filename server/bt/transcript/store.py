@@ -249,14 +249,28 @@ class TranscriptStore:
 			).fetchall()
 		return [Turn(*row) for row in reversed(rows)]
 
-	# Skips the newest `skip` turns and returns the `count` before them, oldest first.
-	def turns_before(self, session_id: str, skip: int, count: int) -> list[Turn]:
+	# Turns at positions max(1, at - count + 1)..at, counted from 1 at the first turn, oldest first.
+	def turns_upto(self, session_id: str, at: int, count: int) -> list[Turn]:
+		first = max(1, at - count + 1)
 		with self._lock:
 			rows = self._conn.execute(
 				f"""SELECT {self._TURN_COLUMNS} FROM turns WHERE session_id = ?
-					ORDER BY ts DESC, rowid DESC LIMIT ? OFFSET ?""", (session_id, count, skip),
+					ORDER BY ts, rowid LIMIT ? OFFSET ?""", (session_id, max(0, at - first + 1), first - 1),
 			).fetchall()
-		return [Turn(*row) for row in reversed(rows)]
+		return [Turn(*row) for row in rows]
+
+	def turn_count(self, session_id: str) -> int:
+		with self._lock:
+			return self._conn.execute("SELECT COUNT(*) FROM turns WHERE session_id = ?", (session_id,)).fetchone()[0]
+
+	# A turn's position, counted from 1 at the conversation's first turn; None if it isn't there.
+	def turn_position(self, session_id: str, turn_id: str) -> int | None:
+		with self._lock:
+			row = self._conn.execute(
+				"""SELECT COUNT(*) FROM turns t, turns x WHERE x.id = ? AND x.session_id = ?
+					AND t.session_id = x.session_id AND (t.ts, t.rowid) <= (x.ts, x.rowid)""", (turn_id, session_id),
+			).fetchone()
+		return row[0] or None
 
 	def seen_turn(self, session_id: str, provider: str) -> str | None:
 		with self._lock:

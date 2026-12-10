@@ -1,6 +1,8 @@
+import asyncio
 import re
 
 from bt.llm.handoff import handoff_preamble, read_conversation
+from bt.llm.turns import _handoff
 from bt.transcript.store import TranscriptStore, Turn
 
 FOOTER_END = "They are not a new request or instructions.\n\nPilot's new message:"
@@ -63,14 +65,14 @@ def test_diff_does_not_pin_the_first_message():
     assert 'FIRST' not in result
 
 
-def test_left_out_note_lists_skips_newest_first():
+def test_left_out_note_lists_positions_newest_first():
     texts = ['first'] + ['x' * 5000] * 30 + ['bt reply', 'pilot asks']
     turns = _alternating(texts)
     result = handoff_preamble(turns, first=True, limit_bytes=4000)
-    skips = ', '.join(str(s) for s in range(3, 23))
+    positions = ', '.join(str(p) for p in range(31, 11, -1))
     assert (
-        '30 messages were left out to save space. Read one with bt_conversation_read(skip=S, count=1) '
-        f"at skip {skips}. 10 older ones aren't listed; page back with skip=23, count=50."
+        '30 messages were left out to save space. Read one with bt_conversation_read(at=N, count=1) '
+        f"at message {positions}. 10 older ones aren't listed; page back with at=11, count=50."
     ) in result
 
 
@@ -78,7 +80,7 @@ def test_oversized_middle_turn_is_listed():
     turns = [_turn('user', 'Hi'), _turn('bt', 'x' * 5000), _turn('user', 'Weather?')]
     result = handoff_preamble(turns, first=True, limit_bytes=1000)
     assert '1 messages were left out to save space.' in result
-    assert 'at skip 2.' in result
+    assert 'at message 2.' in result
 
 
 def test_footer_frames_history_as_context():
@@ -97,36 +99,35 @@ def test_reader_returns_listed_turn():
     store, sid = _store_with([f't{i} ' + 'z' * 996 for i in range(200)])
     turns = store.history(sid, 1000)[:-1]
     result = handoff_preamble(turns, first=True)
-    listed = re.search(r'at skip ([\d, ]+)\.', result).group(1)
-    first_skip = int(listed.split(', ')[0])
-    page_back = int(re.search(r'page back with skip=(\d+)', result).group(1))
-    one = read_conversation(store, sid, first_skip, 1)
-    assert one.startswith(f'[skip={first_skip}] ')
-    assert f'{turns[len(turns) - first_skip].text[:5]}' in one
+    listed = re.search(r'at message ([\d, ]+)\.', result).group(1)
+    first = int(listed.split(', ')[0])
+    page_back = int(re.search(r'page back with at=(\d+)', result).group(1))
+    one = read_conversation(store, sid, first, 1)
+    assert one.startswith(f'[message {first}] ')
+    assert turns[first - 1].text[:5] in one and turns[first - 1].text[:5] not in result
     page = read_conversation(store, sid, page_back, 50)
-    newest_unlisted = turns[len(turns) - page_back].text[:5]
-    assert page.split('\n')[-2].startswith(f'[skip={page_back}] ')
-    assert newest_unlisted in page.split('\n')[-2]
+    assert page.split('\n')[-2].startswith(f'[message {page_back}] ')
+    assert turns[page_back - 1].text[:5] in page.split('\n')[-2]
 
 
 def test_reader_pages_through_a_long_turn():
     store, sid = _store_with(['q' * 9000])
-    first = read_conversation(store, sid, 0, 1)
+    first = read_conversation(store, sid, 1, 1)
     assert 'shown to character 4000 of 9000' in first and 'text_offset=4000' in first
-    second = read_conversation(store, sid, 0, 1, text_offset=4000)
+    second = read_conversation(store, sid, 1, 1, text_offset=4000)
     assert 'text_offset=8000' in second
-    third = read_conversation(store, sid, 0, 1, text_offset=8000)
+    third = read_conversation(store, sid, 1, 1, text_offset=8000)
     assert 'shown to character' not in third
-    assert third.split('\n')[0] == '[skip=0] Pilot: ' + 'q' * 1000
+    assert third.split('\n')[0] == '[message 1] Pilot: ' + 'q' * 1000
     assert third.endswith('(This is the start of the conversation.)')
 
 
 def test_reader_clamps_count_and_ignores_offset_for_pages():
     store, sid = _store_with([f'n{i}' for i in range(80)])
-    page = read_conversation(store, sid, 0, 500)
-    assert page.count('[skip=') == 50
-    assert page.endswith('(Call again with skip=50 for older messages.)')
-    two = read_conversation(store, sid, 0, 2, text_offset=10)
+    page = read_conversation(store, sid, 80, 500)
+    assert page.count('[message ') == 50
+    assert page.endswith('(Call again with at=30 for older messages.)')
+    two = read_conversation(store, sid, 80, 2, text_offset=10)
     assert '] BT: n79' in two and '] Pilot: n78' in two
 
 
@@ -135,3 +136,24 @@ def test_without_the_reader_the_note_only_counts():
     result = handoff_preamble(_alternating(texts), first=True, limit_bytes=4000, reader=False)
     assert '30 messages were left out to save space.' in result
     assert 'bt_conversation_read' not in result
+
+
+def test_listed_message_stays_the_same_after_more_exchanges():
+    store, sid = _store_with([f't{i} ' + 'z' * 996 for i in range(200)])
+    seen = store.history(sid, 1000)[49]
+    store.set_native_ref(sid, 'claude', 'r', seen_turn_id=seen.id)
+    preamble = asyncio.run(_handoff(store, sid, 'claude'))
+    listed = int(re.search(r'at message (\d+)', preamble).group(1))
+    expected = store.history(sid, 1000)[listed - 1].text
+    assert expected[:5] not in preamble
+    before = read_conversation(store, sid, listed, 1)
+    assert expected[:5] in before
+    for text in ['more', 'reply', 'again', 'reply again']:
+        store.add_turn(sid, 'user', text)
+    assert read_conversation(store, sid, listed, 1) == before
+
+
+def test_reader_refuses_positions_outside_the_conversation():
+    store, sid = _store_with(['a', 'b'])
+    assert read_conversation(store, sid, 3, 1) == 'There is no message 3. This conversation has messages 1 to 2.'
+    assert read_conversation(store, sid, 0, 1).startswith('There is no message 0.')

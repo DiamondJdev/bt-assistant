@@ -300,4 +300,7 @@ async def _handoff(store: TranscriptStore, session_id: str, key: str) -> str | N
 	seen = await asyncio.to_thread(store.seen_turn, session_id, key)
 	# The byte budget trims; the row limit only bounds the read.
 	unseen = await asyncio.to_thread(store.turns_after, session_id, seen, PREAMBLE_TURNS)
-	return handoff_preamble(unseen[:-1], first=seen is None, reader=get_config().tools_enabled)
+	if len(unseen) < 2:
+		return None
+	start = await asyncio.to_thread(store.turn_position, session_id, unseen[0].id)
+	return handoff_preamble(unseen[:-1], first=seen is None, start=start or 1, reader=get_config().tools_enabled)

@@ -165,5 +165,5 @@ def test_conversation_catalog_reads_only_its_own_conversation(client, db, monkey
     db.add_turn(other, 'user', 'other secret')
     token = TOKENS.issue(mine)
     assert 'bt_conversation_read' in tools(client, token)
-    result = text(call(client, token, 'bt_conversation_read', {'skip': 0, 'count': 50}))
+    result = text(call(client, token, 'bt_conversation_read', {'at': 1, 'count': 50}))
     assert 'mine says hello' in result and 'other secret' not in result
