@@ -268,3 +268,13 @@ async def test_malformed_messages_do_not_stop_the_reader(monkeypatch, tmp_path):
 	await until(lambda: sink.notes)
 	assert server._process.returncode is None
 	await server.close()
+
+
+def test_default_argv_turns_off_codex_tools_beyond_bt(monkeypatch):
+	# BT's tools reach Codex only through /mcp; ChatGPT apps, plugins, browser and computer use stay off.
+	from bt.llm.codex_rpc import default_argv
+	argv = default_argv()
+	assert argv[1] == 'app-server'
+	overrides = [argv[i + 1] for i, a in enumerate(argv) if a == '-c']
+	for feature in ('apps', 'plugins', 'browser_use', 'computer_use', 'image_generation'):
+		assert f'features.{feature}=false' in overrides

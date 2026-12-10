@@ -47,8 +47,15 @@ class ThreadSink(Protocol):
 	def on_exit(self) -> None: ...
 
 
+# Codex features that would hand the model tools other than BT's own /mcp server.
+_DISABLED_FEATURES = ("apps", "plugins", "browser_use", "computer_use", "image_generation")
+
+
 def default_argv() -> list[str]:
-	return [get_config().codex_bin, "app-server", "-c", "thread_unload_delay_secs=0"]
+	argv = [get_config().codex_bin, "app-server", "-c", "thread_unload_delay_secs=0"]
+	for feature in _DISABLED_FEATURES:
+		argv += ["-c", f"features.{feature}=false"]
+	return argv
 
 
 def _bt_version() -> str:
