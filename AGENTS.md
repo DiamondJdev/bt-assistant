@@ -22,6 +22,7 @@ Paths below are relative to `server/`.
 | `bt/llm/codex.py`, `bt/llm/codex_rpc.py` | `CodexProvider` (one Codex thread per conversation) and the one `codex app-server` process (JSON-RPC over stdio) |
 | `bt/llm/codex_login.py`, `bt/gateway/providers.py` | Codex device-code sign-in and its `/providers/codex/login` routes |
 | `bt/llm/sessions.py` | `SESSIONS`: one live provider session per conversation |
+| `bt/llm/handoff.py` | What a provider gets of turns it hasn't seen (per-provider markers, 64 KB budget) and the `bt_conversation_read` tool |
 | `bt/llm/status.py` | `STATUS`: provider readiness from the CLI, cached |
 | `bt/llm/tool_catalog.py`, `bt/llm/tokens.py` | One conversation's tools for every MCP server; `/mcp` bearer tokens |
 | `bt/approvals.py` | `APPROVALS`: saved approval requests, live waits and queued agent calls |
@@ -44,6 +45,8 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - `swift test --package-path apple/BTKit` failing in CodeSign with "resource fork, Finder information, or similar detritus not allowed": macOS keeps adding a FinderInfo xattr under `~/Documents`. Build outside it: add `--scratch-path /tmp/btkit-build`.
 - EventKit gives an occurrence a new `calendarItemIdentifier` when it's edited alone (`.thisEvent`) and gives later occurrences a new one after a `.futureEvents` split. Find events again by identifier plus occurrence date after every save; never keep identifiers across edits.
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
+- `answer_turn` stores the reply and moves the provider's marker; callers must not add the `bt` turn again.
+- `BT_PROVIDER` is only the default for new conversations; the stored `sessions.provider` wins. A message's `provider` field or an "ask Codex …" opener changes it; a usage-limit or sign-out failure before any output falls back to the other subscription and moves the conversation there.
 - Claude sessions must keep `setting_sources=[]` and `tools=[]`, or the owner's own Claude Code settings and built-in tools load into BT.
 - Codex's app-server runs with `CODEX_HOME=<state dir>/codex-home`; sign in there through BT, never with the owner's `~/.codex`. Tests block the real `codex` through `BT_CODEX_BIN` and replay `tests/fixtures/codex/` through `tests/fakes/codex`.
 - Tests block the real `claude` binary through `BT_CLAUDE_BIN`; record new fixtures with `scripts/record_claude_fixture.py` and scrub them before committing.
