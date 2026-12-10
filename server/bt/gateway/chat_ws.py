@@ -17,6 +17,7 @@ from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationEr
 from bt.approvals import APPROVALS, Decision, RequestRow
 from bt.config import CONFIG
 from bt.llm import turns
+from bt.llm.handoff import READ_TOOL
 from bt.llm.provider import Conversation, TurnFailed, TurnIO
 from bt.llm.status import STATUS
 from bt.llm.telemetry import TurnMetrics
@@ -133,7 +134,7 @@ def _frame_error(exc: ValidationError) -> str:
 
 # Returns the reason the list is unusable, or None.
 def _tools_problem(tools: list[ClientTool]) -> str | None:
-	server = {t["function"]["name"] for t in openai_tools()}
+	server = {t["function"]["name"] for t in openai_tools()} | {READ_TOOL}
 	seen: set[str] = set()
 	for t in tools:
 		if not TOOL_NAME.match(t.name):

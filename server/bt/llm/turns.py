@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from bt.approvals import APPROVALS
 from bt.config import get_config
 from bt.llm import sessions
-from bt.llm.handoff import history_preamble
+from bt.llm.handoff import handoff_preamble
 from bt.llm.provider import Conversation, Failure, Session, TextDelta, ToolItem, TurnEnd, TurnFailed, TurnInput, TurnIO
 from bt.personality.system_prompt import recent_user_text, turn_note
 from bt.transcript.store import TranscriptStore, get_store
@@ -157,4 +157,4 @@ async def answer_turn(
 async def _preamble(store: TranscriptStore, session_id: str) -> str | None:
 	# The byte budget trims; the row limit only bounds the read.
 	earlier = await asyncio.to_thread(store.history, session_id, PREAMBLE_TURNS)
-	return history_preamble(earlier[:-1])
+	return handoff_preamble(earlier[:-1], first=True)

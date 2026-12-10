@@ -43,9 +43,9 @@ def _tools(caller: Caller) -> list[CatalogTool]:
 	sid = caller.session_id or ""
 	live = turns.LIVE.get(sid)
 	if live is None:
-		return catalog(default_context(sid, "text"), (), TurnIO)
+		return catalog(default_context(sid, "text"), (), TurnIO, conversation_tool=True)
 	conv, io = live
-	return catalog(conv.ctx, conv.client_tools, lambda: io)
+	return catalog(conv.ctx, conv.client_tools, lambda: io, conversation_tool=True)
 
 
 def _request_caller(ctx: Any) -> Caller:

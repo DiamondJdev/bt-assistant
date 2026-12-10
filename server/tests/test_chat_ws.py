@@ -594,3 +594,12 @@ def test_decision_for_an_unknown_id_is_an_error(client, requests_db):
         assert ws.receive_json() == {'type': 'error', 'message': 'That request was already answered.'}
         ws.send_json({'type': 'decision', 'request_id': 'nope', 'decision': 'maybe'})
         assert ws.receive_json()['type'] == 'error'
+
+
+def test_client_tool_cannot_shadow_the_reader(client, monkeypatch):
+    _install(monkeypatch, _reply('Hi.'))
+    tool = {'name': 'bt_conversation_read', 'description': '', 'parameters': {'type': 'object', 'properties': {}}}
+    with client.websocket_connect('/chat/ws') as ws:
+        ws.receive_json()
+        ws.send_json({'type': 'hello', 'tools': [tool]})
+        assert ws.receive_json()['message'] == 'Tools were rejected: bt_conversation_read is already a server tool.'

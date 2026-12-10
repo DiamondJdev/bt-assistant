@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -9,8 +10,10 @@ from typing import Any
 from uuid import uuid4
 
 from bt.approvals import APPROVALS
+from bt.llm.handoff import READ_MAX_COUNT, READ_TOOL, read_conversation
 from bt.llm.provider import TurnIO
 from bt.tools.registry import ToolContext, ToolSpec, load_builtins, run_tool, specs
+from bt.transcript.store import get_store
 
 SUMMARY_CHARS = 500
 VALUE_CHARS = 80
@@ -48,11 +51,42 @@ def _client_tool(declared: dict[str, Any], io: Callable[[], TurnIO]) -> CatalogT
 	return CatalogTool(name, fn.get("description", ""), schema, False, run)
 
 
-def catalog(ctx: ToolContext | None, client_tools: Sequence[dict[str, Any]], io: Callable[[], TurnIO]) -> list[CatalogTool]:
+READ_SCHEMA = {
+	"type": "object",
+	"properties": {
+		"skip": {"type": "integer", "minimum": 0, "description": "How many newer messages to skip; 0 is the newest."},
+		"count": {"type": "integer", "minimum": 1, "maximum": READ_MAX_COUNT, "description": "How many messages to read."},
+		"text_offset": {"type": "integer", "minimum": 0, "description": "Where to continue a long message (count=1 only)."},
+	},
+	"required": ["skip", "count"],
+}
+
+
+# Reads only the caller's own conversation; the id comes from the context, never from arguments.
+def _reader_tool(session_id: str) -> CatalogTool:
+	async def run(args: dict[str, Any]) -> str:
+		try:
+			skip, count, offset = int(args["skip"]), int(args["count"]), int(args.get("text_offset", 0))
+		except (KeyError, TypeError, ValueError):
+			return "skip and count must be whole numbers."
+		return await asyncio.to_thread(read_conversation, get_store(), session_id, skip, count, offset)
+
+	description = "Read earlier messages of this conversation from BT's transcript, by position."
+	return CatalogTool(READ_TOOL, description, READ_SCHEMA, False, run, ("skip", "count"))
+
+
+def catalog(
+	ctx: ToolContext | None,
+	client_tools: Sequence[dict[str, Any]],
+	io: Callable[[], TurnIO],
+	*,
+	conversation_tool: bool = False,
+) -> list[CatalogTool]:
 	if ctx is None:
 		return []
 	load_builtins()
-	return [_registry_tool(s, ctx) for s in specs()] + [_client_tool(t, io) for t in client_tools]
+	reader = [_reader_tool(ctx.session_id)] if conversation_tool else []
+	return [_registry_tool(s, ctx) for s in specs()] + reader + [_client_tool(t, io) for t in client_tools]
 
 
 def _short(value: Any) -> str:
