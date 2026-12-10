@@ -13,7 +13,6 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-SERVER_DIR = Path(__file__).resolve().parent.parent
 
 
 def prepare_env() -> Path:
@@ -26,8 +25,10 @@ def prepare_env() -> Path:
 	os.environ["BT_PORT"] = str(port)
 	os.environ["BT_PROVIDER"] = "codex"
 	os.environ.pop("BT_LOCAL", None)
-	# codex-home is found beside the database, so the database file sits in server/ (and is removed after).
-	os.environ["BT_DB_PATH"] = str(SERVER_DIR / f".bt-codex-{port}.sqlite3")
+	# codex-home is found beside the database, so the throwaway database sits beside the configured one
+	# (server/ on a dev machine, /data in the pod) and is removed after.
+	state_dir = Path(os.environ.get("BT_DB_PATH", "bt.sqlite3")).resolve().parent
+	os.environ["BT_DB_PATH"] = str(state_dir / f".bt-codex-{port}.sqlite3")
 	os.environ["BT_MEMORY_DIR"] = str(tmp / "memory")
 	return tmp
 
