@@ -151,3 +151,19 @@ def test_queued_summary_keeps_identifying_fields_and_hides_the_id(client, db):
     assert len(row.summary) <= 500
     # The agent must not learn an id it could answer itself.
     assert row.id not in text(result)
+
+
+def test_agent_catalog_has_no_conversation_reader(client):
+    assert 'bt_conversation_read' not in tools(client, AGENT)
+
+
+def test_conversation_catalog_reads_only_its_own_conversation(client, db, monkeypatch):
+    from bt.transcript import store as store_mod
+    monkeypatch.setattr(store_mod, '_STORE', db)
+    mine, other = db.new_session(), db.new_session()
+    db.add_turn(mine, 'user', 'mine says hello')
+    db.add_turn(other, 'user', 'other secret')
+    token = TOKENS.issue(mine)
+    assert 'bt_conversation_read' in tools(client, token)
+    result = text(call(client, token, 'bt_conversation_read', {'skip': 0, 'count': 50}))
+    assert 'mine says hello' in result and 'other secret' not in result

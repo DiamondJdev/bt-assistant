@@ -19,9 +19,44 @@ enum BTLive {
     static func providerName(_ compute: String?) -> String? {
         switch compute {
         case "claude": "Claude"
+        case "codex": "Codex"
         case "openai": "OpenAI"
         case "ollama": "Ollama"
         default: nil
+        }
+    }
+
+    /// The composer switch's label: "Codex", or "Codex (fell back from Claude)".
+    static func switchLabel(provider: String, fallbackFrom: String?) -> String {
+        let name = providerName(provider) ?? provider
+        guard let fallbackFrom else { return name }
+        return "\(name) (fell back from \(providerName(fallbackFrom) ?? fallbackFrom))"
+    }
+
+    /// One menu item: the name, plus why it can't be picked when it isn't ready.
+    static func optionLabel(_ status: ProviderStatus, now: Date, calendar: Calendar) -> String {
+        let name = providerName(status.key) ?? status.key
+        let why: String
+        switch status.status {
+        case "ready": return name
+        case "limited":
+            why = BTFormat.resetText(status.resetAt, now: now, calendar: calendar).map { "limited until \($0.hasPrefix("at ") ? String($0.dropFirst(3)) : $0)" } ?? "limited"
+        default:
+            why = !status.installed ? "not installed" : !status.signedIn ? "signed out" : "unavailable"
+        }
+        return "\(name) · \(why)"
+    }
+
+    /// Why the other provider answered this turn. Same copy as the browser client.
+    static func fallbackNotice(from: String, to: String, kind: String, resetAt: Date?, now: Date, calendar: Calendar) -> String {
+        let from = providerName(from) ?? from
+        let to = providerName(to) ?? to
+        switch kind {
+        case "usage_limit":
+            let retry = BTFormat.resetText(resetAt, now: now, calendar: calendar).map { " Try \(from) again \($0)." } ?? ""
+            return "\(from)'s usage limit was reached, so \(to) answered.\(retry)"
+        case "auth": return "\(from) is signed out, so \(to) answered."
+        default: return "\(from) failed, so \(to) answered."
         }
     }
 

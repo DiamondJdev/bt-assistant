@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -11,8 +12,21 @@ from dataclasses import dataclass, replace
 from bt.approvals import APPROVALS
 from bt.config import get_config
 from bt.llm import sessions
-from bt.llm.handoff import history_preamble
-from bt.llm.provider import Conversation, Failure, Session, TextDelta, ToolItem, TurnEnd, TurnFailed, TurnInput, TurnIO
+from bt.llm.handoff import handoff_preamble
+from bt.llm.provider import (
+	BothUnavailable,
+	Conversation,
+	Failure,
+	Fallback,
+	Session,
+	TextDelta,
+	ToolItem,
+	TurnEnd,
+	TurnFailed,
+	TurnInput,
+	TurnIO,
+)
+from bt.llm.status import STATUS
 from bt.personality.system_prompt import recent_user_text, turn_note
 from bt.transcript.store import TranscriptStore, get_store
 
@@ -23,6 +37,10 @@ INTERRUPT_DRAIN_SECS = 5
 # Failures that can mean a stale resume ref; limits and sign-in are not.
 RETRY_KINDS = ("crashed", "other")
 PREAMBLE_TURNS = 10_000
+SWITCHABLE = ("claude", "codex")
+# Failures still there next turn move the conversation; a crash or empty reply falls back once.
+STICKY_KINDS = ("usage_limit", "auth")
+ASK = re.compile(r"^\s*ask\s+(claude|codex)\b[\s,:]", re.IGNORECASE)
 # Conversations with a turn running: /mcp finds their client tools and call_client here.
 LIVE: dict[str, tuple[Conversation, TurnIO]] = {}
 
@@ -32,6 +50,28 @@ class TurnResult:
 	text: str
 	compute: str
 	tools_used: tuple[str, ...]
+	turn_id: str = ""  # the stored reply's id, set by answer_turn
+	provider: str = ""  # the conversation's provider after this turn
+	fallback_from: str | None = None  # the conversation's fallback note after this turn
+	fell_back: Fallback | None = None  # this turn's fallback, if any
+
+
+# "Ask Codex …" / "ask Claude …" at the start of a message picks the provider for that turn only.
+def ask_override(text: str) -> str | None:
+	match = ASK.match(text)
+	return match.group(1).lower() if match else None
+
+
+# The provider for this turn, and whether a fallback from it moves the conversation.
+def choose(stored: str | None, requested: str | None, text: str) -> tuple[str, bool]:
+	cfg = get_config()
+	if cfg.local:
+		return "ollama", False
+	base = requested or stored or cfg.provider
+	override = ask_override(text)
+	if override and override != base:
+		return override, False
+	return base, True
 
 
 async def run_turn(
@@ -92,13 +132,13 @@ async def prepare_turn(
 	session_id: str, text: str, context: str | None, *, store: TranscriptStore | None = None
 ) -> TurnInput:
 	store = store or get_store()
-	await asyncio.to_thread(store.add_turn, session_id, "user", text, input_mode="text", context=context)
+	user = await asyncio.to_thread(store.add_turn, session_id, "user", text, input_mode="text", context=context)
 	history = await asyncio.to_thread(store.as_chat_messages, session_id)
 	note = turn_note(recent_user_text(history), session_id=session_id, turns=_user_turns(history), context=context)
-	return TurnInput(text, note, history)
+	return TurnInput(text, note, history, turn_id=user.id)
 
 
-# Answers through the conversation's live session, retrying once fresh when a just-resumed one fails silently.
+# Answers through the conversation's live session, stores the reply and moves the provider's marker.
 async def answer_turn(
 	session_id: str,
 	text: str,
@@ -108,36 +148,30 @@ async def answer_turn(
 	on_delta: Callable[[str], Awaitable[None]] | None,
 	*,
 	store: TranscriptStore | None = None,
+	provider: str | None = None,
 ) -> TurnResult:
 	store = store or get_store()
+	cfg = get_config()
+	if provider and not cfg.local:
+		stored, _ = await asyncio.to_thread(store.conversation_provider, session_id)
+		if provider != stored:
+			await asyncio.to_thread(store.set_conversation_provider, session_id, provider, None)
+	stored, _ = await asyncio.to_thread(store.conversation_provider, session_id)
+	key, sticky = choose(stored, provider, text)
 	turn = await prepare_turn(session_id, text, context, store=store)
 	if io.telemetry:
 		io.telemetry.history_turns = len(turn.history)
-	key = get_config().active_provider
 	manager = sessions.SESSIONS
 	LIVE[session_id] = (conv, io)
 	try:
-		session, fresh, resumed = await manager.acquire(conv, key, store=store)
-		if fresh:
-			turn = replace(turn, preamble=await _preamble(store, session_id))
-		try:
-			result = await run_turn(session, key, turn, io, on_delta)
-		except TurnFailed as exc:
-			# Only a just-resumed session that produced nothing can be a stale ref safe to replay.
-			if not resumed or exc.output or exc.failure.kind not in RETRY_KINDS:
-				raise
-			log.warning("resumed session failed, retrying fresh error_type=%s", exc.failure.kind)
-			await manager.discard(session_id, forget_ref=True, store=store)
-			session, _, _ = await manager.acquire(conv, key, store=store)
-			turn = replace(turn, preamble=await _preamble(store, session_id))
-			result = await run_turn(session, key, turn, io, on_delta)
-		if session.native_ref:
-			try:
-				await asyncio.to_thread(store.set_native_ref, session_id, key, session.native_ref)
-			except Exception as exc:
-				# The reply is done; a lost ref only means the next restart starts fresh.
-				log.warning("could not save the resume ref error_type=%s", type(exc).__name__)
-		return result
+		result, session, used, fell = await _with_fallback(store, conv, key, sticky, turn, io, on_delta)
+		if io.telemetry:
+			io.telemetry.provider = used
+		reply = await asyncio.to_thread(store.add_turn, session_id, "bt", result.text, compute=used)
+		await _save_ref(store, session_id, used, session.native_ref, reply.id)
+		now, note = await asyncio.to_thread(store.conversation_provider, session_id)
+		current = "ollama" if cfg.local else (now or cfg.provider)
+		return replace(result, turn_id=reply.id, provider=current, fallback_from=note, fell_back=fell)
 	except TurnFailed:
 		raise
 	except (Exception, asyncio.CancelledError):
@@ -154,7 +188,116 @@ async def answer_turn(
 		manager.release(session_id)
 
 
-async def _preamble(store: TranscriptStore, session_id: str) -> str | None:
+# Runs the turn on `key`; a failure before any output runs the same turn once on the other subscription.
+async def _with_fallback(
+	store: TranscriptStore,
+	conv: Conversation,
+	key: str,
+	sticky: bool,
+	turn: TurnInput,
+	io: TurnIO,
+	on_delta: Callable[[str], Awaitable[None]] | None,
+) -> tuple[TurnResult, Session, str, Fallback | None]:
+	sid = conv.session_id
+	try:
+		result, session = await _attempt(store, conv, key, turn, io, on_delta)
+		return result, session, key, None
+	except TurnFailed as exc:
+		exc.provider = key
+		owner_stopped = exc.failure.message == "interrupted"
+		if key not in SWITCHABLE or exc.output or owner_stopped:
+			raise
+		first = exc.failure
+	other = SWITCHABLE[1 - SWITCHABLE.index(key)]
+	log.warning("provider failed before output, falling back error_type=%s", first.kind)
+	# A request the failed provider left open must not outlive it.
+	APPROVALS.cancel_for(sid)
+	STATUS.invalidate(key)
+	fell = Fallback(key, other, first)
+	if io.telemetry:
+		io.telemetry.fallbacks += 1
+	if io.on_fallback:
+		await io.on_fallback(fell)
+	try:
+		result, session = await _attempt(store, conv, other, turn, io, on_delta)
+	except TurnFailed as exc:
+		if exc.output:
+			exc.provider = other
+			raise
+		raise BothUnavailable({key: first, other: exc.failure}) from exc
+	if sticky and first.kind in STICKY_KINDS:
+		await asyncio.to_thread(store.set_conversation_provider, sid, other, key)
+	return result, session, other, fell
+
+
+# One provider's try, retrying once fresh when a just-resumed session fails before any output.
+async def _attempt(
+	store: TranscriptStore,
+	conv: Conversation,
+	key: str,
+	turn: TurnInput,
+	io: TurnIO,
+	on_delta: Callable[[str], Awaitable[None]] | None,
+) -> tuple[TurnResult, Session]:
+	sid = conv.session_id
+	manager = sessions.SESSIONS
+	session, resumed = await _open(conv, key, store)
+	turn = replace(turn, preamble=await _handoff(store, sid, key))
+	streamed = False
+
+	async def seen(chunk: str) -> None:
+		nonlocal streamed
+		streamed = True
+		if on_delta:
+			await on_delta(chunk)
+
+	try:
+		try:
+			return await run_turn(session, key, turn, io, seen), session
+		except TurnFailed as exc:
+			# Only a just-resumed session that produced nothing can be a stale ref safe to replay.
+			if not resumed or exc.output or exc.failure.kind not in RETRY_KINDS:
+				raise
+			log.warning("resumed session failed, retrying fresh error_type=%s", exc.failure.kind)
+			await manager.discard(sid, forget_ref=True, store=store)
+			session, _ = await _open(conv, key, store)
+			turn = replace(turn, preamble=await _handoff(store, sid, key))
+			return await run_turn(session, key, turn, io, seen), session
+	except TurnFailed as exc:
+		# Output means the provider took the message; don't hand it the same message again.
+		if exc.output:
+			await _save_ref(store, sid, key, session.native_ref, turn.turn_id)
+		raise
+	except asyncio.CancelledError:
+		if streamed:
+			await _save_ref(store, sid, key, session.native_ref, turn.turn_id)
+		raise
+
+
+# A provider that cannot start (not installed, CLI gone) failed before any output.
+async def _open(conv: Conversation, key: str, store: TranscriptStore) -> tuple[Session, bool]:
+	try:
+		session, _, resumed = await sessions.SESSIONS.acquire(conv, key, store=store)
+	except Exception as exc:
+		raise TurnFailed(Failure("crashed", type(exc).__name__, False), provider=key) from exc
+	return session, resumed
+
+
+async def _save_ref(store: TranscriptStore, session_id: str, key: str, ref: str | None, seen: str | None) -> None:
+	if not ref:
+		return
+	try:
+		await asyncio.to_thread(store.set_native_ref, session_id, key, ref, seen)
+	except Exception as exc:
+		# The reply is done; a lost ref only means the next turn starts fresh with recent history.
+		log.warning("could not save the resume ref error_type=%s", type(exc).__name__)
+
+
+# The turns this provider has not seen, before the new message. Ollama gets its history another way.
+async def _handoff(store: TranscriptStore, session_id: str, key: str) -> str | None:
+	if get_config().local:
+		return None
+	seen = await asyncio.to_thread(store.seen_turn, session_id, key)
 	# The byte budget trims; the row limit only bounds the read.
-	earlier = await asyncio.to_thread(store.history, session_id, PREAMBLE_TURNS)
-	return history_preamble(earlier[:-1])
+	unseen = await asyncio.to_thread(store.turns_after, session_id, seen, PREAMBLE_TURNS)
+	return handoff_preamble(unseen[:-1], first=seen is None, reader=get_config().tools_enabled)

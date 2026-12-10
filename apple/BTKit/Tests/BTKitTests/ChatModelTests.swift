@@ -128,7 +128,7 @@ struct ChatModelTests {
         let model = makeModel()
         model.enableDiagnostics()
         let socket = await sendHi(model)
-        guard case .message(_, _, let turnID?, true) = socket.sent.last else {
+        guard case .message(_, _, let turnID?, true, _) = socket.sent.last else {
             Issue.record("Expected a diagnostic message, got \(String(describing: socket.sent.last))")
             return
         }
@@ -153,7 +153,7 @@ struct ChatModelTests {
         let model = makeModel()
         model.enableDiagnostics()
         let socket = await sendHi(model)
-        guard case .message(_, _, let turnID?, true) = socket.sent.last else {
+        guard case .message(_, _, let turnID?, true, _) = socket.sent.last else {
             Issue.record("Expected diagnostic turn")
             return
         }
@@ -529,6 +529,119 @@ struct ChatModelTests {
         #expect(model.endpoints == nil)
         #expect(model.errorMessage == nil)
     }
+    // MARK: Provider switching
+
+    @Test func fallbackThenDoneMovesTheConversationAndShowsANotice() async throws {
+        let model = makeModel()
+        let socket = await sendHi(model)
+        socket.push(.fallback(from: "claude", to: "codex", kind: "auth", resetAt: nil))
+        try await waitUntil { model.notice != nil }
+        #expect(model.notice == "Claude is signed out, so Codex answered.")
+        socket.push(.done(text: "Hi", compute: "codex", toolsUsed: [], provider: "codex", fallbackFrom: "claude"))
+        try await waitUntil { model.streamingText == nil }
+        #expect(model.provider == "codex" && model.fallbackFrom == "claude")
+        #expect(model.notice == "Claude is signed out, so Codex answered.")
+    }
+
+    @Test func chooseSendsTheProviderWithTheNextMessageOnly() async throws {
+        let model = makeModel()
+        let socket = await sendHi(model)
+        socket.push(.session(id: "s1", provider: "codex", fallbackFrom: "claude"))
+        try await waitUntil { model.provider == "codex" }
+        socket.push(.done(text: "Hi", compute: "codex", toolsUsed: [], provider: "codex", fallbackFrom: "claude"))
+        try await waitUntil { model.streamingText == nil }
+        model.choose("claude")
+        #expect(model.provider == "claude" && model.fallbackFrom == nil)
+        model.draft = "Again"
+        await model.send()
+        #expect(socket.sent.last == .message(text: "Again", context: nil, provider: "claude"))
+        #expect(model.notice == nil)
+        socket.push(.done(text: "Ok", compute: "claude", toolsUsed: [], provider: "claude", fallbackFrom: nil))
+        try await waitUntil { model.streamingText == nil }
+        model.draft = "Third"
+        await model.send()
+        #expect(socket.sent.last == .message(text: "Third", context: nil))
+    }
+
+    @Test func loadingTheListAlsoLoadsProviderStatuses() async throws {
+        api.statuses = ["claude", "codex"].map {
+            ProviderStatus(key: $0, installed: true, version: nil, signedIn: true, accountLabel: nil, status: "ready", resetAt: nil, message: nil)
+        }
+        let model = makeModel()
+        try await waitUntil { model.providers.map(\.key) == ["claude", "codex"] }
+    }
+
+    private static func ready(_ key: String) -> ProviderStatus {
+        ProviderStatus(key: key, installed: true, version: nil, signedIn: true, accountLabel: nil, status: "ready", resetAt: nil, message: nil)
+    }
+
+    @Test func localModeHasNoSwitch() async throws {
+        api.statuses = ["claude", "codex", "ollama"].map(Self.ready)
+        let model = makeModel()
+        try await waitUntil { model.providers.count == 3 }
+        #expect(model.switchOptions == nil)
+    }
+
+    @Test func bothSubscriptionsGiveASwitch() async throws {
+        api.statuses = ["claude", "codex"].map(Self.ready)
+        let model = makeModel()
+        try await waitUntil { model.providers.count == 2 }
+        #expect(model.switchOptions?.map(\.key) == ["claude", "codex"])
+    }
+
+    @Test func failureAfterAFallbackClearsTheNotice() async throws {
+        let model = makeModel()
+        let socket = await sendHi(model)
+        socket.push(.fallback(from: "claude", to: "codex", kind: "auth", resetAt: nil))
+        try await waitUntil { model.notice != nil }
+        socket.push(.error("Claude and Codex are both unavailable."))
+        try await waitUntil { model.streamingText == nil }
+        #expect(model.notice == nil)
+    }
+
+    @Test func pickOnANewChatSurvivesTheSessionFrame() async throws {
+        let model = makeModel()
+        model.choose("codex")
+        let socket = await sendHi(model)
+        socket.push(.session(id: "s9", provider: "claude"))
+        try await waitUntil { model.selectedSessionID == "s9" }
+        #expect(model.provider == "codex")
+    }
+
+    @Test func openingAnotherConversationDropsAPick() async {
+        let model = makeModel()
+        model.choose("codex")
+        await model.select("s1")
+        #expect(model.provider == nil)
+    }
+
+    @Test func aRejectedSendKeepsThePickForTheNextSend() async throws {
+        let model = makeModel()
+        model.choose("codex")
+        let socket = await sendHi(model)
+        socket.push(.error("Conversation is busy."))
+        try await waitUntil { !model.isSending }
+        model.draft = "Again"
+        await model.send()
+        guard case .message(_, _, _, _, let provider) = factory.made.last!.sent.last else {
+            Issue.record("no message frame"); return
+        }
+        #expect(provider == "codex")
+    }
+
+    @Test func providersFrameMergesByKey() async throws {
+        let model = makeModel()
+        let socket = await sendHi(model)
+        let ready = { (key: String) in ProviderStatus(key: key, installed: true, version: nil, signedIn: true, accountLabel: nil,
+                                                     status: "ready", resetAt: nil, message: nil) }
+        socket.push(.session(id: "s1", provider: "claude", providers: [ready("claude"), ready("codex")]))
+        try await waitUntil { model.providers.count == 2 }
+        let limited = ProviderStatus(key: "codex", installed: true, version: nil, signedIn: true, accountLabel: nil,
+                                     status: "limited", resetAt: nil, message: nil)
+        socket.push(.providers([limited]))
+        try await waitUntil { model.providers.last?.status == "limited" }
+        #expect(model.providers.map(\.key) == ["claude", "codex"])
+    }
 }
 
 @MainActor
@@ -561,6 +674,8 @@ private final class FakeChatAPI: ChatAPI, @unchecked Sendable {
     var historyFails = false
 
     func memories() async throws -> [ServerMemory] { memories }
+    var statuses: [ProviderStatus] = []
+    func providers() async throws -> [ProviderStatus] { statuses }
 
     func sessions() async throws -> [ChatSessionSummary] { summaries }
     func history(sessionID: String) async throws -> [ChatTurn] {
@@ -646,4 +761,5 @@ private final class FakeSocketFactory {
         urls.append(url)
         return socket
     }
+
 }

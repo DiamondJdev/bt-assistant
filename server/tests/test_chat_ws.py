@@ -25,15 +25,25 @@ def client(monkeypatch):
     async def claude_ready(binary):
         return ProviderStatus('claude', True, '2.0.0', True, 'max', 'ready')
     monkeypatch.setattr(status_mod, 'claude_status', claude_ready)
+
+    async def codex_ready(binary, server=None):
+        return ProviderStatus('codex', True, '0.175.0', True, 'plus', 'ready')
+    monkeypatch.setattr(status_mod, 'codex_status', codex_ready)
     STATUS._cache.clear()
     with TestClient(gateway.app, base_url='https://testserver') as c:
         yield c
+    STATUS._limited.clear()
+    STATUS._shown.clear()
+    for timer in STATUS._timers.values():
+        timer.cancel()
+    STATUS._timers.clear()
 
 
-def _install(monkeypatch, *script):
-    """Serve each turn from the next script entry; returns the FakeProvider."""
+def _install(monkeypatch, *script, codex=()):
+    """Serve each turn from the next script entry; returns the FakeProvider. `codex` serves fallbacks."""
     provider = FakeProvider(script, key='claude')
     monkeypatch.setitem(SESSIONS._providers, 'claude', provider)
+    monkeypatch.setitem(SESSIONS._providers, 'codex', FakeProvider(list(codex), key='codex'))
     return provider
 
 
@@ -62,7 +72,7 @@ def test_new_socket_announces_a_session_and_streams_a_turn(client, monkeypatch):
         assert ws.receive_json() == {'type': 'delta', 'text': 'Hel'}
         assert ws.receive_json() == {'type': 'delta', 'text': 'lo'}
         done = ws.receive_json()
-    assert done == {'type': 'done', 'text': 'Hello', 'compute': 'claude', 'tools_used': []}
+    assert done == {'type': 'done', 'text': 'Hello', 'compute': 'claude', 'provider': 'claude', 'fallback_from': None, 'tools_used': []}
     assert _roles(client, sid) == ['user', 'bt']
 
 
@@ -94,7 +104,7 @@ def test_diagnostics_generate_id_and_correlate_private_errors(client, monkeypatc
     with client.websocket_connect('/chat/ws') as ws:
         ws.receive_json()
         ws.send_json({'type': 'message', 'text': 'Hi', 'diagnostics': True})
-        error = ws.receive_json()
+        error = _next(ws, 'error')
     from uuid import UUID
     assert UUID(error['turn_id'])
     assert error['metrics']['status'] == 'error'
@@ -172,7 +182,7 @@ def test_phone_post_during_socket_turn_gets_409(client, monkeypatch):
         assert ws.receive_json()['text'] == 'Thinking'
         ws.send_json({'type': 'message', 'text': 'Next'})
         frames = [ws.receive_json() for _ in range(2)]
-    assert frames[-1] == {'type': 'done', 'text': 'Done.', 'compute': 'claude', 'tools_used': []}
+    assert frames[-1] == {'type': 'done', 'text': 'Done.', 'compute': 'claude', 'provider': 'claude', 'fallback_from': None, 'tools_used': []}
 
 
 def test_bad_frames_and_blank_text_return_errors(client, monkeypatch):
@@ -199,45 +209,48 @@ def test_failed_turn_reports_and_stores_no_reply(client, monkeypatch):
     async def fail(turn, io):
         raise RuntimeError('sensitive provider detail')
         yield
-    _install(monkeypatch, fail)
+    _install(monkeypatch, fail, codex=[fail])
     with client.websocket_connect('/chat/ws') as ws:
         sid = ws.receive_json()['session_id']
         ws.send_json({'type': 'message', 'text': 'Hi'})
-        assert ws.receive_json() == {'type': 'error', 'message': 'Response failed. Try again.'}
+        error = _next(ws, 'error')
+    assert error['message'] == 'Claude and Codex are both unavailable.'
+    assert [f['message'] for f in error['failures']] == ['Claude failed.', 'Codex failed.']
     assert _roles(client, sid) == ['user']
 
 
 def test_usage_limit_is_reported_with_reset_time(client, monkeypatch):
     reset = time.time() + 3600
-    _install(monkeypatch, [TurnEnd('failed', Failure('usage_limit', 'limit', True, reset))])
+    limit = [TurnEnd('failed', Failure('usage_limit', 'limit', True, reset))]
+    _install(monkeypatch, limit, codex=[limit])
     with client.websocket_connect('/chat/ws') as ws:
         ws.receive_json()
         ws.send_json({'type': 'message', 'text': 'Hi'})
-        error = ws.receive_json()
-    assert error['type'] == 'error' and error['reset_at'] == reset
-    assert error['message'] == "Claude's usage limit was reached."
+        error = _next(ws, 'error')
+    assert error['failures'][0]['reset_at'] == reset
+    assert error['failures'][0]['message'] == "Claude's usage limit was reached."
 
 
 def test_usage_limit_without_reset_time_has_a_plain_message(client, monkeypatch):
-    _install(monkeypatch, [TurnEnd('failed', Failure('usage_limit', 'limit', True, None))])
+    limit = [TurnEnd('failed', Failure('usage_limit', 'limit', True, None))]
+    _install(monkeypatch, limit, codex=[limit])
     with client.websocket_connect('/chat/ws') as ws:
         ws.receive_json()
         ws.send_json({'type': 'message', 'text': 'Hi'})
-        assert ws.receive_json() == {'type': 'error', 'message': "Claude's usage limit was reached."}
+        claude = _next(ws, 'error')['failures'][0]
+    assert claude == {'provider': 'claude', 'kind': 'usage_limit', 'message': "Claude's usage limit was reached."}
 
 
 def test_signed_out_is_reported(client, monkeypatch):
     signed_out = [TurnEnd('failed', Failure('auth', 'auth', False))]
-    _install(monkeypatch, signed_out, signed_out)
+    _install(monkeypatch, signed_out, signed_out, codex=[signed_out, signed_out])
     with client.websocket_connect('/chat/ws') as ws:
         ws.receive_json()
         ws.send_json({'type': 'message', 'text': 'Hi'})
-        assert ws.receive_json() == {
-            'type': 'error', 'message': 'Claude is signed out. Run claude auth login on the server.',
-        }
+        assert _next(ws, 'error')['failures'][0]['message'] == 'Claude is signed out. Run claude auth login on the server.'
     response = client.post('/chat', json={'text': 'hi'})
     assert response.status_code == 502
-    assert response.json()['detail']['message'] == 'Claude is signed out. Run claude auth login on the server.'
+    assert response.json()['detail']['failures'][0]['message'] == 'Claude is signed out. Run claude auth login on the server.'
 
 
 def test_hello_rejects_bad_and_colliding_tool_names(client, monkeypatch):
@@ -594,3 +607,110 @@ def test_decision_for_an_unknown_id_is_an_error(client, requests_db):
         assert ws.receive_json() == {'type': 'error', 'message': 'That request was already answered.'}
         ws.send_json({'type': 'decision', 'request_id': 'nope', 'decision': 'maybe'})
         assert ws.receive_json()['type'] == 'error'
+
+
+def test_client_tool_cannot_shadow_the_reader(client, monkeypatch):
+    _install(monkeypatch, _reply('Hi.'))
+    tool = {'name': 'bt_conversation_read', 'description': '', 'parameters': {'type': 'object', 'properties': {}}}
+    with client.websocket_connect('/chat/ws') as ws:
+        ws.receive_json()
+        ws.send_json({'type': 'hello', 'tools': [tool]})
+        assert ws.receive_json()['message'] == 'Tools were rejected: bt_conversation_read is already a server tool.'
+
+
+# ---- phase 5: the provider switch on the wire ----
+
+from bt.llm.provider import BothUnavailable, TurnFailed
+
+
+def _codex():
+    return SESSIONS._providers['codex']
+
+
+def test_session_frame_carries_the_conversation_provider_and_both_statuses(client):
+    with client.websocket_connect('/chat/ws') as ws:
+        session = ws.receive_json()
+    assert session['provider'] == 'claude' and session['fallback_from'] is None
+    assert [p['key'] for p in session['providers']] == ['claude', 'codex']
+
+
+def test_message_provider_switches_and_done_reports_it(client, monkeypatch):
+    _install(monkeypatch, codex=[_reply('C')])
+    with client.websocket_connect('/chat/ws') as ws:
+        sid = ws.receive_json()['session_id']
+        ws.send_json({'type': 'message', 'text': 'Hi', 'provider': 'codex'})
+        done = _next(ws, 'done')
+    assert (done['compute'], done['provider'], done['fallback_from']) == ('codex', 'codex', None)
+    assert chat_ws.store.conversation_provider(sid) == ('codex', None)
+
+
+def test_fallback_frame_arrives_before_the_other_providers_text(client, monkeypatch):
+    reset = time.time() + 3600
+    _install(monkeypatch, [TurnEnd('failed', Failure('usage_limit', 'limit', True, reset))], codex=[_reply('C')])
+    with client.websocket_connect('/chat/ws') as ws:
+        ws.receive_json()
+        ws.send_json({'type': 'message', 'text': 'Hi'})
+        frames = [ws.receive_json() for _ in range(3)]
+    assert frames[0] == {'type': 'fallback', 'from': 'claude', 'to': 'codex', 'kind': 'usage_limit', 'reset_at': reset}
+    assert frames[1] == {'type': 'delta', 'text': 'C'}
+    done = frames[2]
+    assert (done['type'], done['compute'], done['provider'], done['fallback_from']) == ('done', 'codex', 'codex', 'claude')
+
+
+def test_both_unavailable_error_lists_each_provider(client, monkeypatch):
+    reset = time.time() + 3600
+    _install(monkeypatch, [TurnEnd('failed', Failure('usage_limit', 'limit', True, reset))],
+             codex=[[TurnEnd('failed', Failure('auth', 'auth', False))]])
+    with client.websocket_connect('/chat/ws') as ws:
+        ws.receive_json()
+        ws.send_json({'type': 'message', 'text': 'Hi'})
+        error = _next(ws, 'error')
+    assert error['message'] == 'Claude and Codex are both unavailable.'
+    assert error['failures'] == [
+        {'provider': 'claude', 'kind': 'usage_limit', 'message': "Claude's usage limit was reached.", 'reset_at': reset},
+        {'provider': 'codex', 'kind': 'auth', 'message': 'Codex is signed out. Sign in from BT\'s settings.'},
+    ]
+
+
+def test_message_during_turn_does_not_switch(client, monkeypatch):
+    async def forever(turn, io):
+        yield TextDelta('m1', 0, 'thinking')
+        await asyncio.Event().wait()
+        yield TurnEnd('completed')
+    _install(monkeypatch, forever, codex=[_reply('C')])
+    with client.websocket_connect('/chat/ws') as ws:
+        sid = ws.receive_json()['session_id']
+        ws.send_json({'type': 'message', 'text': 'Hi', 'provider': 'claude'})
+        _next(ws, 'delta')
+        ws.send_json({'type': 'message', 'text': 'switch', 'provider': 'codex'})
+        assert _next(ws, 'error')['message'] == 'Wait for the current reply.'
+    assert chat_ws.store.conversation_provider(sid) == ('claude', None)
+    assert _codex().turns == []
+
+
+def test_message_during_approval_does_not_switch(client, monkeypatch, requests_db):
+    answers = {}
+    _install(monkeypatch, _asking_turn(answers), codex=[_reply('C')])
+    with client.websocket_connect('/chat/ws') as ws:
+        answers['sid'] = ws.receive_json()['session_id']
+        ws.send_json({'type': 'message', 'text': 'run ls', 'provider': 'claude'})
+        _next(ws, 'request')
+        ws.send_json({'type': 'message', 'text': 'no', 'provider': 'codex'})
+        assert _next(ws, 'done')['text'] == 'decline:no'
+    assert requests_db.conversation_provider(answers['sid']) == ('claude', None)
+    assert _codex().turns == []
+
+
+def test_status_change_is_pushed_to_open_sockets(client):
+    with client.websocket_connect('/chat/ws') as a, client.websocket_connect('/chat/ws') as b:
+        a.receive_json()
+        b.receive_json()
+        client.portal.call(STATUS.mark_limited, 'codex', time.time() + 3600)
+        for ws in (a, b):
+            [codex] = _next(ws, 'providers')['providers']
+            assert (codex['key'], codex['status']) == ('codex', 'limited')
+
+
+def test_codex_limit_message_names_codex():
+    failure = Failure('usage_limit', 'limit', True, None)
+    assert chat_ws.failure_reply(TurnFailed(failure, True, 'codex')) == ("Codex's usage limit was reached.", {})

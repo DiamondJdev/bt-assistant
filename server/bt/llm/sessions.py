@@ -57,7 +57,9 @@ class SessionManager:
 		if live:
 			if not getattr(live.session, "dead", False) and live.provider == provider_key and live.tools == tools:
 				return live.session, False, False
-			await self.discard(sid, forget_ref=False)
+			# Same conversation on another provider or toolset: keep its /mcp token and chat grants.
+			self._live.pop(sid, None)
+			await _close(live.session)
 		store = store or get_store()
 		ref = await asyncio.to_thread(store.native_ref, sid, provider_key)
 		provider = self._providers[provider_key]

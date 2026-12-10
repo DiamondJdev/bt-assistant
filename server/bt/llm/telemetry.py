@@ -65,6 +65,8 @@ class TurnMetrics:
 		self.tool_execution_ms = 0.0
 		self.on_update = on_update
 		self.status = 'running'
+		self.provider: str | None = None
+		self.fallbacks = 0
 
 	def start_call(self, provider: Any) -> CallMetrics:
 		call = CallMetrics(provider)
@@ -84,6 +86,7 @@ class TurnMetrics:
 			'calls': [call.snapshot() for call in self.calls], 'tool_wait_ms': self.tool_wait_ms,
 			'tool_execution_ms': self.tool_execution_ms,
 			'history_turns': self.history_turns, 'context_chars': self.context_chars,
+			'provider': self.provider, 'fallbacks': self.fallbacks,
 		}
 
 	async def publish(self) -> None:

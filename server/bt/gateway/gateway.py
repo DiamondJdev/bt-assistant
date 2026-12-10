@@ -8,6 +8,7 @@ import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Response
@@ -18,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from bt.approvals import APPROVALS, Decision
 from bt.config import CONFIG
-from bt.gateway.chat_ws import ANSWERED, ChatText, failure_reply
+from bt.gateway.chat_ws import ANSWERED, ChatText, ProviderKey, failure_reply, fallback_wire
 from bt.gateway.chat_ws import router as chat_ws_router
 from bt.gateway.mcp import MCP
 from bt.gateway.origin import OriginMiddleware
@@ -85,6 +86,7 @@ if CONFIG.dev_ui_enabled:
 class ChatRequest(BaseModel):
 	text: ChatText
 	session_id: str | None = Field(default=None, max_length=128)
+	provider: ProviderKey | None = None
 
 
 class ChatResponse(BaseModel):
@@ -92,6 +94,9 @@ class ChatResponse(BaseModel):
 	text: str
 	compute: str
 	tools_used: list[str] = []
+	provider: str = ""
+	fallback_from: str | None = None
+	fallback: dict[str, Any] | None = None
 
 
 @app.get("/")
@@ -184,13 +189,17 @@ async def chat(req: ChatRequest) -> ChatResponse:
 			try:
 				ctx = default_context(session_id, "text") if CONFIG.tools_enabled else None
 				conv = Conversation(session_id, ctx)
-				result = await turns.answer_turn(session_id, req.text, None, conv, TurnIO(), None, store=store)
-				await asyncio.to_thread(store.add_turn, session_id, "bt", result.text, compute=result.compute)
+				result = await turns.answer_turn(
+					session_id, req.text, None, conv, TurnIO(), None, store=store, provider=req.provider
+				)
 				return ChatResponse(
 					session_id=session_id,
 					text=result.text,
 					compute=result.compute,
 					tools_used=list(result.tools_used),
+					provider=result.provider,
+					fallback_from=result.fallback_from,
+					fallback=fallback_wire(result.fell_back) if result.fell_back else None,
 				)
 			except Exception as exc:
 				log.exception("chat request failed for %s", session_id)

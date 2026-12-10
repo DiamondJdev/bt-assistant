@@ -62,6 +62,46 @@ struct BTLiveTests {
         let date = offset.map { Self.thursday.addingTimeInterval($0) }
         #expect(BTFormat.age(date, now: Self.thursday, calendar: .bt) == expected)
     }
+    // MARK: Provider switching
+
+    private static let utc: Calendar = {
+        var c = Calendar.bt
+        c.timeZone = TimeZone(identifier: "UTC")!
+        return c
+    }()
+
+    @Test func codexHasAName() {
+        #expect(BTLive.providerName("codex") == "Codex")
+    }
+
+    @Test func switchLabelNamesTheFallback() {
+        #expect(BTLive.switchLabel(provider: "codex", fallbackFrom: nil) == "Codex")
+        #expect(BTLive.switchLabel(provider: "codex", fallbackFrom: "claude") == "Codex (fell back from Claude)")
+    }
+
+    @Test func fallbackNoticeExplainsWhoAnswered() {
+        let now = Date(timeIntervalSince1970: 1_796_313_600) // 2026-12-03 16:00 UTC
+        let reset = now.addingTimeInterval(600)
+        #expect(BTLive.fallbackNotice(from: "claude", to: "codex", kind: "usage_limit", resetAt: reset, now: now, calendar: Self.utc)
+            == "Claude's usage limit was reached, so Codex answered. Try Claude again at 4:10 PM.")
+        #expect(BTLive.fallbackNotice(from: "claude", to: "codex", kind: "usage_limit", resetAt: nil, now: now, calendar: Self.utc)
+            == "Claude's usage limit was reached, so Codex answered.")
+        #expect(BTLive.fallbackNotice(from: "claude", to: "codex", kind: "auth", resetAt: nil, now: now, calendar: Self.utc)
+            == "Claude is signed out, so Codex answered.")
+        #expect(BTLive.fallbackNotice(from: "codex", to: "claude", kind: "crashed", resetAt: nil, now: now, calendar: Self.utc)
+            == "Codex failed, so Claude answered.")
+    }
+
+    @Test func optionLabelShowsWhyAProviderCannotBePicked() {
+        let now = Date(timeIntervalSince1970: 1_796_313_600)
+        func status(_ s: String, signedIn: Bool = true, reset: Date? = nil) -> ProviderStatus {
+            ProviderStatus(key: "codex", installed: true, version: nil, signedIn: signedIn, accountLabel: nil, status: s, resetAt: reset, message: nil)
+        }
+        #expect(BTLive.optionLabel(status("ready"), now: now, calendar: Self.utc) == "Codex")
+        #expect(BTLive.optionLabel(status("limited", reset: now.addingTimeInterval(600)), now: now, calendar: Self.utc)
+            == "Codex · limited until 4:10 PM")
+        #expect(BTLive.optionLabel(status("error", signedIn: false), now: now, calendar: Self.utc) == "Codex · signed out")
+    }
 }
 
 private struct EmptyChatAPI: ChatAPI {
@@ -70,4 +110,5 @@ private struct EmptyChatAPI: ChatAPI {
     func memories() async throws -> [ServerMemory] { [] }
     func requests() async throws -> [ServerRequest] { [] }
     func answer(requestID: String, decision: String, feedback: String?) async throws {}
+
 }

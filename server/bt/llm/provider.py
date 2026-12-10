@@ -50,6 +50,15 @@ class TurnInput:
 	note: str  # the turn_note(...) string
 	history: list[LLMContextMessage]  # ends with the current user message
 	preamble: str | None = None
+	turn_id: str | None = None  # the stored user turn
+
+
+# The chosen provider failed before any output, so the other one takes the same turn.
+@dataclass(frozen=True)
+class Fallback:
+	from_provider: str
+	to_provider: str
+	failure: Failure
 
 
 # Per-turn hooks. A session outlives a socket, so these come with each turn.
@@ -57,6 +66,7 @@ class TurnInput:
 class TurnIO:
 	call_client: Callable[[str, str, str], Awaitable[str]] | None = None
 	telemetry: TurnMetrics | None = None
+	on_fallback: Callable[[Fallback], Awaitable[None]] | None = None  # before the other provider starts
 
 
 @dataclass(frozen=True)
@@ -85,11 +95,20 @@ class Provider(Protocol):
 
 
 class TurnFailed(Exception):
-	# output: the turn produced text or ran a tool before it failed.
-	def __init__(self, failure: Failure, output: bool = False):
+	# output: the turn produced text or ran a tool before it failed. provider: which one failed.
+	def __init__(self, failure: Failure, output: bool = False, provider: str | None = None):
 		super().__init__(failure.kind)
 		self.failure = failure
 		self.output = output
+		self.provider = provider
+
+
+# Both subscriptions failed before any output; failures keeps each, in the order tried.
+class BothUnavailable(TurnFailed):
+	def __init__(self, failures: dict[str, Failure]):
+		last = list(failures)[-1]
+		super().__init__(failures[last], False, last)
+		self.failures = dict(failures)
 
 
 # An event queue that is its own async iterator, so a cancelled read leaves it usable.

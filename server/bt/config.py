@@ -50,6 +50,7 @@ def _claude_cwd() -> str:
 _PROVIDERS = ("claude", "codex")
 
 
+# The provider for new conversations; each conversation keeps its own choice after that.
 def _provider() -> str:
 	raw = os.environ.get("BT_PROVIDER", "").strip() or "claude"
 	if raw not in _PROVIDERS:

@@ -1,11 +1,14 @@
 """Smoke-test one chat provider with a real turn. Manual only, never in CI.
 
-    uv run python scripts/smoke_provider.py [claude|codex|ollama]
+    uv run python scripts/smoke_provider.py [claude|codex|ollama|switch]
 
 Runs in a temporary database. Prints the provider status (no account fields),
 the reply, the elapsed time and the tools used. Exit 0 on a completed turn.
 Codex reaches BT's tools over /mcp, so for codex this serves BT in-process on a
 free loopback port and asks a question that needs memory_search.
+
+`switch` runs one conversation Claude -> Codex -> Claude and prints each turn's
+provider, handoff preamble size and elapsed time (never the text).
 """
 
 from __future__ import annotations
@@ -21,6 +24,11 @@ TOOL_PROMPT = "Use the memory_search tool to look for notes about plums, then sa
 
 
 async def main(key: str) -> int:
+	if key == "switch":
+		from codex_live import serving
+
+		async with serving():
+			return await switch()
 	if key != "codex":
 		return await smoke(key, PROMPT)
 	from codex_live import serving
@@ -62,11 +70,51 @@ async def smoke(key: str, prompt: str) -> int:
 	return 0 if result.text else 1
 
 
+async def switch() -> int:
+	from bt.llm import turns
+	from bt.llm.provider import Conversation, TurnIO
+	from bt.llm.sessions import SESSIONS
+	from bt.llm.status import STATUS
+	from bt.tools.registry import default_context
+	from bt.transcript.store import get_store
+
+	for key in ("claude", "codex"):
+		status = await STATUS.get(key)
+		print(f"provider={key} status={status.status}")
+		if status.status != "ready":
+			return 1
+	sizes: list[int] = []
+	measure = turns._handoff
+
+	async def measured(store, session_id, key):
+		preamble = await measure(store, session_id, key)
+		sizes.append(len(preamble.encode()) if preamble else 0)
+		return preamble
+
+	turns._handoff = measured
+	store = get_store()
+	session_id = store.new_session("smoke switch")
+	conv = Conversation(session_id, default_context(session_id, "text"))
+	try:
+		for provider in ("claude", "codex", "claude"):
+			started = time.monotonic()
+			try:
+				result = await turns.answer_turn(session_id, PROMPT, None, conv, TurnIO(), None, provider=provider)
+			except Exception as exc:
+				print(f"turn on {provider} failed: {type(exc).__name__}")
+				return 1
+			print(f"asked={provider} answered={result.compute} preamble_bytes={sizes[-1]} "
+				f"elapsed={time.monotonic() - started:.1f}s")
+	finally:
+		await SESSIONS.close_all()
+	return 0
+
+
 if __name__ == "__main__":
 	key = sys.argv[1] if len(sys.argv) > 1 else "claude"
-	if key not in ("claude", "codex", "ollama"):
+	if key not in ("claude", "codex", "ollama", "switch"):
 		sys.exit(__doc__)
-	if key == "codex":
+	if key in ("codex", "switch"):
 		from codex_live import prepare_env
 
 		prepare_env()

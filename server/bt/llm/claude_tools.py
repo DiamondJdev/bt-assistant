@@ -26,5 +26,5 @@ def _sdk_tool(entry: CatalogTool) -> SdkMcpTool[Any]:
 def bt_mcp_server(
 	ctx: ToolContext | None, client_tools: Sequence[dict[str, Any]], io: Callable[[], TurnIO]
 ) -> tuple[McpSdkServerConfig, list[str]]:
-	tools = [_sdk_tool(t) for t in catalog(ctx, client_tools, io)]
+	tools = [_sdk_tool(t) for t in catalog(ctx, client_tools, io, conversation_tool=True)]
 	return create_sdk_mcp_server(SERVER, tools=tools), [PREFIX + t.name for t in tools]

@@ -38,7 +38,44 @@ public final class ChatModel {
     public private(set) var sessions: [ChatSessionSummary] = []
     /// The server's memory index, for "BT remembers".
     public private(set) var memories: [ServerMemory] = []
-    public var selectedSessionID: String?
+    public var selectedSessionID: String? {
+        didSet {
+            // A new chat getting its id is still the same conversation.
+            guard selectedSessionID != oldValue, oldValue != nil else { return }
+            // The provider frames described the old conversation.
+            framed = (nil, nil)
+            picked = nil
+            notice = nil
+        }
+    }
+    /// Both subscriptions' readiness, for the composer switch.
+    public private(set) var providers: [ProviderStatus] = []
+    /// Why another provider answered the last turn; cleared on the next send.
+    public private(set) var notice: String?
+    /// The owner's switch, sent with the next message.
+    private var picked: String?
+    /// The provider and fallback note from the last session or done frame.
+    private var framed: (provider: String?, fallbackFrom: String?) = (nil, nil)
+    private var currentSummary: ChatSessionSummary? { sessions.first { $0.id == selectedSessionID } }
+    /// The conversation's provider; nil for a new chat until the server names its default.
+    public var provider: String? { picked ?? framed.provider ?? currentSummary?.provider }
+    public var fallbackFrom: String? {
+        if picked != nil { return nil }
+        return framed.provider != nil ? framed.fallbackFrom : currentSummary?.fallbackFrom
+    }
+
+    /// Both subscriptions, in server order, for the composer switch; nil when there is nothing to switch.
+    public var switchOptions: [ProviderStatus]? {
+        // Local mode lists ollama, and every turn goes to it whatever the switch says.
+        if provider == "ollama" || providers.contains(where: { $0.key == "ollama" }) { return nil }
+        let options = providers.filter { ["claude", "codex"].contains($0.key) }
+        return options.count == 2 ? options : nil
+    }
+
+    /// Switches the conversation's provider from the next message on.
+    public func choose(_ key: String) {
+        picked = key
+    }
     public private(set) var turns: [ChatTurn] = []
     public var draft = ""
     /// Non-nil while a reply is in flight; holds the text streamed so far.
@@ -80,14 +117,17 @@ public final class ChatModel {
 
     public func loadSessions() async {
         guard let endpoints else { return }
+        // Frames that arrive while this loads are newer than the request list it fetches.
+        let seen = requestFrames
         do {
             let api = makeAPI(endpoints)
             sessions = try await api.sessions()
             errorMessage = nil
             // A server older than /memories answers 404; keep the list empty rather than show an error.
             memories = (try? await api.memories()) ?? []
+            // An older server has no /providers; keep what the socket last said.
+            if let statuses = try? await api.providers(), !statuses.isEmpty { providers = statuses }
             // Agents queue requests while no socket is open; an older server has no /requests.
-            let seen = requestFrames
             if let requests = try? await api.requests(), requestFrames == seen { serverRequests = requests }
         } catch {
             errorMessage = error.localizedDescription
@@ -131,11 +171,13 @@ public final class ChatModel {
         turns.append(local)
         draft = ""
         errorMessage = nil
+        notice = nil
         streamingText = ""
         do {
             let fragments = modules.map(\.snapshot)
             let context = contextSnapshot(fragments)
-            var message = ClientFrame.message(text: text, context: context)
+            let provider = picked
+            var message = ClientFrame.message(text: text, context: context, provider: provider)
             #if BT_DIAGNOSTICS
             if diagnosticsRequested, DiagnosticsRecorder.shared.enabled {
                 let turnID = UUID().uuidString.lowercased()
@@ -144,7 +186,7 @@ public final class ChatModel {
                     turnID: turnID, contextChars: context?.unicodeScalars.count ?? 0,
                     omittedSnapshots: omittedSnapshotCount(fragments)
                 )
-                message = .message(text: text, context: context, turnID: turnID, diagnostics: true)
+                message = .message(text: text, context: context, turnID: turnID, diagnostics: true, provider: provider)
             }
             #endif
             try await connectedSocket(endpoints).send(message)
@@ -297,10 +339,18 @@ public final class ChatModel {
 
     private func handle(_ frame: ServerFrame, from socket: any ChatSocket) async {
         switch frame {
-        case .session(let id, let requests):
+        case .session(let id, let requests, let provider, let fallbackFrom, let providers):
             if selectedSessionID == nil { selectedSessionID = id }
             requestFrames += 1
             serverRequests = requests
+            // A message sent before this frame already named its provider.
+            if framed.provider == nil { framed = (provider, fallbackFrom) }
+            if !providers.isEmpty { self.providers = providers }
+        case .providers(let changed):
+            providers = providers.map { old in changed.first { $0.key == old.key } ?? old }
+                + changed.filter { new in !providers.contains { $0.key == new.key } }
+        case .fallback(let from, let to, let kind, let resetAt):
+            notice = BTLive.fallbackNotice(from: from, to: to, kind: kind, resetAt: resetAt, now: Date(), calendar: .current)
         case .request(let request):
             requestFrames += 1
             if !serverRequests.contains(where: { $0.id == request.id }) { serverRequests.append(request) }
@@ -314,7 +364,9 @@ public final class ChatModel {
             BTPerformance.measure(.frameHandling) {
                 if isSending { streamingText? += text }
             }
-        case .done(let text, let compute, _, let turnID, let metrics):
+        case .done(let text, let compute, _, let turnID, let metrics, let provider, let fallbackFrom):
+            // The server answered, so the pick was taken; a rejected send keeps it for the next one.
+            if let provider { framed = (provider, fallbackFrom); picked = nil }
             #if BT_DIAGNOSTICS
             if let diagnosticTurnID {
                 if let metrics, turnID == diagnosticTurnID { DiagnosticsRecorder.shared.update(turnID: diagnosticTurnID, metrics: metrics) }
@@ -330,14 +382,19 @@ public final class ChatModel {
             // The server stopped waiting; a late answer would go nowhere.
             clearApprovals()
             await loadSessions()
-        case .error(let message, let turnID, let metrics, let resetAt):
+        case .error(let message, let turnID, let metrics, let resetAt, let failures):
+            // A fallback that then failed too did not answer.
+            notice = nil
             #if BT_DIAGNOSTICS
             if let diagnosticTurnID, turnID == diagnosticTurnID, let metrics {
                 DiagnosticsRecorder.shared.update(turnID: diagnosticTurnID, metrics: metrics)
             }
             finishDiagnosticTurn(.failed)
             #endif
-            errorMessage = BTFormat.usageLimit(message, resetAt: resetAt, now: Date(), calendar: .current)
+            let now = Date()
+            errorMessage = ([BTFormat.usageLimit(message, resetAt: resetAt, now: now, calendar: .current)]
+                + failures.map { BTFormat.usageLimit($0.message, resetAt: $0.resetAt, now: now, calendar: .current) })
+                .joined(separator: " ")
             streamingText = nil
             clearApprovals()
             // A rejected message may not have been saved; the server's history is the truth.
@@ -378,6 +435,9 @@ public final class ChatModel {
         turns = []
         streamingText = nil
         errorMessage = nil
+        picked = nil
+        framed = (nil, nil)
+        notice = nil
     }
 
     #if BT_DIAGNOSTICS

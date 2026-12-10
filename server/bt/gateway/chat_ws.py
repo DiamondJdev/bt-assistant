@@ -17,8 +17,9 @@ from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationEr
 from bt.approvals import APPROVALS, Decision, RequestRow
 from bt.config import CONFIG
 from bt.llm import turns
-from bt.llm.provider import Conversation, TurnFailed, TurnIO
-from bt.llm.status import STATUS
+from bt.llm.handoff import READ_TOOL
+from bt.llm.provider import BothUnavailable, Conversation, Failure, Fallback, TurnFailed, TurnIO
+from bt.llm.status import STATUS, ProviderStatus
 from bt.llm.telemetry import TurnMetrics
 from bt.tools.registry import default_context, openai_tools
 from bt.transcript.store import get_store
@@ -35,20 +36,45 @@ TOOL_NAME = re.compile(r"^[a-zA-Z0-9_-]+$")
 BUSY = "Conversation is busy. Disconnect voice or wait for the current reply."
 FAILED = "Response failed. Try again."
 UNRECOGNIZED = "Unrecognized message."
-LIMITED = "Claude's usage limit was reached."
-SIGNED_OUT = "Claude is signed out. Run claude auth login on the server."
 ANSWERED = "That request was already answered."
+BOTH_UNAVAILABLE = "Claude and Codex are both unavailable."
+PROVIDER_NAMES = {"claude": "Claude", "codex": "Codex", "ollama": "The local model"}
+SIGN_IN = {
+	"claude": "Run claude auth login on the server.",
+	"codex": "Sign in from BT's settings.",
+}
+ProviderKey = Literal["claude", "codex"]
+
+
+# The message for one provider's failure, and reset_at when known (clients format it locally).
+def _provider_failure(provider: str | None, failure: Failure) -> tuple[str, dict[str, Any]]:
+	key = provider or "claude"
+	name = PROVIDER_NAMES.get(key, key)
+	if failure.kind in ("crashed", "other"):
+		return FAILED, {}
+	if failure.kind == "auth":
+		return " ".join(filter(None, (f"{name} is signed out.", SIGN_IN.get(key)))), {}
+	return f"{name}'s usage limit was reached.", ({} if failure.reset_at is None else {"reset_at": failure.reset_at})
 
 
 # The error message and any extra frame fields for a failed turn.
 def failure_reply(exc: BaseException) -> tuple[str, dict[str, Any]]:
-	failure = exc.failure if isinstance(exc, TurnFailed) else None
-	if failure is None or failure.kind in ("crashed", "other"):
+	if isinstance(exc, BothUnavailable):
+		failures = []
+		for provider, failure in exc.failures.items():
+			text, extra = _provider_failure(provider, failure)
+			if text == FAILED:
+				text = f"{PROVIDER_NAMES.get(provider, provider)} failed."
+			failures.append({"provider": provider, "kind": failure.kind, "message": text, **extra})
+		return BOTH_UNAVAILABLE, {"failures": failures}
+	if not isinstance(exc, TurnFailed):
 		return FAILED, {}
-	if failure.kind == "auth":
-		return SIGNED_OUT, {}
-	# The client formats reset_at in its own time zone.
-	return LIMITED, ({} if failure.reset_at is None else {"reset_at": failure.reset_at})
+	return _provider_failure(exc.provider, exc.failure)
+
+
+def fallback_wire(fell: Fallback) -> dict[str, Any]:
+	reset = {} if fell.failure.reset_at is None else {"reset_at": fell.failure.reset_at}
+	return {"from": fell.from_provider, "to": fell.to_provider, "kind": fell.failure.kind, **reset}
 
 
 def _not_blank(value: str) -> str:
@@ -83,6 +109,8 @@ class Message(BaseModel):
 	# Opt-in timing and token counts for developer builds; never carries message text.
 	diagnostics: bool = False
 	turn_id: Annotated[str, Field(max_length=36), AfterValidator(_uuid)] | None = None
+	# Switches the conversation's provider; ignored while a reply or approval is in progress.
+	provider: ProviderKey | None = None
 
 
 class ToolResult(BaseModel):
@@ -133,7 +161,7 @@ def _frame_error(exc: ValidationError) -> str:
 
 # Returns the reason the list is unusable, or None.
 def _tools_problem(tools: list[ClientTool]) -> str | None:
-	server = {t["function"]["name"] for t in openai_tools()}
+	server = {t["function"]["name"] for t in openai_tools()} | {READ_TOOL}
 	seen: set[str] = set()
 	for t in tools:
 		if not TOOL_NAME.match(t.name):
@@ -213,6 +241,12 @@ class _Connection:
 		self.sending.add(task)
 		task.add_done_callback(self.sending.discard)
 
+	def on_status(self, statuses: list[ProviderStatus]) -> None:
+		frame = {"type": "providers", "providers": [s.wire() for s in statuses]}
+		task = asyncio.get_running_loop().create_task(self._send_quietly(frame))
+		self.sending.add(task)
+		task.add_done_callback(self.sending.discard)
+
 	async def _send_quietly(self, frame: dict[str, Any]) -> None:
 		with suppress(Exception):
 			await self.ws.send_json(frame)
@@ -280,14 +314,20 @@ class _Connection:
 		async def delta(text: str) -> None:
 			await self.ws.send_json({"type": "delta", "text": text})
 
+		async def fell_back(fell: Fallback) -> None:
+			await self.ws.send_json({"type": "fallback", **fallback_wire(fell)})
+
 		conv = Conversation(sid, ctx, tuple(self.client_tools or ()))
-		io = TurnIO(self.call_client, telemetry)
-		result = await turns.answer_turn(sid, message.text, message.context, conv, io, delta, store=store)
-		await asyncio.to_thread(store.add_turn, sid, "bt", result.text, compute=result.compute)
+		io = TurnIO(self.call_client, telemetry, fell_back)
+		result = await turns.answer_turn(
+			sid, message.text, message.context, conv, io, delta, store=store, provider=message.provider
+		)
 		done = {
 			"type": "done",
 			"text": result.text,
 			"compute": result.compute,
+			"provider": result.provider,
+			"fallback_from": result.fallback_from,
 			"tools_used": list(result.tools_used),
 		}
 		if telemetry:
@@ -338,15 +378,20 @@ async def chat_socket(websocket: WebSocket, session_id: str | None = Query(defau
 		return
 
 	conn = _Connection(websocket, session_id)
-	providers = [s.wire() for s in await STATUS.active()]
+	providers = [s.wire() for s in await STATUS.shown()]
+	provider, fallback_from = await asyncio.to_thread(store.conversation_provider, session_id)
+	provider = "ollama" if CONFIG.local else (provider or CONFIG.provider)
 	# Every client sees every pending request, whichever conversation it has open.
 	# Listen before reading, so a request made in between still reaches this client.
 	stop_listening = APPROVALS.listen(conn.on_request_event)
+	stop_status = STATUS.listen(conn.on_status)
 	try:
 		requests = [r.wire() for r in await asyncio.to_thread(APPROVALS.pending)]
-		await conn.ws.send_json(
-			{"type": "session", "session_id": session_id, "providers": providers, "requests": requests}
-		)
+		await conn.ws.send_json({
+			"type": "session", "session_id": session_id, "provider": provider,
+			"fallback_from": fallback_from if provider != "ollama" else None,
+			"providers": providers, "requests": requests,
+		})
 		while True:
 			event = await websocket.receive()
 			if event["type"] == "websocket.disconnect":
@@ -354,6 +399,7 @@ async def chat_socket(websocket: WebSocket, session_id: str | None = Query(defau
 			await conn.on_frame(event.get("text"))
 	finally:
 		stop_listening()
+		stop_status()
 		# A dropped client cancels its turn; no reply is stored.
 		if conn.turn and not conn.turn.done():
 			conn.turn.cancel()
