@@ -17,7 +17,7 @@ Unknown modes and suites fail before anything builds or runs.
 
 - `make` and `python3` on `PATH`.
 - For app commands: macOS and full Xcode, with `xcode-select -p` pointing at it.
-- For server commands: `uv` and an existing `server/.venv`. Create it yourself with `cd server && uv sync --python 3.14`.
+- For server commands: `uv` and an existing `server/.venv`. Create it yourself with `cd server && uv sync --python 3.14`. On macOS the server commands also clear the hidden flag that macOS keeps putting on the venv's `.pth` files, because Python 3.14 skips hidden `.pth` files and then can't import `bt`. You don't need `PYTHONPATH=.` for them.
 - For server and all-suite tests: Node.js with `node --test`.
 
 ## Build modes
