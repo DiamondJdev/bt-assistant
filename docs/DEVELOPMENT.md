@@ -70,6 +70,8 @@ grep -rEiho '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|https?://[^"]+|/Users/[^"]*|/
 
 `usage_limit`, `crash_mid_turn` and `retry_then_complete` are written by hand from the schema (`codex app-server generate-json-schema`).
 
+`codex_rpc.default_argv()` starts the app-server with plugins, browser use, computer use and image generation turned off. ChatGPT apps stay on: Codex runs them as a second MCP server, `codex_apps`, next to `bt`, and BT has no mail or calendar tools of its own. Codex lists its feature flags with `codex features list`.
+
 ## Focused tests
 
 ```sh
