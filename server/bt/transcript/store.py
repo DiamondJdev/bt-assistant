@@ -23,7 +23,9 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
 	id TEXT PRIMARY KEY,
 	started_at REAL NOT NULL,
-	label TEXT
+	label TEXT,
+	provider TEXT,               -- the conversation's chosen provider; NULL means BT_PROVIDER
+	fallback_from TEXT           -- set when a fallback moved the conversation off this provider
 );
 
 CREATE TABLE IF NOT EXISTS turns (
@@ -45,6 +47,7 @@ CREATE TABLE IF NOT EXISTS provider_refs (
 	provider TEXT NOT NULL,
 	native_ref TEXT NOT NULL,
 	updated_at REAL NOT NULL,
+	seen_turn_id TEXT,           -- the last transcript turn this provider has seen
 	PRIMARY KEY (session_id, provider)
 );
 
@@ -114,7 +117,21 @@ class TranscriptStore:
 		columns = {row[1] for row in self._conn.execute("PRAGMA table_info(turns)")}
 		if "context" not in columns:
 			self._conn.execute("ALTER TABLE turns ADD COLUMN context TEXT")
+		self._migrate_providers()
 		self._conn.commit()
+
+	# Phase 5 columns for databases made before them. An old ref saw up to its provider's last reply.
+	def _migrate_providers(self) -> None:
+		session_columns = {row[1] for row in self._conn.execute("PRAGMA table_info(sessions)")}
+		for column in ("provider", "fallback_from"):
+			if column not in session_columns:
+				self._conn.execute(f"ALTER TABLE sessions ADD COLUMN {column} TEXT")
+		ref_columns = {row[1] for row in self._conn.execute("PRAGMA table_info(provider_refs)")}
+		if "seen_turn_id" not in ref_columns:
+			self._conn.execute("ALTER TABLE provider_refs ADD COLUMN seen_turn_id TEXT")
+			self._conn.execute("""UPDATE provider_refs SET seen_turn_id = (
+				SELECT id FROM turns WHERE session_id = provider_refs.session_id AND role = 'bt'
+				AND compute = provider_refs.provider ORDER BY ts DESC, rowid DESC LIMIT 1)""")
 
 	def close(self) -> None:
 		with self._lock:
@@ -144,10 +161,27 @@ class TranscriptStore:
 				SELECT s.id, COALESCE(s.label,
 					(SELECT substr(text, 1, 80) FROM turns WHERE session_id=s.id ORDER BY ts, rowid LIMIT 1),
 					'New conversation'),
-				COALESCE((SELECT MAX(ts) FROM turns WHERE session_id=s.id), s.started_at) AS updated
+				COALESCE((SELECT MAX(ts) FROM turns WHERE session_id=s.id), s.started_at) AS updated,
+				s.provider, s.fallback_from
 				FROM sessions s ORDER BY updated DESC LIMIT 50
 			""").fetchall()
-		return [dict(id=row[0], label=row[1], updated_at=row[2]) for row in rows]
+		return [
+			dict(id=row[0], label=row[1], updated_at=row[2], provider=row[3], fallback_from=row[4]) for row in rows
+		]
+
+	def conversation_provider(self, session_id: str) -> tuple[str | None, str | None]:
+		with self._lock:
+			row = self._conn.execute("SELECT provider, fallback_from FROM sessions WHERE id = ?", (session_id,)).fetchone()
+		if row is None:
+			raise KeyError(session_id)
+		return row[0], row[1]
+
+	def set_conversation_provider(self, session_id: str, provider: str, fallback_from: str | None = None) -> None:
+		with self._lock:
+			self._conn.execute(
+				"UPDATE sessions SET provider = ?, fallback_from = ? WHERE id = ?", (provider, fallback_from, session_id)
+			)
+			self._conn.commit()
 
 	def new_session(self, label: str | None = None) -> str:
 		session_id = str(uuid.uuid4())
@@ -197,6 +231,40 @@ class TranscriptStore:
 			).fetchall()
 		return [Turn(*row) for row in reversed(rows)]
 
+	_TURN_COLUMNS = "id, session_id, ts, role, text, input_mode, compute, context"
+
+	# Turns after turn_id's position (ts, rowid), oldest first, at most the newest `limit`.
+	# An id that is None or not in this conversation means from the start.
+	def turns_after(self, session_id: str, turn_id: str | None, limit: int) -> list[Turn]:
+		with self._lock:
+			after = None
+			if turn_id is not None:
+				after = self._conn.execute(
+					"SELECT ts, rowid FROM turns WHERE id = ? AND session_id = ?", (turn_id, session_id)
+				).fetchone()
+			where, args = ("AND (ts, rowid) > (?, ?)", after) if after else ("", ())
+			rows = self._conn.execute(
+				f"""SELECT {self._TURN_COLUMNS} FROM turns WHERE session_id = ? {where}
+					ORDER BY ts DESC, rowid DESC LIMIT ?""", (session_id, *args, limit),
+			).fetchall()
+		return [Turn(*row) for row in reversed(rows)]
+
+	# Skips the newest `skip` turns and returns the `count` before them, oldest first.
+	def turns_before(self, session_id: str, skip: int, count: int) -> list[Turn]:
+		with self._lock:
+			rows = self._conn.execute(
+				f"""SELECT {self._TURN_COLUMNS} FROM turns WHERE session_id = ?
+					ORDER BY ts DESC, rowid DESC LIMIT ? OFFSET ?""", (session_id, count, skip),
+			).fetchall()
+		return [Turn(*row) for row in reversed(rows)]
+
+	def seen_turn(self, session_id: str, provider: str) -> str | None:
+		with self._lock:
+			row = self._conn.execute(
+				"SELECT seen_turn_id FROM provider_refs WHERE session_id = ? AND provider = ?", (session_id, provider)
+			).fetchone()
+		return row[0] if row else None
+
 	def native_ref(self, session_id: str, provider: str) -> str | None:
 		with self._lock:
 			row = self._conn.execute(
@@ -204,8 +272,10 @@ class TranscriptStore:
 			).fetchone()
 		return row[0] if row else None
 
-	# None forgets the ref.
-	def set_native_ref(self, session_id: str, provider: str, ref: str | None) -> None:
+	# None forgets the ref, and the last-seen marker with it.
+	def set_native_ref(
+		self, session_id: str, provider: str, ref: str | None, seen_turn_id: str | None = None
+	) -> None:
 		with self._lock:
 			if ref is None:
 				self._conn.execute(
@@ -213,10 +283,11 @@ class TranscriptStore:
 				)
 			else:
 				self._conn.execute(
-					"""INSERT INTO provider_refs (session_id, provider, native_ref, updated_at) VALUES (?, ?, ?, ?)
+					"""INSERT INTO provider_refs (session_id, provider, native_ref, updated_at, seen_turn_id)
+						VALUES (?, ?, ?, ?, ?)
 						ON CONFLICT (session_id, provider) DO UPDATE SET native_ref = excluded.native_ref,
-						updated_at = excluded.updated_at""",
-					(session_id, provider, ref, time.time()),
+						updated_at = excluded.updated_at, seen_turn_id = excluded.seen_turn_id""",
+					(session_id, provider, ref, time.time(), seen_turn_id),
 				)
 			self._conn.commit()
 

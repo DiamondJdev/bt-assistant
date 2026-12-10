@@ -118,3 +118,80 @@ def test_requests_settle_once_and_only_live_waits_expire(store):
     assert store.expire_pending() == 1
     assert store.get_request('r3').status == 'expired'
     assert [r.id for r in store.pending_requests()] == ['r2']
+
+
+# ---- phase 5: conversation provider and last-seen markers ----
+
+def test_conversation_provider_round_trips(store):
+    sid = store.new_session()
+    assert store.conversation_provider(sid) == (None, None)
+    store.set_conversation_provider(sid, 'codex', 'claude')
+    assert store.conversation_provider(sid) == ('codex', 'claude')
+    entry = store.list_sessions()[0]
+    assert entry['provider'] == 'codex'
+    assert entry['fallback_from'] == 'claude'
+
+
+def test_marker_is_saved_with_the_ref_and_dropped_with_it(store):
+    sid = store.new_session()
+    t = store.add_turn(sid, 'user', 'hi')
+    store.set_native_ref(sid, 'claude', 'r1', seen_turn_id=t.id)
+    assert store.seen_turn(sid, 'claude') == t.id
+    assert store.native_ref(sid, 'claude') == 'r1'
+    store.set_native_ref(sid, 'claude', None)
+    assert store.seen_turn(sid, 'claude') is None
+
+
+def test_turns_after_uses_insert_order_for_equal_timestamps(store, monkeypatch):
+    import bt.transcript.store as store_mod
+    monkeypatch.setattr(store_mod.time, 'time', lambda: 1000.0)
+    sid = store.new_session()
+    first = store.add_turn(sid, 'user', 'a')
+    store.add_turn(sid, 'bt', 'b')
+    store.add_turn(sid, 'user', 'c')
+    assert [t.text for t in store.turns_after(sid, first.id, 10)] == ['b', 'c']
+
+
+def test_turns_after_none_returns_the_newest_limit(store):
+    sid = store.new_session()
+    for i in range(5):
+        store.add_turn(sid, 'user', str(i))
+    assert [t.text for t in store.turns_after(sid, None, 2)] == ['3', '4']
+    assert [t.text for t in store.turns_after(sid, 'not-a-turn', 10)] == ['0', '1', '2', '3', '4']
+
+
+def test_turns_before_pages_back(store):
+    sid = store.new_session()
+    for i in range(10):
+        store.add_turn(sid, 'user', str(i))
+    assert [t.text for t in store.turns_before(sid, skip=3, count=4)] == ['3', '4', '5', '6']
+    assert [t.text for t in store.turns_before(sid, skip=0, count=1)] == ['9']
+
+
+OLD_SCHEMA = """
+CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at REAL NOT NULL, label TEXT);
+CREATE TABLE turns (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), ts REAL NOT NULL,
+	role TEXT NOT NULL, text TEXT NOT NULL, input_mode TEXT, compute TEXT, context TEXT);
+CREATE TABLE provider_refs (session_id TEXT NOT NULL REFERENCES sessions(id), provider TEXT NOT NULL,
+	native_ref TEXT NOT NULL, updated_at REAL NOT NULL, PRIMARY KEY (session_id, provider));
+"""
+
+
+def test_old_database_gains_columns_and_markers(tmp_path):
+    path = str(tmp_path / 'old.db')
+    conn = sqlite3.connect(path)
+    conn.executescript(OLD_SCHEMA)
+    conn.execute("INSERT INTO sessions VALUES ('s', 0, NULL)")
+    rows = [('u1', 1, 'user', None), ('b1', 2, 'bt', 'claude'), ('u2', 3, 'user', None), ('b2', 4, 'bt', 'codex')]
+    for tid, ts, role, compute in rows:
+        conn.execute("INSERT INTO turns (id, session_id, ts, role, text, compute) VALUES (?, 's', ?, ?, 'x', ?)",
+                     (tid, ts, role, compute))
+    conn.execute("INSERT INTO provider_refs VALUES ('s', 'claude', 'r', 0)")
+    conn.commit()
+    conn.close()
+    db = TranscriptStore(path)
+    try:
+        assert db.seen_turn('s', 'claude') == 'b1'
+        assert db.conversation_provider('s') == (None, None)
+    finally:
+        db.close()
