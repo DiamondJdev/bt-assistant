@@ -169,9 +169,10 @@ class CodexSession:
 			return
 		turn_id = params.get("turnId") or (params.get("turn") or {}).get("id")
 		if turn_id:
-			if self._turn_id is None:
+			# A resumed thread can report usage for its last turn before the new id is known.
+			if self._turn_id is None and method != "thread/tokenUsage/updated":
 				self._adopt(turn_id)
-			elif turn_id != self._turn_id:
+			if turn_id != self._turn_id:
 				return
 		if method == "item/agentMessage/delta":
 			self._delta(str(params.get("itemId", "")), str(params.get("delta", "")))

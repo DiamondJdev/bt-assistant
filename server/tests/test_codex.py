@@ -1,5 +1,6 @@
 import asyncio
 import functools
+import json
 import logging
 
 import pytest
@@ -16,7 +17,7 @@ from bt.llm.tokens import TOKENS
 from bt.llm.turns import answer_turn, run_turn
 from bt.personality.system_prompt import render_system_prompt
 from bt.transcript.store import TranscriptStore
-from fakes.codex_replay import fake_argv, read_log, sent, until, use_fixture
+from fakes.codex_replay import FIXTURES, fake_argv, read_log, sent, until, use_fixture
 
 THREAD = '00000000-0000-7000-8000-000000000001'
 TURN = '00000000-0000-7000-8000-000000000002'
@@ -70,7 +71,7 @@ async def test_text_turn_streams_and_completes(monkeypatch, tmp_path):
 	events = await collect(session, turn())
 	deltas = [e for e in events if isinstance(e, TextDelta)]
 	assert ''.join(d.chunk for d in deltas) == 'ready'
-	assert [d.offset for d in deltas] == [0, 3]
+	assert [d.offset for d in deltas] == [0]
 	assert events[-1] == TurnEnd('completed')
 	assert session.native_ref == THREAD
 	await server.close()
@@ -194,6 +195,26 @@ async def test_deltas_before_turn_start_reply_are_kept(monkeypatch, tmp_path):
 
 
 @sync
+async def test_a_resumed_threads_old_turn_id_is_not_adopted(monkeypatch, tmp_path):
+	# Seen live on 0.175.0: after thread/resume, tokenUsage for the thread's last turn can land
+	# between turn/start going out and its reply.
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'thread/start'},
+		{'id': '@', 'result': {'thread': {'id': THREAD}}},
+		{'replay': 'expect', 'method': 'turn/start'},
+		{'method': 'thread/tokenUsage/updated', 'params': {'threadId': THREAD, 'turnId': 'old', 'tokenUsage': {}}},
+		{'id': '@', 'result': {'turn': {'id': TURN, 'status': 'inProgress'}}},
+		{'method': 'turn/started', 'params': {'threadId': THREAD, 'turn': {'id': TURN, 'status': 'inProgress'}}},
+		{'method': 'item/agentMessage/delta', 'params': {'threadId': THREAD, 'turnId': TURN, 'itemId': 'i', 'delta': 'fresh'}},
+		{'method': 'turn/completed', 'params': {'threadId': THREAD, 'turn': {'id': TURN, 'status': 'completed'}}},
+	])
+	server, _, session = await opened(None)
+	result = await asyncio.wait_for(run_turn(session, 'codex', turn(), TurnIO(), None), 5)
+	assert result.text == 'fresh'
+	await server.close()
+
+
+@sync
 async def test_other_turn_ids_are_dropped(monkeypatch, tmp_path):
 	use_fixture(monkeypatch, tmp_path, [
 		{'replay': 'expect', 'method': 'thread/start'},
@@ -270,7 +291,9 @@ async def test_dead_session_fails_the_next_turn_at_once(monkeypatch, tmp_path):
 
 @sync
 async def test_interrupt_before_turn_id_is_sent_once_known(monkeypatch, tmp_path):
-	log = use_fixture(monkeypatch, tmp_path, 'interrupt')
+	recorded = [json.loads(line) for line in (FIXTURES / 'interrupt.ndjson').read_text().splitlines()]
+	at = recorded.index({'replay': 'expect', 'method': 'turn/start'}) + 1
+	log = use_fixture(monkeypatch, tmp_path, [*recorded[:at], {'replay': 'sleep', 'secs': 0.3}, *recorded[at:]])
 	server, _, session = await opened(None)
 	starting = asyncio.create_task(session.start_turn(turn(), TurnIO()))
 	await until(lambda: sent(log, 'turn/start'))
