@@ -2,8 +2,8 @@ import importlib.util
 import io
 import os
 import stat
-import sys
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
