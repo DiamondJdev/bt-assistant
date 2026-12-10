@@ -1,6 +1,6 @@
 # BT on a Raspberry Pi with subscription providers: design
 
-Date: 2026-12-07. Status: approved, ready for Phase 1. Revised the same day after reviewing T3 Code (see References).
+Date: 2026-12-07. Status: phases 2 to 6 done; phase 1 (the Pi) is next. Revised the same day after reviewing T3 Code (see References). Revised 2026-12-10: BT is hosted on the owner's Firefly cluster as a container, so Deployment and phase 1 were rewritten.
 
 ## Why
 
@@ -10,7 +10,7 @@ This spec comes before [project triage](2026-12-07-project-triage-design.md), wh
 
 ## Success for version 1
 
-1. BT runs on one cluster node as a NixOS service, starts at boot, restarts after a crash, and redeploys from `main` the way `bt-deploy` does today.
+1. BT runs as one pod on `firefly-pi`, starts at boot, restarts after a crash, keeps its state on the Pi's hard drive, and redeploys with one approved command.
 2. Typed chat from the Mac app and the browser client works end to end through either subscription, with streaming text and BT's server tools (memory, skills).
 3. The owner can switch between Claude and Codex in the middle of a conversation, and the new provider knows what was said.
 4. Mac client tools (calendar, Pomodoro) still work, and approvals can be answered from any connected client.
@@ -34,8 +34,9 @@ This spec comes before [project triage](2026-12-07-project-triage-design.md), wh
 
 ## Owner decisions (2026-12-07)
 
-- **Host: the owner's Pi cluster.** BT is one process with a SQLite database and needs the vault folder on local disk, so it runs pinned to **one node**. That node also runs Syncthing (see the triage spec) and keeps BT's state on its SSD or HDD, not the SD card. The builder confirms which node, and how much RAM it has, before Phase 1.
-- **OS: NixOS on the cluster.** Port the existing host modules (`services.bt-assistant`, `services.bt-deploy`) to aarch64 and the cluster's NixOS config. Expect Pi 5 board-support work.
+- **Host: `firefly-pi` in the owner's Firefly cluster.** Firefly (`~/Documents/firefly`) is the owner's k3s platform on Pi 5s. Its `docs/hosting-an-app.md` is the how-to for putting an app there, and its `docs/architecture.md` is the target design. BT is one process with a SQLite database and needs the vault folder on local disk, so it runs as one pod pinned to `firefly-pi` (Pi #1, 8GB), the node that holds Firefly's stateful services. Revised 2026-12-10, replacing "pick a node".
+- **Storage: HDD 1 on `firefly-pi`.** The owner is adding the drive. BT's state goes on a volume there, never on the SD card. Revised 2026-12-10.
+- **Packaging: a container, not a NixOS module.** Firefly owns the node's NixOS config. BT ships an arm64 image and a k8s manifest, deployed with Firefly's `deploy/ship.sh`. The NixOS desktop's `services.bt-assistant` and `services.bt-deploy` are not ported. Revised 2026-12-10, replacing "port the host modules to aarch64".
 - **Providers are used interchangeably.** No automatic routing by task. The owner picks Claude or Codex per conversation and can switch at any point; BT hands over the context (see Switching providers).
 - **No API keys.** The only fallback is the other subscription. If both are limited or signed out, BT says so and stops.
 
@@ -158,14 +159,48 @@ Each provider reports a status, checked every 5 minutes and after any failure. A
 
 ### Deployment
 
-- aarch64: `uv sync --python 3.14`, the Codex CLI arm64 Linux binary, and the Claude Code CLI that the Agent SDK runs. Pin both CLI versions in the Nix module so an upgrade is a deliberate change.
-- Port `bt-deploy` (fetch `main`, run tests, switch, roll back if `/ready` fails within 180 s) to the cluster's NixOS config.
-- Daily SQLite backups go to the NAS.
-- Tailscale Serve stays the only way in. Keep `BT_HOST` on loopback.
+Rewritten 2026-12-10 for Firefly. It assumes HDD 1 is mounted on `firefly-pi` and that k3s's local-path provisioner puts volumes on it, as Firefly's architecture plans.
+
+**Image.** A `server/Dockerfile` builds an arm64 image: Python 3.14 with `uv sync --frozen --no-dev --python 3.14`, the Claude Code CLI that the Agent SDK runs, and the Codex CLI's arm64 Linux binary. Pin both CLI versions in the Dockerfile, so an upgrade is a deliberate change. The voice packages are hard dependencies today. If they make the image too large or have no arm64 wheels, move them to an optional group, since the Pi runs no voice.
+
+**Manifest.** `deploy/firefly.yaml` in this repo, following Firefly's `docs/hosting-an-app.md` with these differences:
+
+- `nodeSelector: role: control`, `replicas: 1` and `strategy: Recreate`. SQLite has one writer, so two BT pods must never overlap.
+- `hostNetwork: true` with `BT_HOST=127.0.0.1`, and no Service or Ingress. Every Ingress on `*.diamondjdev.me` is public through the Cloudflare Tunnel, and BT has no login. Binding to the node's loopback keeps BT reachable only through Tailscale Serve, as on the desktop today.
+- One PersistentVolumeClaim, `bt-data` (local-path, on HDD 1), mounted at `/data`: `BT_DB_PATH=/data/bt.sqlite3` (so `claude-home/` and `codex-home/` sit beside it), `BT_MEMORY_DIR=/data/memories`, and `HOME=/data/home`. The Claude CLI keeps its sign-in under `HOME`, so `HOME` has to be on the volume. BT itself still never opens it.
+- A readiness probe on `/ready` and a liveness probe on `/health`.
+- Memory: start at a 1Gi request and a 2Gi limit (Firefly's "large" tier), then set both from what the pod actually uses. `firefly-pi` has about 4.5GB for all workloads.
+- Settings come from a ConfigMap. `BT_MCP_TOKEN` comes from a Secret named `bt-env`, created by hand on the node with `kubectl create secret`, because Firefly has no secrets tooling yet. Neither the token nor the Secret goes in git.
+
+**Access.** Tailscale Serve on the `firefly-pi` host forwards HTTPS to `127.0.0.1:<BT_PORT>`. Use a port other than 443 (for example `--https=8443`), because k3s's ServiceLB holds 80 and 443 on the node for Traefik. Serve runs on the host, so the command goes in Firefly's NixOS config as a small systemd unit. That is a Firefly change and needs the owner's approval.
+
+**Deploys.** From this repo's root, with the owner's approval for each run:
+
+```sh
+/path/to/firefly/deploy/ship.sh bt server deploy/firefly.yaml
+ssh firefly-pi sudo k3s kubectl rollout restart deploy/bt
+```
+
+`ship.sh` tags images with Firefly's commit, so the restart is needed whenever Firefly hasn't changed. Auto-deploy from `main` and automatic rollback wait for Firefly's git-push flow. Until then, roll back with `kubectl rollout undo deploy/bt`. Run the test suite before shipping; `ship.sh` doesn't.
+
+**Sign-in.** Codex signs in from the Mac app, as it does now. Claude signs in once with `kubectl exec -it deploy/bt -- claude auth login` (or `claude setup-token`). Never copy credentials from the Mac or the desktop.
+
+**Backups.** A nightly CronJob, pinned to `firefly-pi` and mounting `bt-data`, writes a consistent copy with SQLite's backup API to `/data/backups/` and keeps 7 days. Copying the live database file is not safe. Firefly's planned restic job snapshots every volume to HDD 2, which then picks these copies up. Until that job exists, the copies sit on HDD 1 only, so phase 1 lists HDD 2 backups as a Firefly dependency.
+
+**Moving from the desktop.** The Pi becomes the only BT server: two servers would split the transcripts. Copy the database with SQLite's backup API, and the memories folder, into `bt-data`; sign both CLIs in fresh on the Pi; point the Mac app and the browser at the new Serve address; then stop the desktop service. Server voice and Ollama go with the desktop. Voice returns through on-device speech in the iPhone app.
 
 ## Order of work
 
-1. **Cluster node bring-up.** No model can answer yet, so this proves the host: the NixOS modules on the chosen node, the service starting with a stub provider, `/health` and the client loading over Tailscale Serve, auto-deploy and rollback, and NAS backups. Sign in to `claude` and `codex` on the node.
+1. **Firefly bring-up** (done last, after phases 2 to 6, and rewritten 2026-12-10). In order:
+   1. Check that the pinned `claude` and `codex` binaries start on `firefly-pi` (16K pages) before building anything else. If one crashes, stop and bring it to the owner.
+   2. The image, `deploy/firefly.yaml`, the `bt-data` volume on HDD 1, and the `bt-env` Secret.
+   3. Tailscale Serve on the host (a Firefly change).
+   4. Sign in to both CLIs on the pod, then run the smoke script through each provider.
+   5. The nightly backup CronJob, and a restore test from one of its copies.
+   6. Move the desktop's data over and stop the desktop service.
+   7. Update `docs/DEPLOYMENT.md` for Firefly.
+
+   Gate: chat from the Mac and the browser over the new address, and `/health` and `/ready` both pass after a reboot of `firefly-pi`. From a device on the home Wi-Fi but off the tailnet, BT must not answer, and neither may any `*.diamondjdev.me` hostname. Needs from Firefly: HDD 1 mounted, with local-path volumes on it; then HDD 2 backups.
 2. **Provider interface, ClaudeProvider and status checks.** Text chat with server tools through the in-process SDK MCP server. Remove the OpenAI/Ollama tool loop from `respond`, or put it behind a flag.
 3. **MCP endpoint, client-tool relay and approvals table.**
 4. **CodexProvider on app-server**, including device-code sign-in from the client.
@@ -187,7 +222,9 @@ Each provider reports a status, checked every 5 minutes and after any failure. A
 - **Subscription terms change.** There's no API key to fall back on. Keeping providers behind one interface means adding a provider later is a contained change.
 - **CLI protocol drift.** The app-server protocol and SDK messages change between versions. Pinned versions plus replay fixtures catch breakage before deploy.
 - **Rate limits.** Claude Code and Codex on the Mac use up the same plans as BT. The status shown in the clients makes this visible.
-- **Single node.** If BT's node goes down, BT is down. NAS backups make moving to another node a restore, not a rebuild.
+- **Single node.** If `firefly-pi` or HDD 1 goes down, BT is down. Backups on HDD 2 make a rebuild a restore. Both drives are in the same house, so there is no offsite copy.
+- **16K pages.** The Pi 5 kernel uses 16K memory pages, and some arm64 binaries built with jemalloc for 4K pages crash at start. Either CLI could. Phase 1 checks both before anything else.
+- **Firefly is still being built.** BT depends on parts of it that are planned, not running: HDD storage, nightly backups to HDD 2, secrets tooling and a registry. Phase 1 lists what it needs from Firefly and works around what's missing.
 
 ## References (T3 Code, MIT)
 
