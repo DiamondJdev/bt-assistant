@@ -87,6 +87,8 @@ class CodexSession:
 		self._error: dict | None = None
 		self._offsets: dict[str, int] = {}
 		self._call: CallMetrics | None = None
+		# Usage that arrived before the turn id was known, by turn id.
+		self._early_usage: dict[str, dict] = {}
 
 	def events(self) -> EventStream:
 		return self._events
@@ -128,6 +130,9 @@ class CodexSession:
 		if self._turn_id is not None:
 			return
 		self._turn_id = turn_id
+		early = self._early_usage.pop(turn_id, None)
+		if early is not None:
+			self._usage(early)
 		if self._interrupt_wanted:
 			self._spawn(self._send_interrupt())
 
@@ -170,7 +175,10 @@ class CodexSession:
 		turn_id = params.get("turnId") or (params.get("turn") or {}).get("id")
 		if turn_id:
 			# A resumed thread can report usage for its last turn before the new id is known.
-			if self._turn_id is None and method != "thread/tokenUsage/updated":
+			if self._turn_id is None and method == "thread/tokenUsage/updated":
+				self._early_usage[turn_id] = params
+				return
+			if self._turn_id is None:
 				self._adopt(turn_id)
 			if turn_id != self._turn_id:
 				return
@@ -183,11 +191,8 @@ class CodexSession:
 		elif method == "error":
 			if not params.get("willRetry"):
 				self._error = params.get("error") if isinstance(params.get("error"), dict) else {}
-		elif method == "thread/tokenUsage/updated" and self._call:
-			last = (params.get("tokenUsage") or {}).get("last") or {}
-			self._call.usage(SimpleNamespace(
-				prompt_tokens=last.get("inputTokens"), completion_tokens=last.get("outputTokens"),
-			))
+		elif method == "thread/tokenUsage/updated":
+			self._usage(params)
 		elif method == "turn/completed":
 			self._completed(params.get("turn") or {})
 
@@ -257,6 +262,13 @@ class CodexSession:
 			self._offsets[item] = 2 if self._offsets else 0
 		self._events.put(TextDelta(item, self._offsets[item], text))
 		self._offsets[item] += len(text)
+
+	def _usage(self, params: dict) -> None:
+		if self._call:
+			last = (params.get("tokenUsage") or {}).get("last") or {}
+			self._call.usage(SimpleNamespace(
+				prompt_tokens=last.get("inputTokens"), completion_tokens=last.get("outputTokens"),
+			))
 
 	def _completed(self, turn: dict) -> None:
 		status = turn.get("status")

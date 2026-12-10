@@ -233,6 +233,27 @@ async def test_a_resumed_threads_old_turn_id_is_not_adopted(monkeypatch, tmp_pat
 
 
 @sync
+async def test_usage_for_the_new_turn_before_its_id_is_kept(monkeypatch, tmp_path):
+	from bt.llm.telemetry import TurnMetrics
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'thread/start'},
+		{'id': '@', 'result': {'thread': {'id': THREAD}}},
+		{'replay': 'expect', 'method': 'turn/start'},
+		{'method': 'thread/tokenUsage/updated', 'params': {'threadId': THREAD, 'turnId': 'old', 'tokenUsage': {'last': {'inputTokens': 1, 'outputTokens': 1}}}},
+		{'method': 'thread/tokenUsage/updated', 'params': {'threadId': THREAD, 'turnId': TURN, 'tokenUsage': {'last': {'inputTokens': 7, 'outputTokens': 3}}}},
+		{'id': '@', 'result': {'turn': {'id': TURN, 'status': 'inProgress'}}},
+		{'method': 'item/agentMessage/delta', 'params': {'threadId': THREAD, 'turnId': TURN, 'itemId': 'i', 'delta': 'ok'}},
+		{'method': 'turn/completed', 'params': {'threadId': THREAD, 'turn': {'id': TURN, 'status': 'completed'}}},
+	])
+	telemetry = TurnMetrics('turn')
+	server, _, session = await opened(None)
+	await run_turn(session, 'codex', turn(), TurnIO(telemetry=telemetry), None)
+	call = telemetry.snapshot()['calls'][0]
+	assert (call['prompt_tokens'], call['completion_tokens']) == (7, 3)
+	await server.close()
+
+
+@sync
 async def test_other_turn_ids_are_dropped(monkeypatch, tmp_path):
 	use_fixture(monkeypatch, tmp_path, [
 		{'replay': 'expect', 'method': 'thread/start'},
