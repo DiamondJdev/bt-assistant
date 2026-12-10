@@ -178,7 +178,7 @@ class CodexSession:
 			self._delta(str(params.get("itemId", "")), str(params.get("delta", "")))
 		elif method == "item/completed":
 			item = params.get("item") or {}
-			if item.get("type") == "mcpToolCall" and item.get("server") == "bt":
+			if item.get("type") == "mcpToolCall":
 				self._events.put(ToolItem(str(item.get("tool", ""))))
 		elif method == "error":
 			if not params.get("willRetry"):
@@ -203,8 +203,7 @@ class CodexSession:
 		if method == "item/tool/requestUserInput":
 			return await self._questions(params)
 		if method == "mcpServer/elicitation/request":
-			# BT's own tools never ask the owner (phase 3); anything else is refused.
-			return {"action": "accept" if params.get("serverName") == "bt" else "decline", "content": None}
+			return await self._elicitation(params)
 		if method == "item/permissions/requestApproval":
 			return {"permissions": {}}  # BT never widens the sandbox
 		if method in ("execCommandApproval", "applyPatchApproval"):
@@ -213,6 +212,19 @@ class CodexSession:
 
 	async def _ask(self, kind: str, summary: str) -> Answer:
 		return await APPROVALS.ask(self._session_id, "codex", kind, summary, remember=False)
+
+	# BT's own tools never ask the owner (phase 3). A ChatGPT app's ask (such as before sending
+	# mail) goes to the owner's approval card; a URL to open can't be shown there, so it's refused.
+	async def _elicitation(self, params: dict) -> dict:
+		server = str(params.get("serverName", ""))
+		if server == "bt":
+			return {"action": "accept", "content": None}
+		if not self._in_turn or params.get("mode") == "url":
+			return {"action": "decline", "content": None}
+		answer = await self._ask("codex_app", summarize(server, {"message": str(params.get("message", ""))}))
+		if answer.decision in ("accept", "accept_for_session"):
+			return {"action": "accept", "content": {}}
+		return {"action": answer.decision, "content": None}
 
 	async def _questions(self, params: dict) -> dict:
 		questions = [q for q in params.get("questions") or [] if isinstance(q, dict) and q.get("id")]

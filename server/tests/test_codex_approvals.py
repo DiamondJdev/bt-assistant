@@ -130,9 +130,7 @@ async def test_turn_end_cancels_a_pending_codex_request(monkeypatch, tmp_path, i
 async def test_bt_elicitation_is_accepted_without_a_row(monkeypatch, tmp_path):
 	log = use_fixture(monkeypatch, tmp_path, START + TURN_START + [
 		{'id': 11, 'method': 'mcpServer/elicitation/request', 'params': {'threadId': THREAD, 'turnId': TURN, 'serverName': 'bt'}},
-		{'id': 12, 'method': 'mcpServer/elicitation/request', 'params': {'threadId': THREAD, 'turnId': TURN, 'serverName': 'other'}},
 		{'replay': 'expect_reply', 'id': 11},
-		{'replay': 'expect_reply', 'id': 12},
 		{'method': 'item/agentMessage/delta', 'params': {'threadId': THREAD, 'turnId': TURN, 'itemId': 'i', 'delta': 'ok'}},
 		{'method': 'turn/completed', 'params': {'threadId': THREAD, 'turn': {'id': TURN, 'status': 'completed'}}},
 	])
@@ -140,8 +138,49 @@ async def test_bt_elicitation_is_accepted_without_a_row(monkeypatch, tmp_path):
 	await run_turn(session, 'codex', TurnInput('x', 'n', []), TurnIO(), None)
 	await server.close()
 	assert reply_to(log, 11)[0]['result']['action'] == 'accept'
-	assert reply_to(log, 12)[0]['result']['action'] == 'decline'
 	assert approvals.APPROVALS.pending() == []
+
+
+def app_elicitation(mode='form'):
+	return {'id': 12, 'method': 'mcpServer/elicitation/request', 'params': {
+		'threadId': THREAD, 'turnId': TURN, 'serverName': 'codex_apps', 'mode': mode,
+		'message': 'Send an email to Sam?', 'requestedSchema': {'type': 'object', 'properties': {}},
+		'url': 'https://example.invalid/x', 'elicitationId': 'e'}}
+
+
+async def app_turn(monkeypatch, tmp_path, isolate, decision, mode='form'):
+	log = use_fixture(monkeypatch, tmp_path, START + TURN_START + [
+		app_elicitation(mode),
+		{'replay': 'expect_reply', 'id': 12},
+		{'method': 'item/agentMessage/delta', 'params': {'threadId': THREAD, 'turnId': TURN, 'itemId': 'i', 'delta': 'ok'}},
+		{'method': 'turn/completed', 'params': {'threadId': THREAD, 'turn': {'id': TURN, 'status': 'completed'}}},
+	])
+	stop = answer_with(decision)
+	server, session = await opened(approvals.APPROVALS.store.new_session())
+	await run_turn(session, 'codex', TurnInput('x', 'n', []), TurnIO(), None)
+	stop()
+	await server.close()
+	return reply_to(log, 12)[0]['result'], _all_rows(isolate)
+
+
+@sync
+async def test_app_elicitation_asks_the_owner_and_passes_on_a_decline(monkeypatch, tmp_path, isolate):
+	result, rows = await app_turn(monkeypatch, tmp_path, isolate, 'decline')
+	assert result['action'] == 'decline'
+	assert [(r.kind, r.summary) for r in rows] == [('codex_app', 'codex_apps message=Send an email to Sam?')]
+
+
+@sync
+async def test_app_elicitation_accept_sends_empty_content(monkeypatch, tmp_path, isolate):
+	result, _ = await app_turn(monkeypatch, tmp_path, isolate, 'accept')
+	assert result == {'action': 'accept', 'content': {}}
+
+
+@sync
+async def test_url_elicitation_is_declined_without_asking(monkeypatch, tmp_path, isolate):
+	result, rows = await app_turn(monkeypatch, tmp_path, isolate, 'accept', mode='url')
+	assert result['action'] == 'decline'
+	assert rows == []
 
 
 METHODS = [
