@@ -165,7 +165,9 @@ class Config:
 	# Where a provider's own CLI reaches BT's tools.
 	@property
 	def mcp_url(self) -> str:
-		host = f"[{self.host}]" if ":" in self.host else self.host
+		# A wildcard bind is reached on loopback.
+		host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(self.host, self.host)
+		host = f"[{host}]" if ":" in host else host
 		return f"http://{host}:{self.port}/mcp"
 
 	def validate_llm(self) -> None:

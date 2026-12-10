@@ -113,6 +113,12 @@ def test_mcp_url_uses_host_and_port(monkeypatch):
     assert Config(host='::1').mcp_url == 'http://[::1]:8081/mcp'
 
 
+def test_mcp_url_reaches_a_wildcard_bind_on_loopback(monkeypatch):
+    monkeypatch.setenv('BT_PORT', '8081')
+    assert Config(host='0.0.0.0').mcp_url == 'http://127.0.0.1:8081/mcp'
+    assert Config(host='::').mcp_url == 'http://[::1]:8081/mcp'
+
+
 def test_codex_paths_sit_beside_the_database(monkeypatch, tmp_path):
     monkeypatch.setenv('BT_DB_PATH', str(tmp_path / 'bt.sqlite3'))
     config = Config()

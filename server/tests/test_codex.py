@@ -125,6 +125,24 @@ async def test_bt_tool_call_becomes_tool_item(monkeypatch, tmp_path):
 
 
 @sync
+async def test_app_tool_call_becomes_tool_item(monkeypatch, tmp_path):
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'thread/start'},
+		{'id': '@', 'result': {'thread': {'id': THREAD}}},
+		{'replay': 'expect', 'method': 'turn/start'},
+		{'id': '@', 'result': {'turn': {'id': TURN, 'status': 'inProgress'}}},
+		{'method': 'item/completed', 'params': {'threadId': THREAD, 'turnId': TURN, 'item': {
+			'type': 'mcpToolCall', 'id': 'c', 'server': 'codex_apps', 'tool': 'google_calendar.search_events', 'status': 'completed'}}},
+		{'method': 'item/agentMessage/delta', 'params': {'threadId': THREAD, 'turnId': TURN, 'itemId': 'i', 'delta': '2'}},
+		{'method': 'turn/completed', 'params': {'threadId': THREAD, 'turn': {'id': TURN, 'status': 'completed'}}},
+	])
+	server, _, session = await opened(None)
+	result = await run_turn(session, 'codex', turn(), TurnIO(), None)
+	assert result.tools_used == ('google_calendar.search_events',)
+	await server.close()
+
+
+@sync
 async def test_usage_limit_marks_status_limited(monkeypatch, tmp_path):
 	use_fixture(monkeypatch, tmp_path, 'usage_limit')
 	server, _, session = await opened(None)
