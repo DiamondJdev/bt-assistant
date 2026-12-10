@@ -54,11 +54,11 @@ def _client_tool(declared: dict[str, Any], io: Callable[[], TurnIO]) -> CatalogT
 READ_SCHEMA = {
 	"type": "object",
 	"properties": {
-		"skip": {"type": "integer", "minimum": 0, "description": "How many newer messages to skip; 0 is the newest."},
+		"at": {"type": "integer", "minimum": 1, "description": "Position of the newest message to read; 1 is the first."},
 		"count": {"type": "integer", "minimum": 1, "maximum": READ_MAX_COUNT, "description": "How many messages to read."},
 		"text_offset": {"type": "integer", "minimum": 0, "description": "Where to continue a long message (count=1 only)."},
 	},
-	"required": ["skip", "count"],
+	"required": ["at", "count"],
 }
 
 
@@ -66,13 +66,13 @@ READ_SCHEMA = {
 def _reader_tool(session_id: str) -> CatalogTool:
 	async def run(args: dict[str, Any]) -> str:
 		try:
-			skip, count, offset = int(args["skip"]), int(args["count"]), int(args.get("text_offset", 0))
+			at, count, offset = int(args["at"]), int(args["count"]), int(args.get("text_offset", 0))
 		except (KeyError, TypeError, ValueError):
-			return "skip and count must be whole numbers."
-		return await asyncio.to_thread(read_conversation, get_store(), session_id, skip, count, offset)
+			return "at and count must be whole numbers."
+		return await asyncio.to_thread(read_conversation, get_store(), session_id, at, count, offset)
 
-	description = "Read earlier messages of this conversation from BT's transcript, by position."
-	return CatalogTool(READ_TOOL, description, READ_SCHEMA, False, run, ("skip", "count"))
+	description = "Read earlier messages of this conversation from BT's transcript, by position counted from the first message."
+	return CatalogTool(READ_TOOL, description, READ_SCHEMA, False, run, ("at", "count"))
 
 
 def catalog(

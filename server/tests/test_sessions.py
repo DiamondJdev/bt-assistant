@@ -548,7 +548,7 @@ async def test_first_switch_into_long_conversation_points_at_the_reader(monkeypa
     preamble = codex.turns[0].preamble
     assert len(preamble.encode()) <= 64_000
     assert 'FIRST' in preamble
-    assert 'messages were left out to save space. Read one with bt_conversation_read(skip=S, count=1) at skip ' in preamble
+    assert 'messages were left out to save space. Read one with bt_conversation_read(at=N, count=1) at message ' in preamble
     await manager.close_all()
 
 

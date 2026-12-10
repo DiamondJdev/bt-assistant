@@ -160,12 +160,14 @@ def test_turns_after_none_returns_the_newest_limit(store):
     assert [t.text for t in store.turns_after(sid, 'not-a-turn', 10)] == ['0', '1', '2', '3', '4']
 
 
-def test_turns_before_pages_back(store):
+def test_turns_upto_reads_by_position_from_the_start(store):
     sid = store.new_session()
-    for i in range(10):
-        store.add_turn(sid, 'user', str(i))
-    assert [t.text for t in store.turns_before(sid, skip=3, count=4)] == ['3', '4', '5', '6']
-    assert [t.text for t in store.turns_before(sid, skip=0, count=1)] == ['9']
+    turns = [store.add_turn(sid, 'user', str(i)) for i in range(10)]
+    assert [t.text for t in store.turns_upto(sid, at=7, count=4)] == ['3', '4', '5', '6']
+    assert [t.text for t in store.turns_upto(sid, at=2, count=50)] == ['0', '1']
+    assert store.turn_count(sid) == 10
+    assert store.turn_position(sid, turns[6].id) == 7
+    assert store.turn_position(sid, 'not-a-turn') is None
 
 
 OLD_SCHEMA = """
