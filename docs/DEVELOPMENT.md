@@ -49,6 +49,8 @@ The smoke script uses a temporary database, sends one short prompt, and prints t
 
 ## Codex provider checks
 
+`BT_PROVIDER` (`claude` or `codex`, default `claude`) only picks the provider for new conversations. Each conversation stores its own, which the composer's switch or an "ask Codex …" / "ask Claude …" message changes.
+
 BT drives the Codex CLI pinned at 0.175.0 through `codex app-server`. Install it with `npm install -g @openai/codex@0.175.0` and check `codex --version`. BT runs the app-server with `CODEX_HOME=<state dir>/codex-home`, beside the database, so the owner's `~/.codex` never loads into BT. The normal way to sign in is BT's settings window in the Mac app (Codex section). For recording before that works, sign in from a terminal in `server/`:
 
 ```sh

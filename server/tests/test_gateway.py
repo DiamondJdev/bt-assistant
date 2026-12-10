@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from bt import config
 from bt.gateway import gateway
 from bt.llm.sessions import SESSIONS
-from bt.llm.provider import TextDelta, TurnEnd
+from bt.llm.provider import Failure, TextDelta, TurnEnd
 from bt.llm.status import STATUS
 from bt.transcript.store import TranscriptStore
 from fakes.provider import FakeProvider
@@ -212,3 +212,23 @@ def test_providers_lists_both(client, monkeypatch, fake_codex):
     body = client.get('/providers').json()
     assert [p['key'] for p in body] == ['claude', 'codex']
     assert all('email' not in p for p in body)
+
+
+def test_post_chat_accepts_provider_and_reports_fallback(client, monkeypatch):
+    limit = Failure('usage_limit', 'limit', True, 1_900_000_000.0)
+    monkeypatch.setitem(SESSIONS._providers, 'claude', FakeProvider([[TurnEnd('failed', limit)]], key='claude'))
+    codex = FakeProvider([[TextDelta('m', 0, 'C1'), TurnEnd('completed')], [TextDelta('m', 0, 'C2'), TurnEnd('completed')]], key='codex')
+    monkeypatch.setitem(SESSIONS._providers, 'codex', codex)
+    picked = client.post('/chat', json={'text': 'hi', 'provider': 'codex'}).json()
+    assert (picked['compute'], picked['provider'], picked['fallback']) == ('codex', 'codex', None)
+    fell = client.post('/chat', json={'text': 'hi', 'provider': 'claude'}).json()
+    assert (fell['compute'], fell['provider'], fell['fallback_from']) == ('codex', 'codex', 'claude')
+    assert fell['fallback'] == {'from': 'claude', 'to': 'codex', 'kind': 'usage_limit', 'reset_at': 1_900_000_000.0}
+
+
+def test_sessions_list_includes_provider(client, monkeypatch):
+    codex = FakeProvider([[TextDelta('m', 0, 'C'), TurnEnd('completed')]], key='codex')
+    monkeypatch.setitem(SESSIONS._providers, 'codex', codex)
+    sid = client.post('/chat', json={'text': 'hi', 'provider': 'codex'}).json()['session_id']
+    [row] = [r for r in client.get('/sessions').json() if r['id'] == sid]
+    assert (row['provider'], row['fallback_from']) == ('codex', None)
