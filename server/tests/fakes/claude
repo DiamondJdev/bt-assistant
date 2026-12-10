@@ -14,6 +14,10 @@ args = sys.argv[1:]
 if args == ["--version"]:
 	print(os.environ.get("FAKE_CLAUDE_VERSION", "2.1.330 (Claude Code)"))
 elif args == ["auth", "status", "--json"]:
-	print(os.environ.get("FAKE_CLAUDE_AUTH", '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "pro", "email": "someone@example.com"}'))
+	auth = os.environ.get("FAKE_CLAUDE_AUTH", '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "pro", "email": "someone@example.com"}')
+	print(auth)
+	# The real CLI (2.1.330) prints the JSON and exits 1 when signed out.
+	if '"loggedIn": false' in auth:
+		sys.exit(1)
 else:
 	sys.exit(2)
