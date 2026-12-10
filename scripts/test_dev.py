@@ -109,7 +109,10 @@ class DeveloperCommandsTests(unittest.TestCase):
         app = self.build_fixture()
         with patch.object(self.wrapper, "build", return_value=app), patch.object(self.wrapper, "running_apps", side_effect=[[123], []]), patch.object(self.wrapper, "mac_tools"), patch.object(self.wrapper, "run", side_effect=self.fake_run):
             self.wrapper.launch("debug", True)
-        self.assertIn("terminate()", self.commands[0][0][-1])
+        script = self.commands[0][0][-1]
+        # JXA reads zero-argument ObjC methods as properties; calling terminate() throws.
+        self.assertIn(".terminate)", script)
+        self.assertNotIn("terminate()", script)
         self.assertEqual(self.commands[-1][0], ["open", "-n", str(app)])
 
     def test_cancelled_confirmation_does_not_terminate(self):

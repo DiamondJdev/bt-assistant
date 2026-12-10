@@ -161,7 +161,7 @@ class Developer:
                     raise DevError("Relaunch cancelled; the existing app was left running.")
             self.run([
                 "osascript", "-l", "JavaScript", "-e", APP_QUERY
-                + 'for (var index = 0; index < apps.count; index++) { if (!apps.objectAtIndex(index).terminate()) { throw new Error("BT declined to quit"); } }',
+                + 'for (var index = 0; index < apps.count; index++) { if (!apps.objectAtIndex(index).terminate) { throw new Error("BT declined to quit"); } }',
             ], capture=True, timeout=10)
             deadline = time.monotonic() + 10
             while True:
