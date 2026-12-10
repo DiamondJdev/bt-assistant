@@ -338,7 +338,7 @@ async def chat_socket(websocket: WebSocket, session_id: str | None = Query(defau
 		return
 
 	conn = _Connection(websocket, session_id)
-	providers = [s.wire() for s in await STATUS.active()]
+	providers = [s.wire() for s in await STATUS.shown()]
 	# Every client sees every pending request, whichever conversation it has open.
 	# Listen before reading, so a request made in between still reaches this client.
 	stop_listening = APPROVALS.listen(conn.on_request_event)

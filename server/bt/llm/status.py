@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal
 
@@ -13,6 +15,8 @@ import httpx
 
 from bt.config import get_config
 from bt.llm import codex_rpc
+
+log = logging.getLogger("bt.llm.status")
 
 CLI_TIMEOUT_SECS = 10
 CACHE_SECS = 300
@@ -129,11 +133,57 @@ async def ollama_status() -> ProviderStatus:
 	return ProviderStatus("ollama", True, None, True, None, "ready")
 
 
+Listener = Callable[[list[ProviderStatus]], None]
+
+
+# Caches each provider's status and tells listeners when one changes. Listeners get the changed
+# status only; clients merge by key.
 class StatusBoard:
 	def __init__(self) -> None:
 		self._cache: dict[str, tuple[float, ProviderStatus]] = {}
 		self._limited: dict[str, float | None] = {}
 		self._lock = asyncio.Lock()
+		self._listeners: list[Listener] = []
+		self._shown: dict[str, dict[str, Any]] = {}
+		self._timers: dict[str, asyncio.TimerHandle] = {}
+		self._tasks: set[asyncio.Task] = set()
+
+	def listen(self, listener: Listener) -> Callable[[], None]:
+		self._listeners.append(listener)
+
+		def stop() -> None:
+			if listener in self._listeners:
+				self._listeners.remove(listener)
+
+		return stop
+
+	def _publish(self, status: ProviderStatus) -> None:
+		wire = status.wire()
+		if self._shown.get(status.key) == wire:
+			return
+		self._shown[status.key] = wire
+		for listener in list(self._listeners):
+			try:
+				listener([status])
+			except Exception as exc:
+				log.warning("status listener failed error_type=%s", type(exc).__name__)
+
+	# Re-checks in the background so listeners hear the change. Nobody listening, nothing to do.
+	def _refresh(self, key: str) -> None:
+		if not self._listeners:
+			return
+		try:
+			loop = asyncio.get_running_loop()
+		except RuntimeError:
+			return
+		task = loop.create_task(self.get(key))
+		self._tasks.add(task)
+		task.add_done_callback(self._finished)
+
+	def _finished(self, task: asyncio.Task) -> None:
+		self._tasks.discard(task)
+		if not task.cancelled() and task.exception() is not None:
+			log.warning("status refresh failed error_type=%s", type(task.exception()).__name__)
 
 	async def _check(self, key: str) -> ProviderStatus:
 		if key == "ollama":
@@ -143,6 +193,12 @@ class StatusBoard:
 		return await claude_status(get_config().claude_bin)
 
 	async def get(self, key: str) -> ProviderStatus:
+		status = await self._get(key)
+		# Outside the lock, so a listener cannot hold up a check.
+		self._publish(status)
+		return status
+
+	async def _get(self, key: str) -> ProviderStatus:
 		async with self._lock:
 			now = time.time()
 			hit = self._cache.get(key)
@@ -161,16 +217,37 @@ class StatusBoard:
 
 	def invalidate(self, key: str) -> None:
 		self._cache.pop(key, None)
+		self._refresh(key)
 
 	def mark_limited(self, key: str, reset_at: float | None) -> None:
 		self._limited[key] = reset_at
 		self._cache.pop(key, None)
+		old = self._timers.pop(key, None)
+		if old:
+			old.cancel()
+		# A reset time already past schedules nothing (T3 Code ignores an expired window the same way).
+		if reset_at is not None and reset_at > time.time() and self._listeners:
+			try:
+				loop = asyncio.get_running_loop()
+			except RuntimeError:
+				loop = None
+			if loop is not None:
+				self._timers[key] = loop.call_later(reset_at - time.time() + 0.01, self._at_reset, key)
+		self._refresh(key)
+
+	def _at_reset(self, key: str) -> None:
+		self._timers.pop(key, None)
+		self._refresh(key)
 
 	def clear_limited(self, key: str) -> None:
 		self._limited.pop(key, None)
+		self._refresh(key)
 
-	async def active(self) -> list[ProviderStatus]:
-		return [await self.get(get_config().active_provider)]
+	# What the clients' switch shows.
+	async def shown(self) -> list[ProviderStatus]:
+		if get_config().local:
+			return [await self.get("ollama")]
+		return [await self.get("claude"), await self.get("codex")]
 
 	async def all(self) -> list[ProviderStatus]:
 		keys = ["claude", "codex"] + (["ollama"] if get_config().local else [])

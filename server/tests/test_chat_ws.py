@@ -25,6 +25,10 @@ def client(monkeypatch):
     async def claude_ready(binary):
         return ProviderStatus('claude', True, '2.0.0', True, 'max', 'ready')
     monkeypatch.setattr(status_mod, 'claude_status', claude_ready)
+
+    async def codex_ready(binary, server=None):
+        return ProviderStatus('codex', True, '0.175.0', True, 'plus', 'ready')
+    monkeypatch.setattr(status_mod, 'codex_status', codex_ready)
     STATUS._cache.clear()
     with TestClient(gateway.app, base_url='https://testserver') as c:
         yield c

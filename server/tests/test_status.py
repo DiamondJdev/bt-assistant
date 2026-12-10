@@ -3,6 +3,7 @@ import functools
 import json
 import os
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -216,3 +217,91 @@ def test_all_lists_claude_then_codex(codex_server, monkeypatch):
 		finally:
 			await codex_server.close()
 	assert asyncio.run(go()) == ['claude', 'codex']
+
+
+# ---- phase 5: pushing status changes ----
+
+from bt.llm.status import ProviderStatus, StatusBoard
+
+
+def _board(monkeypatch, statuses):
+	board = StatusBoard()
+	calls = []
+
+	async def check(key):
+		calls.append(key)
+		return statuses[key]
+
+	monkeypatch.setattr(board, '_check', check)
+	return board, calls
+
+
+def _ready(key):
+	return ProviderStatus(key, True, '1', True, None, 'ready')
+
+
+@sync
+async def test_listener_hears_a_change_once(monkeypatch):
+	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
+	heard = []
+	board.listen(heard.append)
+	await board.get('claude')
+	await board.get('claude')
+	assert heard == [[_ready('claude')]]
+
+
+@sync
+async def test_mark_limited_pushes_limited_then_ready_at_reset(monkeypatch):
+	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
+	heard = []
+	board.listen(lambda statuses: heard.append(statuses[0].status))
+	await board.get('claude')
+	board.mark_limited('claude', time.time() + 0.05)
+	await asyncio.sleep(0.2)
+	assert heard == ['ready', 'limited', 'ready']
+
+
+@sync
+async def test_past_reset_time_schedules_no_timer(monkeypatch):
+	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
+	board.listen(lambda statuses: None)
+	board.mark_limited('claude', time.time() - 10)
+	assert 'claude' not in board._timers
+	await asyncio.sleep(0)
+
+
+@sync
+async def test_no_listener_means_no_background_check(monkeypatch):
+	board, calls = _board(monkeypatch, {'claude': _ready('claude')})
+	board.invalidate('claude')
+	board.mark_limited('claude', time.time() + 60)
+	await asyncio.sleep(0.01)
+	assert calls == [] and board._timers == {}
+
+
+@sync
+async def test_shown_is_ollama_only_in_local_mode(monkeypatch):
+	monkeypatch.setattr(config, '_config', replace(config.get_config(), local=True))
+	board, _ = _board(monkeypatch, {'ollama': _ready('ollama')})
+	assert [s.key for s in await board.shown()] == ['ollama']
+
+
+@sync
+async def test_shown_lists_both_subscriptions(monkeypatch):
+	monkeypatch.setattr(config, '_config', replace(config.get_config(), local=False))
+	board, _ = _board(monkeypatch, {'claude': _ready('claude'), 'codex': _ready('codex')})
+	assert [s.key for s in await board.shown()] == ['claude', 'codex']
+
+
+@sync
+async def test_failing_listener_does_not_break_get(monkeypatch):
+	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
+
+	def broken(statuses):
+		raise RuntimeError('socket gone')
+
+	heard = []
+	board.listen(broken)
+	board.listen(heard.append)
+	assert (await board.get('claude')).status == 'ready'
+	assert len(heard) == 1
