@@ -69,7 +69,9 @@ Everything else in the note belongs to the owner and BT never edits it.
 
 ## Sync
 
-Syncthing runs on BT's cluster node (enabled with `services.syncthing` in NixOS) and on the Mac. iPhone sync uses a Syncthing client app. Only the vault folder is shared. The BT service gets read-write access to the vault folder and nothing more. On NixOS that means `ReadWritePaths`; on Raspberry Pi OS it's file permissions for the service user.
+BT runs as a pod on `firefly-pi` (see the providers spec, Deployment). Syncthing runs as a second container in BT's pod, sharing the `bt-data` volume, with the vault at `/data/vault` and Syncthing's own config and keys at `/data/syncthing`. Both containers run as the same user, so BT can write the files Syncthing syncs. The pod uses the host network, so Syncthing reaches the Mac and the iPhone over Tailscale, and its web UI binds to loopback only. The Mac runs Syncthing too, and the iPhone uses a Syncthing client app. Only the vault folder is shared. BT finds the vault through a `BT_VAULT_DIR` setting.
+
+Revised 2026-12-10. The first draft ran Syncthing as a NixOS service on the node. A container keeps it in BT's manifest and on BT's volume, so Firefly's NixOS config doesn't change and the vault is backed up with the rest of BT's state.
 
 Syncthing conflict files (`*.sync-conflict-*`) are never indexed. They show up as a "sync conflict" card in Today with the two paths.
 
@@ -127,7 +129,7 @@ BT is tailnet-only with no login, so the public site can't fetch from it. Instea
 ## Order of work
 
 1. **Conventions + migration.** Turn 3–5 real projects into hub notes by hand, then use an agent to draft frontmatter for the rest. The owner approves each file, and many will go straight to `killed`.
-2. **Sync.** Syncthing between BT's node, the Mac and the iPhone; check that an edit made on one device appears on the others.
+2. **Sync.** The Syncthing container in BT's pod, paired with the Mac and the iPhone; check that an edit made on one device appears on the others.
 3. **Index + API + tools.** Including last-touched detection and safe writes.
 4. **Review loop.** The Today card and the weekly thread. *Use it for a week before going further.*
 5. **Projects screen** on the Mac.

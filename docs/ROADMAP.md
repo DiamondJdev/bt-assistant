@@ -13,13 +13,14 @@ Each spec keeps the detail for its phases. When a phase finishes, tick it here a
 - Mac 0 to 7: monorepo, app shell, Pomodoro, Calendar, hotkey, chat, context layer, coding tracker.
 - Mac 10: the Sand Grid redesign (PR #18). Today, Focus, Calendar, Code and BT screens exist. [PLACEHOLDERS.md](PLACEHOLDERS.md) lists what still runs on sample data.
 - Providers 2 to 5: the provider interface with Claude, `/mcp` with saved approvals, Codex on app-server, and switching providers with handoff and fallback (PR #26).
+- Providers 6: the docs cleanup (PR #30).
 
 ## Order
 
-1. **Providers 6: docs cleanup.** Bring `README.md`, `AGENTS.md`, `docs/DEPLOYMENT.md`, `docs/DESIGN.md` and `server/.env.example` in line with Claude, Codex, switching and fallback. Startup already refuses API keys; keep that check. Nothing depends on this, but stale docs mislead every later agent, so it goes first.
-2. **Providers 1: Pi node bring-up.** NixOS on one cluster node, the service with state on SSD or HDD, both CLIs pinned and signed in, `bt-deploy` with rollback, and daily SQLite backups to the NAS. The spec put this first and it was skipped. Triage sync and the iPhone app both need a server that is always on.
+1. ~~Providers 6: docs cleanup.~~ Done in PR #30.
+2. **Providers 1: Firefly bring-up.** BT as one container on `firefly-pi` in the owner's Firefly k3s cluster, with its state on HDD 1, reachable only through Tailscale Serve, both CLIs pinned and signed in, nightly SQLite backups, and the move off the NixOS desktop. The provider spec's Deployment section and phase 1 have the details (rewritten 2026-12-10). Needs HDD 1 mounted on `firefly-pi` first. Triage sync and the iPhone app both need a server that is always on.
 3. **Triage 1: conventions and migration.** Mostly the owner's own work in the vault: hand-convert 3 to 5 projects, then approve agent-drafted frontmatter for the rest. It needs no code, so the owner can start it any time, alongside steps 1 and 2.
-4. **Triage 2: Syncthing** between the Pi node, the Mac and the iPhone. Needs step 2.
+4. **Triage 2: Syncthing**, as a second container in BT's pod, paired with the Mac and the iPhone. Needs step 2.
 5. **Triage 3: index, API and tools** (`bt/projects/`, `/projects`, `project_*` tools over chat and `/mcp`).
 6. **Mac 8: Today events.** The Today screen exists; what is missing is BT starting turns itself: proactive event turns with a per-hour cap and quiet hours, starting focus from an event, and auto-tagging. It comes before Triage 4 because the weekly review thread is a BT-started turn.
 7. **Triage 4: review loop.** The review card on Today and the weekly thread. Use it for a week before going further.
@@ -34,7 +35,7 @@ The Mac plan's later goals (focus share of a calendar event, "when am I most pro
 ## Open questions for the owner
 
 - **Projects screen and Code screen.** The Code screen already tracks projects with roadmaps, saved in `SavedPlans` on the Mac. Triage makes the vault the source of truth for projects. Decide before step 8 whether the Code screen's projects move to the vault index, link to it, or stay separate.
-- **Voice.** Server voice runs only with `BT_LOCAL=1` on Ollama, and the Pi will not run Ollama. The provider spec moves speech to the phone. Confirm that the Mac follows the same approach (step 12) and that the NixOS desktop's Ollama voice path stays only for the browser client.
+- **Voice.** Server voice runs only with `BT_LOCAL=1` on Ollama, and the Pi will not run Ollama. The rewritten Deployment section makes the Pi the only BT server, so server voice ends when the desktop service stops in step 2, until on-device speech arrives in steps 11 and 12. Confirm that gap is acceptable, or keep the desktop running for voice with its own separate transcripts.
 - **iOS spec refresh.** It assumes OpenAI models and the escalation rules, which the subscription providers replaced. It needs a pass for Claude and Codex, switching, and the Pi host before step 11.
 - **Triage spec status.** It is still marked draft. Approve it, or change it, before step 4.
-- **Pi node.** Which node and how much RAM, before step 2.
+- **Firefly storage.** Step 2 needs HDD 1 mounted on `firefly-pi` with local-path volumes on it, and later the restic backups to HDD 2. Both are Firefly work.
