@@ -20,6 +20,8 @@ log = logging.getLogger("bt.llm.status")
 
 CLI_TIMEOUT_SECS = 10
 CACHE_SECS = 300
+# Short, so a fixed sign-in or install shows up soon; invalidate() clears it at once.
+ERROR_SECS = 30
 
 NOT_INSTALLED = "The claude CLI is not installed."
 SIGNED_OUT = "Claude is signed out. Run `claude auth login` on the server as the BT user."
@@ -170,11 +172,8 @@ class StatusBoard:
 
 	# Re-checks in the background so listeners hear the change. Nobody listening, nothing to do.
 	def _refresh(self, key: str) -> None:
-		if not self._listeners:
-			return
-		try:
-			loop = asyncio.get_running_loop()
-		except RuntimeError:
+		loop = _loop()
+		if not self._listeners or loop is None:
 			return
 		task = loop.create_task(self.get(key))
 		self._tasks.add(task)
@@ -202,11 +201,10 @@ class StatusBoard:
 		async with self._lock:
 			now = time.time()
 			hit = self._cache.get(key)
-			if hit is None or now - hit[0] >= CACHE_SECS:
+			ttl = ERROR_SECS if hit and hit[1].status == "error" else CACHE_SECS
+			if hit is None or now - hit[0] >= ttl:
 				hit = (now, await self._check(key))
-				# Errors are not kept, so a fixed sign-in or install shows up on the next check.
-				if hit[1].status != "error":
-					self._cache[key] = hit
+				self._cache[key] = hit
 			if key in self._limited:
 				reset_at = self._limited[key]
 				if reset_at is not None and reset_at <= now:
@@ -226,13 +224,9 @@ class StatusBoard:
 		if old:
 			old.cancel()
 		# A reset time already past schedules nothing (T3 Code ignores an expired window the same way).
-		if reset_at is not None and reset_at > time.time() and self._listeners:
-			try:
-				loop = asyncio.get_running_loop()
-			except RuntimeError:
-				loop = None
-			if loop is not None:
-				self._timers[key] = loop.call_later(reset_at - time.time() + 0.01, self._at_reset, key)
+		loop = _loop()
+		if reset_at is not None and reset_at > time.time() and self._listeners and loop is not None:
+			self._timers[key] = loop.call_later(reset_at - time.time() + 0.01, self._at_reset, key)
 		self._refresh(key)
 
 	def _at_reset(self, key: str) -> None:
@@ -252,6 +246,14 @@ class StatusBoard:
 	async def all(self) -> list[ProviderStatus]:
 		keys = ["claude", "codex"] + (["ollama"] if get_config().local else [])
 		return [await self.get(key) for key in keys]
+
+
+# Sync callers may run outside the event loop (tests, startup).
+def _loop() -> asyncio.AbstractEventLoop | None:
+	try:
+		return asyncio.get_running_loop()
+	except RuntimeError:
+		return None
 
 
 STATUS = StatusBoard()

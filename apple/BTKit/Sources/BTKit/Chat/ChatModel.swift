@@ -190,8 +190,6 @@ public final class ChatModel {
             }
             #endif
             try await connectedSocket(endpoints).send(message)
-            if picked == provider { picked = nil }
-            if let provider { framed = (provider, nil) }
         } catch {
             #if BT_DIAGNOSTICS
             finishDiagnosticTurn(.failed)
@@ -367,7 +365,8 @@ public final class ChatModel {
                 if isSending { streamingText? += text }
             }
         case .done(let text, let compute, _, let turnID, let metrics, let provider, let fallbackFrom):
-            if let provider { framed = (provider, fallbackFrom) }
+            // The server answered, so the pick was taken; a rejected send keeps it for the next one.
+            if let provider { framed = (provider, fallbackFrom); picked = nil }
             #if BT_DIAGNOSTICS
             if let diagnosticTurnID {
                 if let metrics, turnID == diagnosticTurnID { DiagnosticsRecorder.shared.update(turnID: diagnosticTurnID, metrics: metrics) }

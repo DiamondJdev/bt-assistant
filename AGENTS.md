@@ -46,7 +46,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - EventKit gives an occurrence a new `calendarItemIdentifier` when it's edited alone (`.thisEvent`) and gives later occurrences a new one after a `.futureEvents` split. Find events again by identifier plus occurrence date after every save; never keep identifiers across edits.
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
 - `answer_turn` stores the reply and moves the provider's marker; callers must not add the `bt` turn again.
-- `BT_PROVIDER` is only the default for new conversations; the stored `sessions.provider` wins. A message's `provider` field or an "ask Codex …" opener changes it; a usage-limit or sign-out failure before any output falls back to the other subscription and moves the conversation there.
+- `BT_PROVIDER` is only the default for new conversations; the stored `sessions.provider` wins (see README for switching and fallback).
 - Claude sessions must keep `setting_sources=[]` and `tools=[]`, or the owner's own Claude Code settings and built-in tools load into BT.
 - Codex's app-server runs with `CODEX_HOME=<state dir>/codex-home`; sign in there through BT, never with the owner's `~/.codex`. Tests block the real `codex` through `BT_CODEX_BIN` and replay `tests/fixtures/codex/` through `tests/fakes/codex`.
 - Tests block the real `claude` binary through `BT_CLAUDE_BIN`; record new fixtures with `scripts/record_claude_fixture.py` and scrub them before committing.

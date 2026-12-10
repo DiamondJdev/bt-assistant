@@ -241,29 +241,46 @@ async def _attempt(
 ) -> tuple[TurnResult, Session]:
 	sid = conv.session_id
 	manager = sessions.SESSIONS
-	try:
-		session, _, resumed = await manager.acquire(conv, key, store=store)
-	except Exception as exc:
-		# A provider that cannot start (not installed, CLI gone) failed before any output.
-		raise TurnFailed(Failure("crashed", type(exc).__name__, False), provider=key) from exc
+	session, resumed = await _open(conv, key, store)
 	turn = replace(turn, preamble=await _handoff(store, sid, key))
+	streamed = False
+
+	async def seen(chunk: str) -> None:
+		nonlocal streamed
+		streamed = True
+		if on_delta:
+			await on_delta(chunk)
+
 	try:
 		try:
-			return await run_turn(session, key, turn, io, on_delta), session
+			return await run_turn(session, key, turn, io, seen), session
 		except TurnFailed as exc:
 			# Only a just-resumed session that produced nothing can be a stale ref safe to replay.
 			if not resumed or exc.output or exc.failure.kind not in RETRY_KINDS:
 				raise
 			log.warning("resumed session failed, retrying fresh error_type=%s", exc.failure.kind)
 			await manager.discard(sid, forget_ref=True, store=store)
-			session, _, _ = await manager.acquire(conv, key, store=store)
+			session, _ = await _open(conv, key, store)
 			turn = replace(turn, preamble=await _handoff(store, sid, key))
-			return await run_turn(session, key, turn, io, on_delta), session
+			return await run_turn(session, key, turn, io, seen), session
 	except TurnFailed as exc:
 		# Output means the provider took the message; don't hand it the same message again.
 		if exc.output:
 			await _save_ref(store, sid, key, session.native_ref, turn.turn_id)
 		raise
+	except asyncio.CancelledError:
+		if streamed:
+			await _save_ref(store, sid, key, session.native_ref, turn.turn_id)
+		raise
+
+
+# A provider that cannot start (not installed, CLI gone) failed before any output.
+async def _open(conv: Conversation, key: str, store: TranscriptStore) -> tuple[Session, bool]:
+	try:
+		session, _, resumed = await sessions.SESSIONS.acquire(conv, key, store=store)
+	except Exception as exc:
+		raise TurnFailed(Failure("crashed", type(exc).__name__, False), provider=key) from exc
+	return session, resumed
 
 
 async def _save_ref(store: TranscriptStore, session_id: str, key: str, ref: str | None, seen: str | None) -> None:
@@ -283,4 +300,4 @@ async def _handoff(store: TranscriptStore, session_id: str, key: str) -> str | N
 	seen = await asyncio.to_thread(store.seen_turn, session_id, key)
 	# The byte budget trims; the row limit only bounds the read.
 	unseen = await asyncio.to_thread(store.turns_after, session_id, seen, PREAMBLE_TURNS)
-	return handoff_preamble(unseen[:-1], first=seen is None)
+	return handoff_preamble(unseen[:-1], first=seen is None, reader=get_config().tools_enabled)

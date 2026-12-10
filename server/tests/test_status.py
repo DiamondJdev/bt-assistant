@@ -97,10 +97,12 @@ async def test_status_is_cached_and_limited_overrides(monkeypatch, tmp_path):
 
 
 @sync
-async def test_errors_are_rechecked_without_waiting(monkeypatch):
+async def test_errors_are_kept_briefly_and_cleared_by_invalidate(monkeypatch):
 	monkeypatch.setenv('FAKE_CLAUDE_AUTH', '{"loggedIn": false}')
 	assert (await STATUS.get('claude')).status == 'error'
 	monkeypatch.delenv('FAKE_CLAUDE_AUTH')
+	assert (await STATUS.get('claude')).status == 'error'
+	STATUS.invalidate('claude')
 	assert (await STATUS.get('claude')).status == 'ready'
 
 

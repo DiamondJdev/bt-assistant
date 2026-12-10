@@ -615,6 +615,20 @@ struct ChatModelTests {
         #expect(model.provider == nil)
     }
 
+    @Test func aRejectedSendKeepsThePickForTheNextSend() async throws {
+        let model = makeModel()
+        model.choose("codex")
+        let socket = await sendHi(model)
+        socket.push(.error("Conversation is busy."))
+        try await waitUntil { !model.isSending }
+        model.draft = "Again"
+        await model.send()
+        guard case .message(_, _, _, _, let provider) = factory.made.last!.sent.last else {
+            Issue.record("no message frame"); return
+        }
+        #expect(provider == "codex")
+    }
+
     @Test func providersFrameMergesByKey() async throws {
         let model = makeModel()
         let socket = await sendHi(model)

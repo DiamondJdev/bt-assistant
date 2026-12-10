@@ -769,3 +769,62 @@ async def test_local_mode_ignores_provider_and_phrase(monkeypatch, db):
         await _say(db, sid, 'again')
     assert codex.opened == []
     await manager.close_all()
+
+
+# ---- review fixes ----
+
+@sync
+async def test_switching_provider_keeps_chat_grants(monkeypatch, db):
+    from bt.approvals import APPROVALS
+    _use(monkeypatch, 'claude')
+    claude, codex, manager = _install_two(monkeypatch, [_reply('A')], [_reply('C')])
+    sid = db.new_session()
+    await _say(db, sid, 'one')
+    monkeypatch.setattr(APPROVALS, '_granted', {(sid, 'Bash')})
+    await _say(db, sid, 'ask codex, two')
+    assert (sid, 'Bash') in APPROVALS._granted
+    await manager.close_all()
+
+
+@sync
+async def test_retry_reopen_failure_still_falls_back(monkeypatch, db):
+    _use(monkeypatch, 'claude')
+
+    class FreshFails(FakeProvider):
+        async def open_session(self, conv, resume_ref):
+            if resume_ref is None:
+                raise RuntimeError('cannot start')
+            return await super().open_session(conv, resume_ref)
+
+    codex = FakeProvider([_reply('C')], key='codex')
+    manager = SessionManager({'claude': FreshFails([_fails(Failure('crashed', 'gone', False))], key='claude'), 'codex': codex})
+    monkeypatch.setattr(sessions, 'SESSIONS', manager)
+    sid = db.new_session()
+    db.set_native_ref(sid, 'claude', 'r-old')
+    assert (await _say(db, sid, 'x')).compute == 'codex'
+    await manager.close_all()
+
+
+@sync
+async def test_cancel_after_output_moves_the_marker_to_the_message(monkeypatch, db):
+    _use(monkeypatch, 'claude')
+
+    async def streams_then_hangs(turn, io):
+        yield TextDelta('m', 0, 'half')
+        await asyncio.Event().wait()
+        yield TurnEnd('completed')
+
+    provider, manager = _install(monkeypatch, _reply('One'), streams_then_hangs)
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    events = []
+    task = asyncio.create_task(_say(db, sid, 'b', events=events))
+    for _ in range(100):
+        if events:
+            break
+        await asyncio.sleep(0.01)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    b = [t for t in db.history(sid) if t.text == 'b'][0]
+    assert db.seen_turn(sid, 'claude') == b.id
+    await manager.close_all()

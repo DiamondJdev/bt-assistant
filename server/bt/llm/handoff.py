@@ -33,7 +33,9 @@ def _label(turn: Turn) -> str:
 	return "Pilot" if turn.role == "user" else "BT"
 
 
-def _left_out_note(skips: Sequence[int]) -> str:
+def _left_out_note(skips: Sequence[int], reader: bool = True) -> str:
+	if not reader:
+		return f"{len(skips)} messages were left out to save space."
 	listed = skips[:MAX_LISTED_LEFT_OUT]
 	note = (
 		f"{len(skips)} messages were left out to save space. Read one with {READ_TOOL}(skip=S, count=1) "
@@ -60,7 +62,9 @@ def _priority(turns: Sequence[Turn], first: bool) -> list[int]:
 
 
 # `turns` are the unseen turns before the new message, oldest first. The result fits limit_bytes (UTF-8).
-def handoff_preamble(turns: Sequence[Turn], *, first: bool, limit_bytes: int = HANDOFF_BYTES) -> str | None:
+def handoff_preamble(
+	turns: Sequence[Turn], *, first: bool, limit_bytes: int = HANDOFF_BYTES, reader: bool = True
+) -> str | None:
 	if not turns:
 		return None
 	n = len(turns)
@@ -77,7 +81,7 @@ def handoff_preamble(turns: Sequence[Turn], *, first: bool, limit_bytes: int = H
 			kept.add(i)
 			budget -= cost
 	left_out = [n - i for i in range(n - 1, -1, -1) if i not in kept]
-	lines = [header] + ([_left_out_note(left_out)] if left_out else [])
+	lines = [header] + ([_left_out_note(left_out, reader)] if left_out else [])
 	lines += [f"{_label(turns[i])}: {turns[i].text}" for i in sorted(kept)]
 	return "\n".join(lines) + "\n\n" + FOOTER
 

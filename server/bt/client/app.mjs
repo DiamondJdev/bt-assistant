@@ -150,11 +150,12 @@ async function checkServer() {
     const response = await fetch('/ready', { cache: 'no-store' });
     const data = await response.json().catch(() => ({}));
     server = response.ok ? { state: 'ok', text: 'Ready' } : { state: 'warn', text: data.reason || 'Unavailable' };
-    await refreshProviders();
   } catch {
     server = { state: 'bad', text: 'Offline' };
   }
   showStatus();
+  // A failed provider list only hides the switch; it doesn't mean the server is down.
+  if (server.state !== 'bad') await refreshProviders().catch(() => {});
 }
 
 // ---- Provider switch ----

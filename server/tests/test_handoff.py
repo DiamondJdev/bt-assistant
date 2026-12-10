@@ -128,3 +128,10 @@ def test_reader_clamps_count_and_ignores_offset_for_pages():
     assert page.endswith('(Call again with skip=50 for older messages.)')
     two = read_conversation(store, sid, 0, 2, text_offset=10)
     assert '] BT: n79' in two and '] Pilot: n78' in two
+
+
+def test_without_the_reader_the_note_only_counts():
+    texts = ['first'] + ['x' * 5000] * 30 + ['bt reply', 'pilot asks']
+    result = handoff_preamble(_alternating(texts), first=True, limit_bytes=4000, reader=False)
+    assert '30 messages were left out to save space.' in result
+    assert 'bt_conversation_read' not in result
