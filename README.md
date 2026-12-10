@@ -1,8 +1,8 @@
 # BT
 
-BT is a voice-native personal assistant with a personality inspired by BT-7274 from *Titanfall 2*. Text chat answers through your Claude subscription: BT runs the official `claude` CLI through the Claude Agent SDK, so no API key is involved. Set `BT_LOCAL=1` to answer through Ollama instead, which voice needs. Transcripts are kept in SQLite.
+BT is a voice-native personal assistant with a personality inspired by BT-7274 from *Titanfall 2*. Text chat answers through your Claude subscription, by running the official `claude` CLI through the Claude Agent SDK, or through your ChatGPT plan, by running `codex app-server`. No API key is involved. Each conversation can use either one. Set `BT_LOCAL=1` to answer through Ollama instead, which voice needs. Transcripts are kept in SQLite.
 
-This repository is a monorepo. `server/` holds the FastAPI server with text chat, an optional voice pipeline, and a browser client for foreground use on macOS and iOS. `apple/` holds the native macOS app shell and shared Swift package. Editor plugins (`editors/`) are planned; see [the monorepo plan](docs/superpowers/plans/2026-10-19-monorepo-and-mac-client.md). See [the design document](docs/DESIGN.md) for the architecture, routing policy, and future direction.
+This repository is a monorepo. `server/` holds the FastAPI server with text chat, an optional voice pipeline, and a browser client for foreground use on macOS and iOS. `apple/` holds the native macOS app and shared Swift package. `editors/vscode/` is the VS Code extension for the Coding module. Remaining work is in [the monorepo plan](docs/superpowers/plans/2026-10-19-monorepo-and-mac-client.md). See [the design document](docs/DESIGN.md) for the architecture, routing policy, and future direction.
 
 ## Architecture
 
@@ -13,14 +13,17 @@ flowchart LR
     STT["Speech-to-text"]
     RequestTranscript[("Transcript<br/>Request + history")]
     Claude["Claude (default)"]
+    Codex["Codex (per conversation)"]
     Ollama["Ollama (BT_LOCAL=1)"]
     ResponseTranscript[("Transcript<br/>Stored response")]
     TTS[Text-to-speech]
 
     Client --> BT --> STT --> RequestTranscript
     RequestTranscript --> Claude
+    RequestTranscript --> Codex
     RequestTranscript -.-> Ollama
     Claude --> ResponseTranscript
+    Codex --> ResponseTranscript
     Ollama --> ResponseTranscript
     ResponseTranscript --> TTS --> Client
 ```
@@ -29,16 +32,17 @@ flowchart LR
 
 The text conversational core is ready for development use. The voice pipeline is available behind an opt-in setting.
 
-- [x] Chat through your Claude subscription by default, or locally through Ollama with `BT_LOCAL=1`
-- [x] Resumable Claude sessions that survive a server restart
+- [x] Chat through your Claude subscription by default or your ChatGPT plan through Codex, or locally through Ollama with `BT_LOCAL=1`
+- [x] A per-conversation provider switch, one-turn "ask Codex" / "ask Claude" overrides, and fallback to the other subscription before any output
+- [x] Resumable Claude sessions and Codex threads that survive a server restart
 - [x] SQLite-backed session transcripts
 - [x] Optional speech-to-text and text-to-speech pipeline
 - [x] Developer dashboard for live transcripts
 - [x] Browser client with typed chat, push-to-talk, saved sessions and reconnect
 - [x] Open HTTP and WebSocket access inside the tailnet, with a same-origin check
 - [x] NixOS service module and daily transcript backups
-- [x] Native macOS app shell and tool sidebar (`apple/`)
-- [ ] Native chat, productivity tools and voice
+- [x] Native macOS app with chat, tool sidebar and Codex sign-in (`apple/`)
+- [ ] Native voice, and live data for the screens that still show samples (see `docs/PLACEHOLDERS.md`)
 - [ ] Native iOS app with equal capabilities to macOS client.
 - [ ] External integrations
 
@@ -47,6 +51,7 @@ The text conversational core is ready for development use. The voice pipeline is
 - Python 3.11 to 3.14 (`ctranslate2` has no 3.15 wheels yet; use `uv sync --python 3.14` if uv picks a newer one)
 - [uv](https://docs.astral.sh/uv/)
 - The [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) (`claude`) signed in to a Claude subscription. No API key is needed.
+- For Codex: the Codex CLI at the pinned version, 0.175.0 (`npm install -g @openai/codex@0.175.0`), signed in to a ChatGPT plan through BT (see below)
 - For `BT_LOCAL=1` and voice: [Ollama](https://ollama.com/) running locally and a chat model that matches `BT_OLLAMA_MODEL`
 
 Voice mode also needs FFmpeg, PortAudio, and Piper. The Nix development shell provides these dependencies.
@@ -69,6 +74,8 @@ Sign in to Claude once, as the user that runs BT:
 ```sh
 claude auth login
 ```
+
+Codex signs in through BT. BT keeps Codex's state in `codex-home` next to its database, so your own `~/.codex` login is never used. Once BT is running, open the Codex section of the Mac app's settings; it shows a code and a link to enter it on.
 
 For `BT_LOCAL=1`, ensure the Ollama service is running, then pull a model. For example:
 
@@ -140,7 +147,7 @@ For a development server on port 8081, run:
 uv run bt-dev
 ```
 
-To enable the developer dashboard, set either `BT_DEVELOPER_MODE=1` or `BT_DEVUI=1` in `.env`, then open `/dev` on the active server—for example, `http://127.0.0.1:8081/dev` when using `bt-dev`.
+To enable the developer dashboard, set `BT_DEVUI=1` in `.env`. `BT_DEVELOPER_MODE=1` also turns it on, but only when `BT_DEVUI` is unset, and the copied `.env.example` sets it to `0`. Then open `/dev` on the active server, for example `http://127.0.0.1:8081/dev` when using `bt-dev`.
 
 ## Browser client and full-time server
 
@@ -150,7 +157,7 @@ The client supports typed chat, saved conversations, foreground push-to-talk and
 
 For the NixOS service, private Tailscale HTTPS, backup/restore steps and deployment checks, follow [the deployment guide](docs/DEPLOYMENT.md). The service remains bound to loopback behind Tailscale Serve. Developer mode is not needed by the browser client.
 
-`GET /health` reports process availability. Authenticated `GET /ready` checks storage and the active provider. For Claude it runs `claude --version` and `claude auth status` (cached for five minutes). It returns 503 only when the CLI isn't installed; a signed-out CLI still returns 200 and shows its status in `providers`. For Ollama it checks that Ollama is reachable and the model is installed. It never makes a model call. Run one server process; conversation leases are process-local.
+`GET /health` reports process availability. `GET /ready` checks storage and the active provider. The active provider is Ollama with `BT_LOCAL=1`, otherwise `BT_PROVIDER`. For Claude it runs `claude --version` and `claude auth status`; for Codex, `codex --version` and an account check on the app-server. Results are cached for five minutes, or 30 seconds after an error. It returns 503 only when that CLI isn't installed; a signed-out CLI still returns 200 and shows its status in `providers`. For Ollama it checks that Ollama is reachable and the model is installed. It never makes a model call. `GET /providers` lists every provider's status. Run one server process; conversation leases are process-local.
 
 ## Approvals and tools for outside agents
 
@@ -161,28 +168,32 @@ BT serves its tools over MCP at `/mcp` (streamable HTTP). Every request needs a 
 
 Agents see BT's own tools but never the Mac app's calendar or Pomodoro tools. When an agent calls a tool that changes something (today, `memory_write`), BT queues it and answers at once. The write waits for you as an approval request and runs only if you allow it. Queued requests survive a restart.
 
-Approval requests show up in the browser client above the message box and in the Mac app's BT pane, whichever conversation is open. Answer from either. BT's own chats don't ask before `memory_write`. If Claude asks for a tool BT hasn't pre-allowed, that request waits for your answer and is cancelled when the turn ends.
+Approval requests show up in the browser client above the message box and in the Mac app's BT pane, whichever conversation is open. Answer from either. BT's own chats don't ask before `memory_write`. If Claude asks for a tool BT hasn't pre-allowed, that request waits for your answer and is cancelled when the turn ends. Codex asks the same way before it runs a shell command or changes a file, and when a ChatGPT app wants confirmation, such as before sending mail.
 
 ## Native macOS client
 
-Open `apple/BT.xcodeproj`, select the `BTMac` scheme and run it. The app requires macOS 14 or later and Xcode with Swift 6 support. It currently shows the tool sidebar and a BT placeholder; it does not connect to the server yet.
+Open `apple/BT.xcodeproj`, select the `BTMac` scheme and run it. The app requires macOS 14 or later and Xcode with Swift 6 support. Once you set the server address under BT › Settings, the BT screen chats with the server; until then it shows sample threads. `docs/PLACEHOLDERS.md` lists what still runs on sample data.
 
 See [apple/README.md](apple/README.md) for terminal build commands, package tests and the module contract.
 
 ## Configuration
 
-Copy [server/.env.example](server/.env.example) to `server/.env`; all options have sensible defaults unless noted otherwise.
+Copy [server/.env.example](server/.env.example) to `server/.env`. Every option has a default. The table lists the main ones; `.env.example` lists them all.
 
 | Setting | Purpose | Default |
 | --- | --- | --- |
-| `BT_LOCAL` | Answer through Ollama instead of Claude when set to `1`; voice requires it | off |
+| `BT_LOCAL` | Answer through Ollama instead of Claude or Codex when set to `1`; voice requires it | off |
+| `BT_PROVIDER` | Provider for new conversations, `claude` or `codex` | `claude` |
 | `BT_CLAUDE_BIN` | Path to the `claude` CLI | `claude` |
 | `BT_CLAUDE_MODEL` | Claude model; unset uses the CLI default | none |
 | `BT_CLAUDE_CWD` | Working directory for Claude sessions | `claude-home` next to `BT_DB_PATH` |
+| `BT_CODEX_BIN` | Path to the `codex` CLI | `codex` |
+| `BT_CODEX_MODEL` | Codex model; unset uses the CLI default | none |
 | `BT_OLLAMA_URL` | Ollama server URL | `http://127.0.0.1:11434` |
 | `BT_OLLAMA_MODEL` | Local chat model | `qwen3:8b` |
 | `BT_MCP_TOKEN` | Bearer token for outside agents on `/mcp`, at least 32 characters; unset turns agent access off | none |
-| `BT_HOST` | Server bind address (see [Remote access](#remote-access-over-tailscale)) | `127.0.0.1` |
+| `BT_HOST` | Server bind address, loopback or a Tailscale address (see [Browser client and full-time server](#browser-client-and-full-time-server)) | `127.0.0.1` |
+| `BT_PORT` | Server port; Codex reaches `/mcp` on it | `8080` |
 | `BT_DB_PATH` | SQLite transcript database path | `bt.sqlite3` |
 | `BT_VOICE` | Enable voice mode when set to `1` | off |
 | `BT_DEVELOPER_MODE` | Enable developer tooling and dashboard when set to `1` | off |
@@ -192,9 +203,9 @@ Copy [server/.env.example](server/.env.example) to `server/.env`; all options ha
 
 ## Model routing
 
-`BT_LOCAL` picks the model for text. It is read at startup, so restart BT after changing it. Voice runs on Ollama only, so BT refuses to start with `BT_VOICE=1` unless `BT_LOCAL=1` is also set.
+`BT_LOCAL` and `BT_PROVIDER` are read at startup, so restart BT after changing them. Voice runs on Ollama only, so BT refuses to start with `BT_VOICE=1` unless `BT_LOCAL=1` is also set.
 
-By default every text turn goes to Claude through the Agent SDK, using your subscription. BT never reads `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `OPENAI_API_KEY` and refuses to start if any of them is set, so a stray key cannot move you onto per-token billing. Each conversation keeps a Claude session that BT resumes after a restart. If Claude hits a usage limit, the Mac app and browser say so and show when it resets in your local time. If Claude is signed out, the reply says so.
+By default new conversations go to Claude through the Agent SDK, using your subscription. Codex runs as one `codex app-server` process, with one Codex thread per conversation. BT never uses `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `OPENAI_API_KEY` and refuses to start if any of them is set, so a stray key cannot move you onto per-token billing. BT resumes each conversation's Claude session or Codex thread after a restart. If a provider hits a usage limit, the Mac app and browser say so and show when it resets in your local time.
 
 Each conversation remembers its provider. Pick Claude or Codex from the switch beside the message box (Mac app or browser), or start one message with "ask Codex" or "ask Claude" to send just that turn to the other one. `BT_PROVIDER` only sets the provider for new conversations. When the provider you picked fails before it says anything, BT sends the same message to the other subscription and tells you why. A usage limit or sign-out moves the conversation to the other provider until you switch back, and the switch reads "Codex (fell back from Claude)" while it does. The other provider gets the part of the conversation it hasn't seen yet. Long gaps are trimmed to the newest messages plus your first one, and the model can read the rest with the `bt_conversation_read` tool.
 
@@ -208,8 +219,8 @@ With `BT_LOCAL=1` BT answers through Ollama. Nothing leaves your machine, and th
 - `apple/BTKit/` — shared Swift package with the module contract and tool sidebar
 - `apple/BTMac/` — macOS app entry point and sandbox entitlements
 - `server/bt/client/` — browser chat, push-to-talk and saved conversations
-- `server/bt/gateway/` — HTTP gateway, same-origin check and health endpoints
-- `server/bt/llm/` — chat providers (Claude, Ollama), sessions and turns
+- `server/bt/gateway/` — HTTP gateway, chat socket, `/mcp`, same-origin check and health endpoints
+- `server/bt/llm/` — chat providers (Claude, Codex, Ollama), sessions, turns and handoff
 - `server/bt/voice/`, `server/bt/stt/`, and `server/bt/tts/` — optional voice pipeline
 - `server/bt/transcript/` — SQLite-backed sessions and turns
 - `server/bt/personality/SOUL.md` — personality source used to build the system prompt

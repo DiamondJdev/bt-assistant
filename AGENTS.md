@@ -1,6 +1,6 @@
 # BT agent guide
 
-BT is a local-first personal assistant. The Python/FastAPI hub handles text chat through the owner's Claude subscription by default, using the Claude Agent SDK to drive the official `claude` CLI, or the owner's ChatGPT plan through `codex app-server` with `BT_PROVIDER=codex` (Ollama with `BT_LOCAL=1`, which voice requires), SQLite transcripts, and streaming voice. No API keys are used, and startup refuses `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`.
+BT is a local-first personal assistant. The Python/FastAPI hub handles text chat through the owner's Claude subscription (the Claude Agent SDK driving the official `claude` CLI) or ChatGPT plan (`codex app-server`), chosen per conversation with `BT_PROVIDER` as the default for new ones and fallback to the other before any output; Ollama with `BT_LOCAL=1`, which voice requires; SQLite transcripts; and streaming voice. No API keys are used, and startup refuses `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `OPENAI_API_KEY`.
 
 See `README.md` for setup and `docs/DESIGN.md` for design context.
 
@@ -19,6 +19,8 @@ Paths below are relative to `server/`.
 | `bt/llm/provider.py` | Provider, session and event types |
 | `bt/llm/turns.py` | One chat turn: `prepare_turn`, `run_turn`, `answer_turn` |
 | `bt/llm/claude.py`, `bt/llm/ollama.py` | `ClaudeProvider` (Agent SDK) and `OllamaProvider` |
+| `bt/llm/claude_tools.py` | BT's tools and the client's tools, served to Claude as one in-process MCP server |
+| `bt/llm/streaming.py`, `bt/llm/telemetry.py` | Ollama's streamed completions; per-call metrics and the `text_chat_metrics` log line |
 | `bt/llm/codex.py`, `bt/llm/codex_rpc.py` | `CodexProvider` (one Codex thread per conversation) and the one `codex app-server` process (JSON-RPC over stdio) |
 | `bt/llm/codex_login.py`, `bt/gateway/providers.py` | Codex device-code sign-in and its `/providers/codex/login` routes |
 | `bt/llm/sessions.py` | `SESSIONS`: one live provider session per conversation |
@@ -38,7 +40,7 @@ Paths below are relative to `server/`.
 Keep this section updated with mistakes you've made or behaviors that future agents will find useful when working in this proejct
 
 - Text and voice use separate model paths. Check both when changing routing; editing direct STT/TTS helpers does not change the Pipecat voice pipeline.
-- Configuration is cached. Load environment variables before first access and restart after changing settings. `.env.example` enables voice and developer tooling despite their code defaults being off.
+- Configuration is cached. Load environment variables before first access and restart after changing settings.
 - The local Qwen3 model (no_think) rarely chains a second tool call; it announces the next step and stops. Make one tool call return everything the answer needs (memory_search returns bodies for this reason).
 - Keep the system prompt stable. Per-turn facts (time, turn, recalled memories) go on the latest user message via `turn_note`; a changing system prompt makes Ollama re-read the tools and whole history every turn.
 - `ModuleNotFoundError: No module named 'bt'` from `uv run pytest` or `bt-dev`: macOS keeps marking the venv `.pth` files hidden and Python 3.14 skips them. `make server` and `make test SUITE=server|all` clear the flag before running `uv`; outside them, run `chflags nohidden .venv/lib/python*/site-packages/*.pth` from `server/`, and run tests with `uv run python -m pytest -q`.
