@@ -13,7 +13,6 @@ dependencies = [
     "sounddevice>=0.4.7",
     "soundfile>=0.12",
     "numpy>=1.26",
-    "openwakeword>=0.6",
     "openai>=3.15.0",
     "pipecat-ai[silero,whisper,piper,websocket,openai]>=1.11,<2",
     "python-dotenv>=1.0",
