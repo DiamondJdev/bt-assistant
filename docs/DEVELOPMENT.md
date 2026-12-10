@@ -47,6 +47,31 @@ uv run python scripts/record_claude_fixture.py OUT.ndjson "prompt" ["prompt" ...
 
 The smoke script uses a temporary database, sends one short prompt, and prints the provider status, reply, elapsed time and tools used. It exits 0 after a completed turn. The recorder writes a scrubbed replay fixture for `tests/test_claude.py`; read the output before committing it.
 
+## Codex provider checks
+
+BT drives the Codex CLI pinned at 0.175.0 through `codex app-server`. Install it with `npm install -g @openai/codex@0.175.0` and check `codex --version`. BT runs the app-server with `CODEX_HOME=<state dir>/codex-home`, beside the database, so the owner's `~/.codex` never loads into BT. The normal way to sign in is BT's settings window in the Mac app (Codex section). For recording before that works, sign in from a terminal in `server/`:
+
+```sh
+mkdir -m 700 -p codex-home && CODEX_HOME="$PWD/codex-home" codex login --device-auth
+```
+
+Both commands below run the real CLI on your ChatGPT plan, so run them by hand and never in CI. From `server/` (`PYTHONPATH=.` works around the hidden `.pth` files described in AGENTS.md):
+
+```sh
+BT_PROVIDER=codex PYTHONPATH=. uv run python scripts/smoke_provider.py codex
+PYTHONPATH=. uv run python scripts/record_codex_fixture.py --out tests/fixtures/codex/text.ndjson --scenario text
+```
+
+Both serve BT in-process on a free loopback port so Codex can reach `/mcp`. The smoke script asks a question that needs `memory_search` and prints the tools used. The recorder's scenarios are `text`, `tool`, `approval_declined`, `resume` and `interrupt`. After a pin change, re-record all five, then check the scrub; this must print nothing:
+
+```sh
+grep -rEiho '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|https?://[^"]+|/Users/[^"]*|/home/[^"]*|Bearer [^"]+|\.local\b|"(userCode|verificationUrl|email|userId|accountId)": "[^<]' tests/fixtures/codex/ | sort -u
+```
+
+`usage_limit`, `crash_mid_turn` and `retry_then_complete` are written by hand from the schema (`codex app-server generate-json-schema`).
+
+`codex_rpc.default_argv()` starts the app-server with plugins, browser use, computer use and image generation turned off. ChatGPT apps stay on: Codex runs them as a second MCP server, `codex_apps`, next to `bt`, and BT has no mail or calendar tools of its own. Codex lists its feature flags with `codex features list`.
+
 ## Focused tests
 
 ```sh

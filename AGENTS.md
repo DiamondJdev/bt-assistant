@@ -1,6 +1,6 @@
 # BT agent guide
 
-BT is a local-first personal assistant. The Python/FastAPI hub handles text chat through the owner's Claude subscription by default, using the Claude Agent SDK to drive the official `claude` CLI (Ollama with `BT_LOCAL=1`, which voice requires), SQLite transcripts, and streaming voice. No API keys are used, and startup refuses `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`.
+BT is a local-first personal assistant. The Python/FastAPI hub handles text chat through the owner's Claude subscription by default, using the Claude Agent SDK to drive the official `claude` CLI, or the owner's ChatGPT plan through `codex app-server` with `BT_PROVIDER=codex` (Ollama with `BT_LOCAL=1`, which voice requires), SQLite transcripts, and streaming voice. No API keys are used, and startup refuses `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`.
 
 See `README.md` for setup and `docs/DESIGN.md` for design context.
 
@@ -19,6 +19,8 @@ Paths below are relative to `server/`.
 | `bt/llm/provider.py` | Provider, session and event types |
 | `bt/llm/turns.py` | One chat turn: `prepare_turn`, `run_turn`, `answer_turn` |
 | `bt/llm/claude.py`, `bt/llm/ollama.py` | `ClaudeProvider` (Agent SDK) and `OllamaProvider` |
+| `bt/llm/codex.py`, `bt/llm/codex_rpc.py` | `CodexProvider` (one Codex thread per conversation) and the one `codex app-server` process (JSON-RPC over stdio) |
+| `bt/llm/codex_login.py`, `bt/gateway/providers.py` | Codex device-code sign-in and its `/providers/codex/login` routes |
 | `bt/llm/sessions.py` | `SESSIONS`: one live provider session per conversation |
 | `bt/llm/status.py` | `STATUS`: provider readiness from the CLI, cached |
 | `bt/llm/tool_catalog.py`, `bt/llm/tokens.py` | One conversation's tools for every MCP server; `/mcp` bearer tokens |
@@ -43,6 +45,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - EventKit gives an occurrence a new `calendarItemIdentifier` when it's edited alone (`.thisEvent`) and gives later occurrences a new one after a `.futureEvents` split. Find events again by identifier plus occurrence date after every save; never keep identifiers across edits.
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
 - Claude sessions must keep `setting_sources=[]` and `tools=[]`, or the owner's own Claude Code settings and built-in tools load into BT.
+- Codex's app-server runs with `CODEX_HOME=<state dir>/codex-home`; sign in there through BT, never with the owner's `~/.codex`. Tests block the real `codex` through `BT_CODEX_BIN` and replay `tests/fixtures/codex/` through `tests/fakes/codex`.
 - Tests block the real `claude` binary through `BT_CLAUDE_BIN`; record new fixtures with `scripts/record_claude_fixture.py` and scrub them before committing.
 - `/mcp` is a Route, not a Mount (a mount redirects `/mcp` to `/mcp/`), and its session manager runs from BT's lifespan because a mounted app's own lifespan never runs. A manager's `run()` works once, so each lifespan builds a new one.
 - Claude Code agent worktrees branch from `main`, not the current branch. Reset a fresh worktree onto the intended base before building on it.

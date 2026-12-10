@@ -1,4 +1,5 @@
-"""Provider readiness, from `claude --version` and `claude auth status --json` only."""
+"""Provider readiness, from the CLIs' own commands only: `claude --version` and `claude auth status --json`,
+`codex --version` and the app-server's `account/read`."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from typing import Any, Literal
 import httpx
 
 from bt.config import get_config
+from bt.llm import codex_rpc
 
 CLI_TIMEOUT_SECS = 10
 CACHE_SECS = 300
@@ -19,6 +21,11 @@ NOT_INSTALLED = "The claude CLI is not installed."
 SIGNED_OUT = "Claude is signed out. Run `claude auth login` on the server as the BT user."
 NOT_SUBSCRIPTION = "Claude is not signed in with a subscription."
 CHECK_FAILED = "Could not check Claude's status."
+
+CODEX_NOT_INSTALLED = "The codex CLI is not installed."
+CODEX_SIGNED_OUT = "Codex is signed out. Sign in from BT's settings in the Mac app."
+CODEX_NOT_CHATGPT = "Codex is not signed in with ChatGPT. Sign in from BT's settings in the Mac app."
+CODEX_CHECK_FAILED = "Could not check Codex's status."
 
 
 @dataclass(frozen=True)
@@ -75,6 +82,33 @@ async def claude_status(binary: str) -> ProviderStatus:
 	return ProviderStatus("claude", True, version, True, label if isinstance(label, str) else None, "ready")
 
 
+# account/read runs on the one app-server (started if needed) and opens no thread. The email is never kept.
+async def codex_status(binary: str, server: codex_rpc.AppServer | None = None) -> ProviderStatus:
+	def error(message: str, installed: bool = True, version: str | None = None) -> ProviderStatus:
+		return ProviderStatus("codex", installed, version, False, None, "error", message=message)
+
+	try:
+		version_out = await _run(binary, "--version")
+	except (FileNotFoundError, PermissionError):
+		return error(CODEX_NOT_INSTALLED, installed=False)
+	except (asyncio.TimeoutError, ValueError, OSError):
+		return error(CODEX_CHECK_FAILED)
+	version = version_out.split()[-1] if version_out.split() else None
+	server = server or codex_rpc.APP_SERVER
+	try:
+		await server.ensure()
+		reply = await server.request("account/read", {})
+		account = reply["account"]
+	except (codex_rpc.RpcError, codex_rpc.AppServerGone, asyncio.TimeoutError, KeyError, TypeError):
+		return error(CODEX_CHECK_FAILED, version=version)
+	if account is None:
+		return error(CODEX_SIGNED_OUT, version=version)
+	if not isinstance(account, dict) or account.get("type") != "chatgpt":
+		return error(CODEX_NOT_CHATGPT, version=version)
+	plan = account.get("planType")
+	return ProviderStatus("codex", True, version, True, plan if isinstance(plan, str) else None, "ready")
+
+
 async def ollama_status() -> ProviderStatus:
 	cfg = get_config()
 
@@ -102,7 +136,11 @@ class StatusBoard:
 		self._lock = asyncio.Lock()
 
 	async def _check(self, key: str) -> ProviderStatus:
-		return await (ollama_status() if key == "ollama" else claude_status(get_config().claude_bin))
+		if key == "ollama":
+			return await ollama_status()
+		if key == "codex":
+			return await codex_status(get_config().codex_bin)
+		return await claude_status(get_config().claude_bin)
 
 	async def get(self, key: str) -> ProviderStatus:
 		async with self._lock:
@@ -133,6 +171,10 @@ class StatusBoard:
 
 	async def active(self) -> list[ProviderStatus]:
 		return [await self.get(get_config().active_provider)]
+
+	async def all(self) -> list[ProviderStatus]:
+		keys = ["claude", "codex"] + (["ollama"] if get_config().local else [])
+		return [await self.get(key) for key in keys]
 
 
 STATUS = StatusBoard()

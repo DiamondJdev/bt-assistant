@@ -1,0 +1,7 @@
+{"replay": "expect", "method": "thread/start"}
+{"id": "@", "result": {"thread": {"id": "00000000-0000-7000-8000-000000000001"}, "model": "gpt-5"}}
+{"replay": "expect", "method": "turn/start"}
+{"id": "@", "result": {"turn": {"id": "00000000-0000-7000-8000-000000000002", "status": "inProgress"}}}
+{"method": "turn/started", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turn": {"id": "00000000-0000-7000-8000-000000000002", "status": "inProgress"}}}
+{"method": "item/agentMessage/delta", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turnId": "00000000-0000-7000-8000-000000000002", "itemId": "00000000-0000-7000-8000-000000000003", "delta": "par"}}
+{"replay": "exit", "code": 1}

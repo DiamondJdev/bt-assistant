@@ -110,3 +110,109 @@ async def test_concurrent_gets_share_one_check(monkeypatch, tmp_path):
 	results = await asyncio.gather(*(STATUS.get('claude') for _ in range(5)))
 	assert all(r.status == 'ready' for r in results)
 	assert len(count.read_text().splitlines()) == 2  # --version and auth status, once
+
+
+# -- codex --
+
+from bt.llm import codex_rpc
+from bt.llm.codex import CodexProvider
+from bt.llm.status import CODEX_CHECK_FAILED, CODEX_NOT_CHATGPT, CODEX_NOT_INSTALLED, CODEX_SIGNED_OUT, codex_status
+from fakes.codex_replay import FAKE_CODEX, fake_argv, until, use_fixture
+
+
+@pytest.fixture
+def codex_server(monkeypatch, tmp_path):
+	monkeypatch.setenv('BT_DB_PATH', str(tmp_path / 'bt.sqlite3'))
+	monkeypatch.setenv('BT_CODEX_BIN', FAKE_CODEX)
+	monkeypatch.setattr(config, '_config', None)
+	use_fixture(monkeypatch, tmp_path, [])
+	server = codex_rpc.AppServer(fake_argv)
+	monkeypatch.setattr(codex_rpc, 'APP_SERVER', server)
+	yield server
+	asyncio.run(server.close())
+
+
+def test_codex_ready_with_chatgpt_plan(codex_server):
+	async def go():
+		try:
+			return await codex_status(FAKE_CODEX)
+		finally:
+			await codex_server.close()
+	s = asyncio.run(go())
+	assert (s.key, s.status, s.version, s.account_label, s.signed_in) == ('codex', 'ready', '0.175.0', 'plus', True)
+	assert 'someone@example.com' not in json.dumps(s.wire())
+
+
+@pytest.mark.parametrize('account, message', [
+	('{"account": null, "requiresOpenaiAuth": true}', CODEX_SIGNED_OUT),
+	('{"account": {"type": "apiKey"}, "requiresOpenaiAuth": true}', CODEX_NOT_CHATGPT),
+	('{"unexpected": 1}', CODEX_CHECK_FAILED),
+])
+def test_codex_not_ready(codex_server, monkeypatch, account, message):
+	monkeypatch.setenv('FAKE_CODEX_ACCOUNT', account)
+	async def go():
+		try:
+			return await codex_status(FAKE_CODEX)
+		finally:
+			await codex_server.close()
+	s = asyncio.run(go())
+	assert (s.status, s.message, s.signed_in) == ('error', message, False)
+
+
+def test_api_key_account_is_not_ready(codex_server, monkeypatch):
+	monkeypatch.setenv('FAKE_CODEX_ACCOUNT', '{"account": {"type": "apiKey"}, "requiresOpenaiAuth": true}')
+	async def go():
+		try:
+			return await codex_status(FAKE_CODEX)
+		finally:
+			await codex_server.close()
+	s = asyncio.run(go())
+	assert s.status != 'ready'
+	assert 'Mac app' in s.message
+
+
+def test_codex_not_installed():
+	s = asyncio.run(codex_status('/nonexistent/codex'))
+	assert s.installed is False and s.message == CODEX_NOT_INSTALLED
+
+
+def test_codex_check_failed_when_app_server_dies(codex_server, monkeypatch, tmp_path):
+	use_fixture(monkeypatch, tmp_path, [{'replay': 'expect', 'method': 'account/read'}, {'replay': 'exit', 'code': 1}])
+	s = asyncio.run(codex_status(FAKE_CODEX))
+	assert (s.installed, s.message) == (True, CODEX_CHECK_FAILED)
+
+
+def test_login_completed_invalidates_codex_status(codex_server, monkeypatch, tmp_path):
+	count = tmp_path / 'count'
+	monkeypatch.setenv('FAKE_CODEX_COUNT', str(count))
+	CodexProvider(app_server=codex_server)
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'account/read'},
+		{'id': '@', 'result': {'account': {'type': 'chatgpt', 'planType': 'pro'}, 'requiresOpenaiAuth': True}},
+		{'replay': 'expect', 'method': 'go'},
+		{'id': '@', 'result': {}},
+		{'method': 'account/login/completed', 'params': {'loginId': 'l', 'success': True}},
+	])
+
+	async def go():
+		try:
+			assert (await STATUS.get('codex')).status == 'ready'
+			await STATUS.get('codex')
+			assert count.read_text().count('x') == 1  # cached
+			await codex_server.request('go', None)
+			await until(lambda: 'codex' not in STATUS._cache)
+			await STATUS.get('codex')
+			assert count.read_text().count('x') == 2
+		finally:
+			await codex_server.close()
+	asyncio.run(go())
+
+
+def test_all_lists_claude_then_codex(codex_server, monkeypatch):
+	monkeypatch.setenv('BT_CLAUDE_BIN', FAKE)
+	async def go():
+		try:
+			return [s.key for s in await STATUS.all()]
+		finally:
+			await codex_server.close()
+	assert asyncio.run(go()) == ['claude', 'codex']

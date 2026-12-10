@@ -23,7 +23,15 @@ public protocol ChatAPI: Sendable {
     func answer(requestID: String, decision: String, feedback: String?) async throws
 }
 
-public struct URLSessionChatAPI: ChatAPI {
+/// Provider status and the Codex device-code sign-in, for the settings window.
+public protocol CodexSignInAPI: Sendable {
+    func providers() async throws -> [ProviderStatus]
+    func startCodexLogin() async throws -> CodexLogin
+    func codexLogin() async throws -> CodexLogin
+    func cancelCodexLogin() async throws -> CodexLogin
+}
+
+public struct URLSessionChatAPI: ChatAPI, CodexSignInAPI {
     private let endpoints: ChatEndpoints
 
     public init(endpoints: ChatEndpoints) {
@@ -59,8 +67,30 @@ public struct URLSessionChatAPI: ChatAPI {
         guard (200..<300).contains(status) else { throw ChatServerError(status: status, body: data) }
     }
 
+    public func providers() async throws -> [ProviderStatus] {
+        try await get(endpoints.providersURL)
+    }
+
+    public func startCodexLogin() async throws -> CodexLogin {
+        try await send(endpoints.codexLoginURL, method: "POST")
+    }
+
+    public func codexLogin() async throws -> CodexLogin {
+        try await get(endpoints.codexLoginURL)
+    }
+
+    public func cancelCodexLogin() async throws -> CodexLogin {
+        try await send(endpoints.codexLoginURL, method: "DELETE")
+    }
+
     private func get<T: Decodable>(_ url: URL) async throws -> T {
-        let (data, response) = try await URLSession.shared.data(from: url)
+        try await send(url, method: "GET")
+    }
+
+    private func send<T: Decodable>(_ url: URL, method: String) async throws -> T {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw ChatServerError(status: status, body: data) }
         return try ChatJSON.decoder.decode(T.self, from: data)

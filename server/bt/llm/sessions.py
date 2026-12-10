@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from bt.llm.claude import ClaudeProvider
+from bt.llm.codex import CodexProvider
 from bt.llm.ollama import OllamaProvider
 from bt.approvals import APPROVALS
 from bt.llm.provider import Conversation, Provider, Session
@@ -35,7 +36,9 @@ class SessionManager:
 		self._providers = providers
 		self._idle_secs = idle_secs
 		self._live: dict[str, _Live] = {}
-		self._closing: set[asyncio.Task] = set()
+		# Idle closes still running, by conversation: a reopen waits for its own, so a resume
+		# never races the old session's unsubscribe.
+		self._closing: dict[str, asyncio.Task] = {}
 
 	# Returns the session, whether it was just opened without a resume ref (fresh),
 	# and whether it was just opened with one (resumed). A reused session is neither.
@@ -43,6 +46,9 @@ class SessionManager:
 		self, conv: Conversation, provider_key: str, *, store: TranscriptStore | None = None
 	) -> tuple[Session, bool, bool]:
 		sid = conv.session_id
+		closing = self._closing.get(sid)
+		if closing is not None:
+			await asyncio.gather(closing, return_exceptions=True)
 		live = self._live.get(sid)
 		if live and live.idle:
 			live.idle.cancel()
@@ -82,8 +88,8 @@ class SessionManager:
 			return
 		_forget(session_id)
 		task = asyncio.create_task(_close(live.session))
-		self._closing.add(task)
-		task.add_done_callback(self._closing.discard)
+		self._closing[session_id] = task
+		task.add_done_callback(lambda t: self._closing.pop(session_id, None) if self._closing.get(session_id) is t else None)
 
 	async def discard(self, session_id: str, *, forget_ref: bool, store: TranscriptStore | None = None) -> None:
 		live = self._live.pop(session_id, None)
@@ -98,7 +104,7 @@ class SessionManager:
 	async def close_all(self) -> None:
 		for sid in list(self._live):
 			await self.discard(sid, forget_ref=False)
-		await asyncio.gather(*self._closing, return_exceptions=True)
+		await asyncio.gather(*self._closing.values(), return_exceptions=True)
 
 
 # A closed session's /mcp token and "allow for this chat" grants end with it.
@@ -114,4 +120,4 @@ async def _close(session: Session) -> None:
 		log.warning("session close failed error_type=%s", type(exc).__name__)
 
 
-SESSIONS = SessionManager({"claude": ClaudeProvider(), "ollama": OllamaProvider()})
+SESSIONS = SessionManager({"claude": ClaudeProvider(), "codex": CodexProvider(), "ollama": OllamaProvider()})

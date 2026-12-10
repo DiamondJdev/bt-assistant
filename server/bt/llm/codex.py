@@ -1,0 +1,388 @@
+"""Text chat through the owner's ChatGPT subscription, via one long-lived `codex app-server`."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from contextlib import suppress
+from types import SimpleNamespace
+from typing import Any
+
+from bt.approvals import APPROVALS, Answer
+from bt.config import get_config
+from bt.llm.codex_rpc import APP_SERVER, AppServer, AppServerGone, NotHandled, RpcError
+from bt.llm.provider import Conversation, EventStream, Failure, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
+from bt.llm.status import STATUS, ProviderStatus
+from bt.llm.telemetry import CallMetrics
+from bt.llm.tool_catalog import summarize
+from bt.llm.tokens import TOKENS
+from bt.personality.system_prompt import render_system_prompt
+
+log = logging.getLogger("bt.llm")
+
+USAGE_LIMIT = "Codex's usage limit was reached."
+AUTH_FAILED = "Codex rejected the sign-in."
+OTHER_ERROR = "Codex returned an error."
+# How long close() waits for thread/closed, so a resume right after loads the thread with the new token.
+CLOSE_WAIT_SECS = 5.0
+_LIMIT_CODES = ("usageLimitExceeded", "rateLimitExceeded")
+# BT's decisions in Codex's wording. Codex keeps its own scoped "for this session" grants.
+_DECISIONS = {"accept": "accept", "accept_for_session": "acceptForSession", "decline": "decline", "cancel": "cancel"}
+_APPROVALS = {
+	"item/commandExecution/requestApproval": ("codex_command", "command", ("command", "cwd")),
+	"item/fileChange/requestApproval": ("codex_file_change", "file change", ("reason", "grantRoot")),
+}
+
+
+def thread_config(token: str) -> dict:
+	return {
+		"mcp_servers": {
+			"bt": {
+				"url": get_config().mcp_url,
+				"http_headers": {"Authorization": f"Bearer {token}"},
+				"default_tools_approval_mode": "approve",
+			},
+		},
+		"web_search": "disabled",
+	}
+
+
+def _http_status(info: Any) -> int | None:
+	if isinstance(info, dict):
+		for inner in info.values():
+			if isinstance(inner, dict) and isinstance(inner.get("httpStatusCode"), int):
+				return inner["httpStatusCode"]
+	return None
+
+
+# Codex's own error text never leaves here: it can quote the conversation.
+def failure_from(error: dict | None, reset_at: float | None) -> Failure:
+	info = (error or {}).get("codexErrorInfo")
+	if info in _LIMIT_CODES or _http_status(info) == 429:
+		return Failure("usage_limit", USAGE_LIMIT, True, reset_at)
+	if info == "unauthorized":
+		return Failure("auth", AUTH_FAILED, False)
+	return Failure("other", OTHER_ERROR, True)
+
+
+class CodexSession:
+	def __init__(self, provider: CodexProvider, thread_id: str, session_id: str):
+		self.native_ref: str | None = thread_id
+		self._session_id = session_id
+		self.dead = False
+		self.io = TurnIO()
+		self._provider = provider
+		self._server = provider.server
+		self._thread = thread_id
+		self._events = EventStream()
+		self._in_turn = False
+		self._closed = asyncio.Event()
+		self._tasks: set[asyncio.Task] = set()
+		self._begin_turn_state()
+
+	def _begin_turn_state(self) -> None:
+		self._turn_id: str | None = None
+		self._interrupt_wanted = False
+		self._interrupt_sent = False
+		self._error: dict | None = None
+		self._offsets: dict[str, int] = {}
+		self._call: CallMetrics | None = None
+		# Usage that arrived before the turn id was known, by turn id.
+		self._early_usage: dict[str, dict] = {}
+
+	def events(self) -> EventStream:
+		return self._events
+
+	async def start_turn(self, turn: TurnInput, io: TurnIO) -> None:
+		# The last turn never ended; a late turn/completed could end this one.
+		desync = self._in_turn
+		self.dead = self.dead or desync
+		self._begin_turn_state()
+		self.io = io
+		self._in_turn = True
+		if io.telemetry:
+			self._call = io.telemetry.start_call(SimpleNamespace(key="codex", model=self._provider.model))
+		if self.dead:
+			self._end(TurnEnd("failed", Failure("crashed", "SessionDesync" if desync else "SessionDead", True)), "error")
+			return
+		text = "\n\n".join(p for p in (turn.preamble, turn.text, turn.note) if p)
+		try:
+			result = await self._server.request("turn/start", {
+				"threadId": self._thread,
+				"input": [{"type": "text", "text": text, "text_elements": []}],
+			})
+		except AppServerGone:
+			self.dead = True
+			if self._in_turn:
+				self._end(TurnEnd("failed", Failure("crashed", "AppServerGone", True)), "error")
+			return
+		except RpcError as exc:
+			log.warning("codex turn/start refused code=%s", exc.code)
+			if self._in_turn:
+				self._end(TurnEnd("failed", Failure("other", OTHER_ERROR, True)), "error")
+			return
+		turn_id = (result.get("turn") or {}).get("id")
+		if turn_id and self._in_turn:
+			self._adopt(turn_id)
+
+	# The id comes from turn/started or the turn/start reply, whichever arrives first.
+	def _adopt(self, turn_id: str) -> None:
+		if self._turn_id is not None:
+			return
+		self._turn_id = turn_id
+		early = self._early_usage.pop(turn_id, None)
+		if early is not None:
+			self._usage(early)
+		if self._interrupt_wanted:
+			self._spawn(self._send_interrupt())
+
+	async def interrupt(self) -> None:
+		if not self._in_turn:
+			return
+		self._interrupt_wanted = True
+		if self._turn_id is not None:
+			await self._send_interrupt()
+
+	async def _send_interrupt(self) -> None:
+		if self._interrupt_sent or self._turn_id is None or not self._in_turn:
+			return
+		self._interrupt_sent = True
+		try:
+			await self._server.request("turn/interrupt", {"threadId": self._thread, "turnId": self._turn_id})
+		except (AppServerGone, RpcError) as exc:
+			log.warning("codex interrupt failed error_type=%s", type(exc).__name__)
+
+	async def close(self) -> None:
+		if not self.dead:
+			try:
+				await self._server.request("thread/unsubscribe", {"threadId": self._thread})
+				with suppress(TimeoutError):
+					await asyncio.wait_for(self._closed.wait(), CLOSE_WAIT_SECS)
+			except (AppServerGone, RpcError) as exc:
+				log.warning("codex unsubscribe failed error_type=%s", type(exc).__name__)
+		self._server.detach(self._thread, self)
+		for task in list(self._tasks):
+			task.cancel()
+
+	# -- ThreadSink --
+
+	def on_notification(self, method: str, params: dict) -> None:
+		if method == "thread/closed":
+			self._closed.set()
+			return
+		if not self._in_turn:
+			return
+		turn_id = params.get("turnId") or (params.get("turn") or {}).get("id")
+		if turn_id:
+			# A resumed thread can report usage for its last turn before the new id is known.
+			if self._turn_id is None and method == "thread/tokenUsage/updated":
+				self._early_usage[turn_id] = params
+				return
+			if self._turn_id is None:
+				self._adopt(turn_id)
+			if turn_id != self._turn_id:
+				return
+		if method == "item/agentMessage/delta":
+			self._delta(str(params.get("itemId", "")), str(params.get("delta", "")))
+		elif method == "item/completed":
+			item = params.get("item") or {}
+			if item.get("type") == "mcpToolCall":
+				self._events.put(ToolItem(str(item.get("tool", ""))))
+		elif method == "error":
+			if not params.get("willRetry"):
+				self._error = params.get("error") if isinstance(params.get("error"), dict) else {}
+		elif method == "thread/tokenUsage/updated":
+			self._usage(params)
+		elif method == "turn/completed":
+			self._completed(params.get("turn") or {})
+
+	# Every server request gets an answer; only shell, file and question requests reach the owner.
+	async def on_request(self, method: str, params: dict) -> dict:
+		if method in _APPROVALS:
+			kind, name, keys = _APPROVALS[method]
+			if not self._in_turn:
+				return {"decision": "decline"}
+			args = {k: params[k] for k in keys if params.get(k) is not None}
+			answer = await self._ask(kind, summarize(name, args))
+			return {"decision": _DECISIONS[answer.decision]}
+		if method == "item/tool/requestUserInput":
+			return await self._questions(params)
+		if method == "mcpServer/elicitation/request":
+			return await self._elicitation(params)
+		if method == "item/permissions/requestApproval":
+			return {"permissions": {}}  # BT never widens the sandbox
+		if method in ("execCommandApproval", "applyPatchApproval"):
+			return {"decision": "denied"}
+		raise NotHandled(method)
+
+	async def _ask(self, kind: str, summary: str) -> Answer:
+		return await APPROVALS.ask(self._session_id, "codex", kind, summary, remember=False)
+
+	# BT's own tools never ask the owner (phase 3). A ChatGPT app's ask (such as before sending
+	# mail) goes to the owner's approval card; a URL to open can't be shown there, so it's refused.
+	async def _elicitation(self, params: dict) -> dict:
+		server = str(params.get("serverName", ""))
+		if server == "bt":
+			return {"action": "accept", "content": None}
+		if not self._in_turn or params.get("mode") == "url":
+			return {"action": "decline", "content": None}
+		answer = await self._ask("codex_app", summarize(server, {"message": str(params.get("message", ""))}))
+		if answer.decision in ("accept", "accept_for_session"):
+			return {"action": "accept", "content": {}}
+		return {"action": answer.decision, "content": None}
+
+	async def _questions(self, params: dict) -> dict:
+		questions = [q for q in params.get("questions") or [] if isinstance(q, dict) and q.get("id")]
+		if not self._in_turn or not questions:
+			return {"answers": {}}
+		answer = await self._ask("codex_question", summarize("question", {
+			"text": " / ".join(str(q.get("question", "")) for q in questions),
+		}))
+		if answer.decision == "cancel" or not answer.feedback:
+			return {"answers": {}}
+		return {"answers": {q["id"]: {"answers": [answer.feedback]} for q in questions}}
+
+	def on_exit(self) -> None:
+		self.dead = True
+		self._closed.set()
+		if self._in_turn:
+			log.warning("codex app-server exited mid-turn")
+			self._end(TurnEnd("failed", Failure("crashed", "AppServerGone", True)), "error")
+
+	# -- internals --
+
+	def _delta(self, item: str, text: str) -> None:
+		if item not in self._offsets:
+			if self._offsets:
+				# Keep text after a tool call apart from the text before it.
+				self._events.put(TextDelta(item, 0, "\n\n"))
+			elif self._call:
+				self._call.output()
+				self._call.visible()
+			self._offsets[item] = 2 if self._offsets else 0
+		self._events.put(TextDelta(item, self._offsets[item], text))
+		self._offsets[item] += len(text)
+
+	def _usage(self, params: dict) -> None:
+		if self._call:
+			last = (params.get("tokenUsage") or {}).get("last") or {}
+			self._call.usage(SimpleNamespace(
+				prompt_tokens=last.get("inputTokens"), completion_tokens=last.get("outputTokens"),
+			))
+
+	def _completed(self, turn: dict) -> None:
+		status = turn.get("status")
+		if status == "completed":
+			STATUS.clear_limited("codex")
+			self._end(TurnEnd("completed"), "completed")
+		elif status == "interrupted":
+			self._end(TurnEnd("interrupted"), "cancelled")
+		else:
+			error = turn.get("error") if isinstance(turn.get("error"), dict) else self._error
+			self._in_turn = False  # nothing after this belongs to the turn
+			self._spawn(self._fail(error))
+
+	async def _fail(self, error: dict | None) -> None:
+		failure = failure_from(error, None)
+		if failure.kind == "usage_limit":
+			reset_at = await self._provider.reset_at()
+			failure = Failure("usage_limit", USAGE_LIMIT, True, reset_at)
+			if reset_at is None:
+				STATUS.invalidate("codex")
+			else:
+				STATUS.mark_limited("codex", reset_at)
+		elif failure.kind == "auth":
+			STATUS.invalidate("codex")
+		log.warning("codex turn failed kind=%s", failure.kind)
+		self._end(TurnEnd("failed", failure), "error")
+
+	# Queues the TurnEnd before telemetry, so a failed publish cannot lose it.
+	def _end(self, end: TurnEnd, status: str) -> None:
+		self._in_turn = False
+		self._events.put(end)
+		if self._call and self.io.telemetry:
+			self._call.finish(status)
+			self._spawn(self._publish(self.io.telemetry))
+
+	@staticmethod
+	async def _publish(telemetry) -> None:
+		try:
+			await telemetry.publish()
+		except Exception as exc:
+			log.warning("codex telemetry publish failed error_type=%s", type(exc).__name__)
+
+	def _spawn(self, coro) -> None:
+		task = asyncio.create_task(coro)
+		self._tasks.add(task)
+		task.add_done_callback(self._tasks.discard)
+
+
+class CodexProvider:
+	key = "codex"
+
+	def __init__(self, app_server: AppServer = APP_SERVER):
+		self.server = app_server
+		self._limits: dict[str, Any] = {}
+		app_server.on_global("account/rateLimits/updated", self._merge_limits)
+		# A sign-in or sign-out changes what the status check would say.
+		app_server.on_global("account/updated", lambda _p: STATUS.invalidate("codex"))
+		app_server.on_global("account/login/completed", lambda _p: STATUS.invalidate("codex"))
+
+	@property
+	def model(self) -> str:
+		return get_config().codex_model or "default"
+
+	def _merge_limits(self, params: dict) -> None:
+		limits = params.get("rateLimits")
+		if isinstance(limits, dict):
+			self._limits = {**self._limits, **{k: v for k, v in limits.items() if v is not None}}
+
+	def _spent_reset(self) -> float | None:
+		resets = [
+			w["resetsAt"] for w in self._limits.values()
+			if isinstance(w, dict) and (w.get("usedPercent") or 0) >= 100 and isinstance(w.get("resetsAt"), (int, float))
+		]
+		return float(max(resets)) if resets else None
+
+	# When the spent window frees up, from the last snapshot or a fresh read.
+	async def reset_at(self) -> float | None:
+		found = self._spent_reset()
+		if found is not None:
+			return found
+		try:
+			self._merge_limits(await self.server.request("account/rateLimits/read", None))
+		except (AppServerGone, RpcError) as exc:
+			log.warning("codex rate limit read failed error_type=%s", type(exc).__name__)
+		return self._spent_reset()
+
+	async def open_session(self, conv: Conversation, resume_ref: str | None) -> CodexSession:
+		await self.server.ensure()
+		cfg = get_config()
+		params: dict[str, Any] = {
+			"cwd": cfg.codex_cwd,
+			"sandbox": "read-only",
+			"approvalPolicy": "untrusted",
+			"baseInstructions": render_system_prompt(surface="text"),
+			"config": thread_config(TOKENS.issue(conv.session_id)),
+		}
+		if cfg.codex_model:
+			params["model"] = cfg.codex_model
+		if resume_ref is None:
+			result = await self.server.request("thread/start", params)
+		else:
+			result = await self._resume({**params, "threadId": resume_ref, "excludeTurns": True})
+		session = CodexSession(self, result["thread"]["id"], conv.session_id)
+		self.server.attach(session.native_ref, session)
+		return session
+
+	async def _resume(self, params: dict) -> dict:
+		try:
+			return await self.server.request("thread/resume", params)
+		except RpcError as exc:
+			if "archived" not in exc.message.lower():
+				raise
+		await self.server.request("thread/unarchive", {"threadId": params["threadId"]})
+		return await self.server.request("thread/resume", params)
+
+	async def status(self) -> ProviderStatus:
+		return await STATUS.get("codex")

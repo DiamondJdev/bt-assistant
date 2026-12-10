@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Stand-in for the codex CLI: `--version`, and `app-server` replaying a fixture.
+
+Fixture lines (one JSON object each) are what app-server writes to stdout, plus directives:
+  {"replay": "expect", "method": M}    wait for the client's request M; "id": "@" below becomes its id
+  {"replay": "expect_reply", "id": N}  wait for the client's reply to server request N
+  {"replay": "sleep", "secs": S}       pause
+  {"replay": "exit", "code": C}        exit (a crash)
+Requests the fixture doesn't expect get canned results. Every client line goes to FAKE_CODEX_LOG.
+"""
+import json
+import os
+import queue
+import sys
+import threading
+import time
+
+ACCOUNT = '{"account": {"type": "chatgpt", "email": "someone@example.com", "planType": "plus"}, "requiresOpenaiAuth": true}'
+
+
+def log(message):
+	path = os.environ.get("FAKE_CODEX_LOG")
+	if path:
+		with open(path, "a") as f:
+			f.write(json.dumps(message) + "\n")
+
+
+def write(message):
+	sys.stdout.write(json.dumps(message) + "\n")
+	sys.stdout.flush()
+
+
+def canned(method):
+	if method == "initialize":
+		return {"userAgent": "fake"}
+	if method == "account/read":
+		return json.loads(os.environ.get("FAKE_CODEX_ACCOUNT", ACCOUNT))
+	return {}
+
+
+def app_server():
+	log({"env_keys": sorted(os.environ), "codex_home": os.environ.get("CODEX_HOME")})
+	if os.environ.get("FAKE_CODEX_STDERR"):
+		sys.stderr.write(os.environ["FAKE_CODEX_STDERR"] + "\n")
+		sys.stderr.flush()
+	inbox = queue.Queue()
+
+	def read():
+		for line in sys.stdin:
+			if line.strip():
+				message = json.loads(line)
+				log(message)
+				inbox.put(message)
+		inbox.put(None)
+
+	threading.Thread(target=read, daemon=True).start()
+	held = []  # client messages that arrived before a directive wanted them
+
+	def take(matches):
+		for i, message in enumerate(held):
+			if matches(message):
+				return held.pop(i)
+		while True:
+			message = inbox.get()
+			if message is None:
+				sys.exit(0)
+			if matches(message):
+				return message
+			if "method" in message and "id" in message:
+				write({"id": message["id"], "result": canned(message["method"])})
+			elif "method" not in message:
+				held.append(message)
+
+	fixture = os.environ.get("FAKE_CODEX_FIXTURE")
+	lines = [json.loads(line) for line in open(fixture) if line.strip()] if fixture else []
+	last_id = None
+	for line in lines:
+		step = line.get("replay")
+		if step == "expect":
+			last_id = take(lambda m, method=line["method"]: m.get("method") == method and "id" in m)["id"]
+		elif step == "expect_reply":
+			take(lambda m, rid=line["id"]: "method" not in m and m.get("id") == rid)
+		elif step == "sleep":
+			time.sleep(line["secs"])
+		elif step == "exit":
+			sys.stdout.flush()
+			os._exit(line["code"])
+		else:
+			if line.get("id") == "@":
+				line = {**line, "id": last_id}
+			write(line)
+	take(lambda m: False)  # serve canned replies until stdin closes
+
+
+args = sys.argv[1:]
+if os.environ.get("FAKE_CODEX_COUNT") and args == ["--version"]:
+	with open(os.environ["FAKE_CODEX_COUNT"], "a") as f:
+		f.write("x\n")
+if args == ["--version"]:
+	print(os.environ.get("FAKE_CODEX_VERSION", "codex-cli 0.175.0"))
+elif args[:1] == ["app-server"]:
+	app_server()
+else:
+	sys.exit(2)

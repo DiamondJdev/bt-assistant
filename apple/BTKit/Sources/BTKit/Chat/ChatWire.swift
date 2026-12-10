@@ -31,6 +31,68 @@ public struct ServerRequest: Identifiable, Equatable, Decodable, Sendable {
     }
 }
 
+/// One provider's readiness from `/providers`. Decode with `ChatJSON.decoder`.
+public struct ProviderStatus: Decodable, Equatable, Sendable {
+    public let key: String
+    public let installed: Bool
+    public let version: String?
+    public let signedIn: Bool
+    public let accountLabel: String?
+    public let status: String
+    public let resetAt: Date?
+    public let message: String?
+
+    private enum CodingKeys: String, CodingKey { case key, installed, version, signedIn, accountLabel, status, resetAt, message }
+
+    public init(key: String, installed: Bool, version: String?, signedIn: Bool, accountLabel: String?,
+                status: String, resetAt: Date?, message: String?) {
+        self.key = key
+        self.installed = installed
+        self.version = version
+        self.signedIn = signedIn
+        self.accountLabel = accountLabel
+        self.status = status
+        self.resetAt = resetAt
+        self.message = message
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            key: try c.decode(String.self, forKey: .key),
+            installed: try c.decode(Bool.self, forKey: .installed),
+            version: try c.decodeIfPresent(String.self, forKey: .version),
+            signedIn: try c.decode(Bool.self, forKey: .signedIn),
+            accountLabel: try c.decodeIfPresent(String.self, forKey: .accountLabel),
+            status: try c.decode(String.self, forKey: .status),
+            resetAt: try c.decodeIfPresent(Double.self, forKey: .resetAt).map(Date.init(timeIntervalSince1970:)),
+            message: try c.decodeIfPresent(String.self, forKey: .message)
+        )
+    }
+}
+
+/// A Codex device-code sign-in from `/providers/codex/login`. Decode with `ChatJSON.decoder`.
+public struct CodexLogin: Decodable, Equatable, Sendable {
+    public let loginID: String
+    public let userCode: String
+    public let verificationURL: URL
+    /// "pending", "succeeded" or "failed".
+    public let state: String
+    public let message: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case loginID = "loginId", userCode, verificationURL = "verificationUrl", state, message
+    }
+
+    public init(loginID: String, userCode: String, verificationURL: URL, state: String, message: String?) {
+        self.loginID = loginID
+        self.userCode = userCode
+        self.verificationURL = verificationURL
+        self.state = state
+        self.message = message
+    }
+}
+
 /// A frame from the server. Decode with `ChatJSON.decoder`.
 public enum ServerFrame: Decodable, Equatable, Sendable {
     case session(id: String, requests: [ServerRequest] = [])
@@ -195,6 +257,8 @@ public struct ChatEndpoints: Equatable, Sendable {
     public var sessionsURL: URL { url(path: "/sessions") }
     public var memoriesURL: URL { url(path: "/memories") }
     public var requestsURL: URL { url(path: "/requests") }
+    public var providersURL: URL { url(path: "/providers") }
+    public var codexLoginURL: URL { url(path: "/providers/codex/login") }
 
     public func requestURL(id: String) -> URL {
         url(path: "/requests/\(id)")

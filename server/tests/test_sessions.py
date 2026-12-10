@@ -363,3 +363,35 @@ async def test_turn_end_still_releases_when_cancelling_requests_fails(monkeypatc
     assert (await _ask(db, sid, 'a')).text == 'One'
     assert sid not in turns.LIVE
     await manager.close_all()
+
+
+@sync
+async def test_acquire_waits_for_an_idle_close_of_the_same_conversation(db):
+    events = []
+
+    class SlowClose:
+        native_ref = 'ref'
+        dead = False
+
+        async def close(self):
+            events.append('close-start')
+            await asyncio.sleep(0.2)
+            events.append('close-end')
+
+    class Provider:
+        key = 'codex'
+
+        async def open_session(self, conv, ref):
+            events.append(f'open:{ref}')
+            return SlowClose()
+
+    manager = SessionManager({'codex': Provider()}, idle_secs=0.01)
+    sid = db.new_session()
+    db.set_native_ref(sid, 'codex', 'ref')
+    await manager.acquire(Conversation(sid, None), 'codex', store=db)
+    manager.release(sid)
+    while 'close-start' not in events:
+        await asyncio.sleep(0.005)
+    await manager.acquire(Conversation(sid, None), 'codex', store=db)
+    assert events == ['open:ref', 'close-start', 'close-end', 'open:ref']
+    await manager.close_all()

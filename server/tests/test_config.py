@@ -88,3 +88,40 @@ def test_short_mcp_token_is_refused(monkeypatch):
     monkeypatch.delenv('BT_MCP_TOKEN')
     assert Config().mcp_token is None
     Config().validate_access()
+
+
+def test_provider_setting(monkeypatch):
+    monkeypatch.delenv('BT_LOCAL', raising=False)
+    monkeypatch.setenv('BT_PROVIDER', 'codex')
+    assert Config().provider == 'codex'
+    assert Config().active_provider == 'codex'
+    monkeypatch.setenv('BT_LOCAL', '1')
+    assert Config().active_provider == 'ollama'
+    monkeypatch.setenv('BT_PROVIDER', 'gpt')
+    with pytest.raises(ValueError, match='BT_PROVIDER'):
+        Config()
+
+
+def test_provider_defaults_to_claude(monkeypatch):
+    monkeypatch.delenv('BT_PROVIDER', raising=False)
+    assert Config().provider == 'claude'
+
+
+def test_mcp_url_uses_host_and_port(monkeypatch):
+    monkeypatch.setenv('BT_PORT', '8081')
+    assert Config(host='127.0.0.1').mcp_url == 'http://127.0.0.1:8081/mcp'
+    assert Config(host='::1').mcp_url == 'http://[::1]:8081/mcp'
+
+
+def test_mcp_url_reaches_a_wildcard_bind_on_loopback(monkeypatch):
+    monkeypatch.setenv('BT_PORT', '8081')
+    assert Config(host='0.0.0.0').mcp_url == 'http://127.0.0.1:8081/mcp'
+    assert Config(host='::').mcp_url == 'http://[::1]:8081/mcp'
+
+
+def test_codex_paths_sit_beside_the_database(monkeypatch, tmp_path):
+    monkeypatch.setenv('BT_DB_PATH', str(tmp_path / 'bt.sqlite3'))
+    config = Config()
+    assert config.codex_home == str(tmp_path / 'codex-home')
+    assert config.codex_cwd == str(tmp_path / 'codex-work')
+    assert config.codex_bin  # conftest points it at the blocked stub

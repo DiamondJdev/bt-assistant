@@ -1,0 +1,8 @@
+{"replay": "expect", "method": "thread/start"}
+{"id": "@", "result": {"thread": {"id": "00000000-0000-7000-8000-000000000001"}, "model": "gpt-5"}}
+{"replay": "expect", "method": "turn/start"}
+{"id": "@", "result": {"turn": {"id": "00000000-0000-7000-8000-000000000002", "status": "inProgress"}}}
+{"method": "turn/started", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turn": {"id": "00000000-0000-7000-8000-000000000002", "status": "inProgress"}}}
+{"method": "error", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turnId": "00000000-0000-7000-8000-000000000002", "error": {"message": "<scrubbed>", "codexErrorInfo": "usageLimitExceeded"}, "willRetry": false}}
+{"method": "account/rateLimits/updated", "params": {"rateLimits": {"primary": {"usedPercent": 100, "resetsAt": 1900000000}, "secondary": {"usedPercent": 40, "resetsAt": 1900500000}}}}
+{"method": "turn/completed", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turn": {"id": "00000000-0000-7000-8000-000000000002", "status": "failed", "error": {"message": "<scrubbed>", "codexErrorInfo": "usageLimitExceeded"}}}}

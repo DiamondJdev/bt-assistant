@@ -22,12 +22,14 @@ from bt.gateway.chat_ws import ANSWERED, ChatText, failure_reply
 from bt.gateway.chat_ws import router as chat_ws_router
 from bt.gateway.mcp import MCP
 from bt.gateway.origin import OriginMiddleware
+from bt.gateway.providers import router as providers_router
 from bt.library import get_memory
 from bt.llm import sessions as llm_sessions
 from bt.llm import turns
 from bt.llm.provider import Conversation, TurnIO
 from bt.llm.status import STATUS, ollama_status
 from bt.tools.registry import default_context
+from bt.llm import codex_rpc
 from bt.transcript.store import Turn, get_store
 
 log = logging.getLogger("bt.gateway")
@@ -55,12 +57,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 	finally:
 		app.state.voice_services = None
 		await llm_sessions.SESSIONS.close_all()
+		# Started on first use, never at boot; stopped with the server.
+		await codex_rpc.APP_SERVER.close()
 		store.close()
 
 
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(OriginMiddleware)
 app.include_router(chat_ws_router)
+app.include_router(providers_router)
 # A Route, not a Mount: a mount redirects /mcp to /mcp/, which MCP clients do not follow.
 app.router.routes.append(Route("/mcp", endpoint=MCP))
 if STATIC.exists():
@@ -112,6 +117,11 @@ async def ready() -> dict | JSONResponse:
 	except (ValueError, KeyError, TypeError, OSError, RuntimeError, sqlite3.Error):
 		log.exception("readiness check failed")
 		return _unavailable("Server check failed")
+
+
+@app.get("/providers")
+async def providers() -> list[dict]:
+	return [status.wire() for status in await STATUS.all()]
 
 
 def _unavailable(reason: str) -> JSONResponse:
