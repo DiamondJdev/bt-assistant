@@ -30,10 +30,11 @@ def client(monkeypatch):
         yield c
 
 
-def _install(monkeypatch, *script):
-    """Serve each turn from the next script entry; returns the FakeProvider."""
+def _install(monkeypatch, *script, codex=()):
+    """Serve each turn from the next script entry; returns the FakeProvider. `codex` serves fallbacks."""
     provider = FakeProvider(script, key='claude')
     monkeypatch.setitem(SESSIONS._providers, 'claude', provider)
+    monkeypatch.setitem(SESSIONS._providers, 'codex', FakeProvider(list(codex), key='codex'))
     return provider
 
 
@@ -209,7 +210,8 @@ def test_failed_turn_reports_and_stores_no_reply(client, monkeypatch):
 
 def test_usage_limit_is_reported_with_reset_time(client, monkeypatch):
     reset = time.time() + 3600
-    _install(monkeypatch, [TurnEnd('failed', Failure('usage_limit', 'limit', True, reset))])
+    limit = [TurnEnd('failed', Failure('usage_limit', 'limit', True, reset))]
+    _install(monkeypatch, limit, codex=[limit])
     with client.websocket_connect('/chat/ws') as ws:
         ws.receive_json()
         ws.send_json({'type': 'message', 'text': 'Hi'})
@@ -219,7 +221,8 @@ def test_usage_limit_is_reported_with_reset_time(client, monkeypatch):
 
 
 def test_usage_limit_without_reset_time_has_a_plain_message(client, monkeypatch):
-    _install(monkeypatch, [TurnEnd('failed', Failure('usage_limit', 'limit', True, None))])
+    limit = [TurnEnd('failed', Failure('usage_limit', 'limit', True, None))]
+    _install(monkeypatch, limit, codex=[limit])
     with client.websocket_connect('/chat/ws') as ws:
         ws.receive_json()
         ws.send_json({'type': 'message', 'text': 'Hi'})
@@ -228,7 +231,7 @@ def test_usage_limit_without_reset_time_has_a_plain_message(client, monkeypatch)
 
 def test_signed_out_is_reported(client, monkeypatch):
     signed_out = [TurnEnd('failed', Failure('auth', 'auth', False))]
-    _install(monkeypatch, signed_out, signed_out)
+    _install(monkeypatch, signed_out, signed_out, codex=[signed_out, signed_out])
     with client.websocket_connect('/chat/ws') as ws:
         ws.receive_json()
         ws.send_json({'type': 'message', 'text': 'Hi'})

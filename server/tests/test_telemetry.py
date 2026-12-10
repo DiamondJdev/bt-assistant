@@ -39,3 +39,12 @@ def test_context_limit_requires_matching_runtime_configuration(monkeypatch):
     turn = TurnMetrics('turn')
     assert turn.start_call(SimpleNamespace(key='ollama', model='verified')).snapshot()['context_limit'] == 4096
     assert 'context_limit' not in turn.start_call(SimpleNamespace(key='ollama', model='other')).snapshot()
+
+
+def test_snapshot_reports_provider_and_fallbacks():
+    turn = TurnMetrics('turn')
+    snap = turn.snapshot()
+    assert snap['provider'] is None and snap['fallbacks'] == 0
+    turn.provider = 'codex'
+    turn.fallbacks = 1
+    assert turn.snapshot()['provider'] == 'codex' and turn.snapshot()['fallbacks'] == 1

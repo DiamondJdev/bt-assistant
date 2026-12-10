@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -12,7 +13,20 @@ from bt.approvals import APPROVALS
 from bt.config import get_config
 from bt.llm import sessions
 from bt.llm.handoff import handoff_preamble
-from bt.llm.provider import Conversation, Failure, Session, TextDelta, ToolItem, TurnEnd, TurnFailed, TurnInput, TurnIO
+from bt.llm.provider import (
+	BothUnavailable,
+	Conversation,
+	Failure,
+	Fallback,
+	Session,
+	TextDelta,
+	ToolItem,
+	TurnEnd,
+	TurnFailed,
+	TurnInput,
+	TurnIO,
+)
+from bt.llm.status import STATUS
 from bt.personality.system_prompt import recent_user_text, turn_note
 from bt.transcript.store import TranscriptStore, get_store
 
@@ -23,6 +37,10 @@ INTERRUPT_DRAIN_SECS = 5
 # Failures that can mean a stale resume ref; limits and sign-in are not.
 RETRY_KINDS = ("crashed", "other")
 PREAMBLE_TURNS = 10_000
+SWITCHABLE = ("claude", "codex")
+# Failures still there next turn move the conversation; a crash or empty reply falls back once.
+STICKY_KINDS = ("usage_limit", "auth")
+ASK = re.compile(r"^\s*ask\s+(claude|codex)\b[\s,:]", re.IGNORECASE)
 # Conversations with a turn running: /mcp finds their client tools and call_client here.
 LIVE: dict[str, tuple[Conversation, TurnIO]] = {}
 
@@ -33,6 +51,27 @@ class TurnResult:
 	compute: str
 	tools_used: tuple[str, ...]
 	turn_id: str = ""  # the stored reply's id, set by answer_turn
+	provider: str = ""  # the conversation's provider after this turn
+	fallback_from: str | None = None  # the conversation's fallback note after this turn
+	fell_back: Fallback | None = None  # this turn's fallback, if any
+
+
+# "Ask Codex …" / "ask Claude …" at the start of a message picks the provider for that turn only.
+def ask_override(text: str) -> str | None:
+	match = ASK.match(text)
+	return match.group(1).lower() if match else None
+
+
+# The provider for this turn, and whether a fallback from it moves the conversation.
+def choose(stored: str | None, requested: str | None, text: str) -> tuple[str, bool]:
+	cfg = get_config()
+	if cfg.local:
+		return "ollama", False
+	base = requested or stored or cfg.provider
+	override = ask_override(text)
+	if override and override != base:
+		return override, False
+	return base, True
 
 
 async def run_turn(
@@ -109,19 +148,30 @@ async def answer_turn(
 	on_delta: Callable[[str], Awaitable[None]] | None,
 	*,
 	store: TranscriptStore | None = None,
+	provider: str | None = None,
 ) -> TurnResult:
 	store = store or get_store()
+	cfg = get_config()
+	if provider and not cfg.local:
+		stored, _ = await asyncio.to_thread(store.conversation_provider, session_id)
+		if provider != stored:
+			await asyncio.to_thread(store.set_conversation_provider, session_id, provider, None)
+	stored, _ = await asyncio.to_thread(store.conversation_provider, session_id)
+	key, sticky = choose(stored, provider, text)
 	turn = await prepare_turn(session_id, text, context, store=store)
 	if io.telemetry:
 		io.telemetry.history_turns = len(turn.history)
-	key = get_config().active_provider
 	manager = sessions.SESSIONS
 	LIVE[session_id] = (conv, io)
 	try:
-		result, session = await _attempt(store, conv, key, turn, io, on_delta)
-		reply = await asyncio.to_thread(store.add_turn, session_id, "bt", result.text, compute=key)
-		await _save_ref(store, session_id, key, session.native_ref, reply.id)
-		return replace(result, turn_id=reply.id)
+		result, session, used, fell = await _with_fallback(store, conv, key, sticky, turn, io, on_delta)
+		if io.telemetry:
+			io.telemetry.provider = used
+		reply = await asyncio.to_thread(store.add_turn, session_id, "bt", result.text, compute=used)
+		await _save_ref(store, session_id, used, session.native_ref, reply.id)
+		now, note = await asyncio.to_thread(store.conversation_provider, session_id)
+		current = "ollama" if cfg.local else (now or cfg.provider)
+		return replace(result, turn_id=reply.id, provider=current, fallback_from=note, fell_back=fell)
 	except TurnFailed:
 		raise
 	except (Exception, asyncio.CancelledError):
@@ -138,6 +188,48 @@ async def answer_turn(
 		manager.release(session_id)
 
 
+# Runs the turn on `key`; a failure before any output runs the same turn once on the other subscription.
+async def _with_fallback(
+	store: TranscriptStore,
+	conv: Conversation,
+	key: str,
+	sticky: bool,
+	turn: TurnInput,
+	io: TurnIO,
+	on_delta: Callable[[str], Awaitable[None]] | None,
+) -> tuple[TurnResult, Session, str, Fallback | None]:
+	sid = conv.session_id
+	try:
+		result, session = await _attempt(store, conv, key, turn, io, on_delta)
+		return result, session, key, None
+	except TurnFailed as exc:
+		exc.provider = key
+		owner_stopped = exc.failure.message == "interrupted"
+		if key not in SWITCHABLE or exc.output or owner_stopped:
+			raise
+		first = exc.failure
+	other = SWITCHABLE[1 - SWITCHABLE.index(key)]
+	log.warning("provider failed before output, falling back error_type=%s", first.kind)
+	# A request the failed provider left open must not outlive it.
+	APPROVALS.cancel_for(sid)
+	STATUS.invalidate(key)
+	fell = Fallback(key, other, first)
+	if io.telemetry:
+		io.telemetry.fallbacks += 1
+	if io.on_fallback:
+		await io.on_fallback(fell)
+	try:
+		result, session = await _attempt(store, conv, other, turn, io, on_delta)
+	except TurnFailed as exc:
+		if exc.output:
+			exc.provider = other
+			raise
+		raise BothUnavailable({key: first, other: exc.failure}) from exc
+	if sticky and first.kind in STICKY_KINDS:
+		await asyncio.to_thread(store.set_conversation_provider, sid, other, key)
+	return result, session, other, fell
+
+
 # One provider's try, retrying once fresh when a just-resumed session fails before any output.
 async def _attempt(
 	store: TranscriptStore,
@@ -149,7 +241,11 @@ async def _attempt(
 ) -> tuple[TurnResult, Session]:
 	sid = conv.session_id
 	manager = sessions.SESSIONS
-	session, _, resumed = await manager.acquire(conv, key, store=store)
+	try:
+		session, _, resumed = await manager.acquire(conv, key, store=store)
+	except Exception as exc:
+		# A provider that cannot start (not installed, CLI gone) failed before any output.
+		raise TurnFailed(Failure("crashed", type(exc).__name__, False), provider=key) from exc
 	turn = replace(turn, preamble=await _handoff(store, sid, key))
 	try:
 		try:
