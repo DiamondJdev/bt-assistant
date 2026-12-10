@@ -1,6 +1,9 @@
 import importlib.util
 import io
+import os
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -259,6 +262,18 @@ class DeveloperCommandsTests(unittest.TestCase):
             self.wrapper.server()
         self.assertEqual(self.commands[-1][0][-1], "bt-dev")
         self.assertEqual(self.commands[-1][1]["cwd"], self.root / "server")
+
+    @unittest.skipUnless(sys.platform == "darwin", "chflags hidden is macOS-only")
+    def test_server_command_unhides_venv_pth_files(self):
+        self.install_fixture()
+        site = self.root / "server/.venv/lib/python3.14/site-packages"
+        site.mkdir(parents=True)
+        pth = site / "_editable_impl_bt_assistant.pth"
+        pth.write_text("/checkout/server\n")
+        os.chflags(pth, os.lstat(pth).st_flags | stat.UF_HIDDEN)
+        with patch.object(self.wrapper, "require"):
+            self.wrapper.server_command()
+        self.assertFalse(os.lstat(pth).st_flags & stat.UF_HIDDEN)
 
     def test_log_category_cannot_inject_a_predicate(self):
         with patch.object(self.wrapper, "mac_tools"), patch.object(self.wrapper, "run", side_effect=self.fake_run):

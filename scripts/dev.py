@@ -11,6 +11,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -177,7 +178,21 @@ class Developer:
         python = self.root / "server/.venv/bin/python"
         if not python.is_file():
             raise DevError("Missing server/.venv. Explicit setup: `cd server && uv sync --python 3.14`. This wrapper does not install dependencies or write environment files.")
+        self.unhide_pth_files()
         return ["uv", "run", "--no-sync", "--no-python-downloads", "--python", str(python)]
+
+    def unhide_pth_files(self):
+        # macOS keeps hiding .pth files under ~/Documents, and Python 3.14 skips hidden ones,
+        # which breaks the editable install (`No module named 'bt'`).
+        if sys.platform != "darwin":
+            return
+        for path in self.root.glob("server/.venv/lib/python*/site-packages/*.pth"):
+            try:
+                flags = path.lstat().st_flags
+                if flags & stat.UF_HIDDEN:
+                    os.chflags(path, flags & ~stat.UF_HIDDEN, follow_symlinks=False)
+            except OSError as error:
+                raise DevError(f"Cannot clear the hidden flag on {path}: {error}. Run `chflags nohidden` on it yourself.") from error
 
     def server(self):
         command = self.server_command()
