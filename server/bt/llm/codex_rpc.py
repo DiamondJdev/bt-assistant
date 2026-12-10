@@ -115,7 +115,6 @@ class AppServer:
 				)
 			except OSError as exc:
 				raise AppServerGone("could not start codex app-server") from exc
-			self._process = process
 			self._spawn(self._read(process))
 			self._spawn(self._drain_stderr(process))
 			try:
@@ -129,6 +128,8 @@ class AppServer:
 					process.kill()
 					await process.wait()
 				raise
+			# Only now can request() reach it.
+			self._process = process
 
 	async def request(self, method: str, params: dict | None) -> dict:
 		process = self._process

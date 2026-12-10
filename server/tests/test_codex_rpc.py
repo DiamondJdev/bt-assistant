@@ -244,7 +244,8 @@ async def test_failed_handshake_kills_the_process(monkeypatch, tmp_path):
 	server = AppServer(fake_argv)
 	with pytest.raises(RpcError):
 		await server.ensure()
-	assert server._process.returncode is not None
+	with pytest.raises(AppServerGone):
+		await server.request('account/read', {})
 	use_fixture(monkeypatch, tmp_path, [])
 	await server.ensure()
 	assert await server.request('account/read', {})
@@ -279,3 +280,21 @@ def test_default_argv_keeps_apps_and_turns_off_other_codex_tools(monkeypatch):
 	for feature in ('plugins', 'browser_use', 'computer_use', 'image_generation'):
 		assert f'features.{feature}=false' in overrides
 	assert not any(o.startswith('features.apps=') for o in overrides)
+
+
+@sync
+async def test_requests_wait_out_a_starting_process(monkeypatch, tmp_path):
+	# A request during a restart must not reach the new process before initialize.
+	log = use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'initialize'},
+		{'replay': 'sleep', 'secs': 0.3},
+		{'id': '@', 'result': {'userAgent': 'fake'}},
+	])
+	server = AppServer(fake_argv)
+	starting = asyncio.create_task(server.ensure())
+	await until(lambda: sent(log, 'initialize'))
+	with pytest.raises(AppServerGone):
+		await server.request('account/read', {})
+	await starting
+	assert sent(log, 'account/read') == []
+	await server.close()
