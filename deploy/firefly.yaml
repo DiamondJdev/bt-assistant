@@ -1,0 +1,127 @@
+# BT on firefly-pi. Ship from the repo root, with the owner's approval:
+#   ~/Documents/firefly/deploy/ship.sh bt server deploy/firefly.yaml
+# Needs the bt-env Secret first (see docs/DEPLOYMENT.md). No Service or Ingress:
+# BT listens on the node's loopback and is reached only through Tailscale Serve.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bt-config
+data:
+  BT_HOST: "127.0.0.1"
+  BT_PORT: "8080"
+  BT_DB_PATH: /data/bt.sqlite3
+  BT_MEMORY_DIR: /data/memories
+  # The Claude CLI keeps its sign-in under HOME, so HOME lives on the volume.
+  HOME: /data/home
+  BT_PROVIDER: claude
+  TZ: America/Chicago
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bt-data
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bt
+spec:
+  replicas: 1
+  # SQLite has one writer: the old pod stops before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: bt
+  template:
+    metadata:
+      labels:
+        app: bt
+    spec:
+      nodeSelector:
+        role: control
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: bt
+          image: IMAGE
+          imagePullPolicy: Never
+          envFrom:
+            - configMapRef:
+                name: bt-config
+            - secretRef:
+                name: bt-env
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              memory: 1Gi
+              cpu: 100m
+            limits:
+              memory: 2Gi
+          # On the host network kubelet would probe the node's address; BT listens on loopback.
+          startupProbe:
+            httpGet: {host: 127.0.0.1, port: 8080, path: /health}
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {host: 127.0.0.1, port: 8080, path: /health}
+            periodSeconds: 30
+          # /ready runs the provider's CLI, which is slow on a cold Pi.
+          readinessProbe:
+            httpGet: {host: 127.0.0.1, port: 8080, path: /ready}
+            periodSeconds: 30
+            timeoutSeconds: 10
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: bt-data
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: bt-backup
+spec:
+  schedule: "30 3 * * *"
+  timeZone: America/Chicago
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            role: control
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+          containers:
+            - name: backup
+              image: IMAGE
+              imagePullPolicy: Never
+              # SQLite's backup API, safe while BT writes; keeps the 7 newest.
+              command: [python, -m, bt.backup, /data/bt.sqlite3, /data/backups]
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+              resources:
+                requests:
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: bt-data
