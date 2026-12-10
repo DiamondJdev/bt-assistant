@@ -79,7 +79,7 @@ Phases 6 and 7 are complete as of October 20, 2026, from [the context and coding
 
 Verification: 135 package tests, 118 Python tests and 5 extension tests pass, and the Debug build succeeds. Still to check by hand: the approval cards and a live chat using the tools, calendar writes through EventKit (including repeating events and read-only calendars), and the extension end to end into the running app.
 
-Next: Phase 8, Today view and events. See [the Apple client README](../../../apple/README.md) for build and test commands.
+Phase 10 shipped as the Sand Grid redesign. For the order of what remains, including phases 8, 9 and 11, see [the roadmap](../../ROADMAP.md). See [the Apple client README](../../../apple/README.md) for build and test commands.
 
 ## Open questions
 
