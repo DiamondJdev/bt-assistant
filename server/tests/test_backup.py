@@ -1,8 +1,9 @@
 import sqlite3
+import sys
 
 import pytest
 
-from bt.backup import backup_database
+from bt.backup import backup_database, main
 from bt.transcript.store import TranscriptStore
 
 
@@ -28,3 +29,18 @@ def test_backup_does_not_replace_existing_files_or_create_missing_source(tmp_pat
         backup_database(missing, destination)
     assert destination.read_bytes() == b'preserve this'
     assert not missing.exists()
+
+
+def test_main_keeps_the_seven_newest_copies(tmp_path, monkeypatch):
+    source = tmp_path / 'live.sqlite3'
+    TranscriptStore(str(source)).close()
+    backups = tmp_path / 'backups'
+    backups.mkdir()
+    for day in range(1, 10):
+        (backups / f'bt-2026120{day}T000000000000.sqlite3').write_bytes(b'old')
+    monkeypatch.setattr(sys, 'argv', ['bt.backup', str(source), str(backups)])
+    main()
+    kept = sorted(p.name for p in backups.glob('bt-*.sqlite3'))
+    assert len(kept) == 7
+    assert 'bt-20261201T000000000000.sqlite3' not in kept
+    assert 'bt-20261203T000000000000.sqlite3' not in kept
