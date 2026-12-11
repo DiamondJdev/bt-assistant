@@ -55,7 +55,7 @@ spec:
       containers:
         - name: bt
           image: IMAGE
-          imagePullPolicy: Never
+          imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:
                 name: bt-config
@@ -111,7 +111,7 @@ spec:
           containers:
             - name: backup
               image: IMAGE
-              imagePullPolicy: Never
+              imagePullPolicy: IfNotPresent
               # SQLite's backup API, safe while BT writes; keeps the 7 newest.
               command: [python, -m, bt.backup, /data/bt.sqlite3, /data/backups]
               volumeMounts:
