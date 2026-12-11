@@ -14,7 +14,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 
-
 def prepare_env() -> Path:
 	"""Point BT at a throwaway database beside the real codex-home, on a free loopback port."""
 	with socket.socket() as s:

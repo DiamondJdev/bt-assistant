@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Stand-in for the claude CLI's status commands."""
+import json
 import os
 import sys
 import time
@@ -17,7 +18,7 @@ elif args == ["auth", "status", "--json"]:
 	auth = os.environ.get("FAKE_CLAUDE_AUTH", '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "pro", "email": "someone@example.com"}')
 	print(auth)
 	# The real CLI (2.1.330) prints the JSON and exits 1 when signed out.
-	if '"loggedIn": false' in auth:
+	if json.loads(auth).get("loggedIn") is False:
 		sys.exit(1)
 else:
 	sys.exit(2)
