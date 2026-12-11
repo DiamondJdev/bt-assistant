@@ -42,7 +42,7 @@ Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This gu
    ~/Documents/firefly/deploy/ship.sh bt server deploy/firefly.yaml
    ```
 
-   `ship.sh` builds the image, copies it into the Pi's containerd, applies the manifest, and waits for the rollout. The copy sends about 0.75GB, which takes a few minutes. The image tag is BT's commit, plus a timestamp if the tree has uncommitted changes.
+   `ship.sh` builds the image, pushes it to Firefly's Zot registry on `firefly-pi`, applies the manifest, and waits for the rollout. The first push sends about 0.75GB. Later pushes send only the layers that changed. The image tag is BT's commit, plus a timestamp if the tree has uncommitted changes.
 
 3. Make sure Tailscale Serve is deployed. It ships with Firefly's own NixOS config (`nix/deploy.sh firefly-pi` from the Firefly repo). The tailnet also needs HTTPS certificates turned on. The first request after a new certificate can time out while Tailscale fetches it.
 
@@ -154,6 +154,6 @@ Two BT servers would split the transcripts, so only one runs at a time.
 
 - One process, one replica. Conversation leases live in that process. A busy conversation returns HTTP 409 rather than mixing two devices' turns.
 - `firefly-pi` is a single point of failure. If the Pi or HDD 1 goes down, BT is down. k3s waits for `/mnt/hdd`, so after a reboot BT is back only once the drive mounts. Firefly's `hdd-rescan` unit handles the drive's slow cold-boot spin-up; if BT stays down after a reboot, check `findmnt /mnt/hdd` and `journalctl -b -u hdd-rescan` on the Pi.
-- `ship.sh` copies the image into `firefly-pi` only, since there is no registry yet. k3s can garbage-collect imported images when the disk fills. If the pod restarts with `ErrImageNeverPull`, ship again.
+- The registry runs on `firefly-pi` and is reachable only on the tailnet. If k3s garbage-collects BT's image, it pulls it from the registry again.
 - Every device on the tailnet that can reach `firefly-pi` sees every conversation. Use tailnet grants to limit which devices can reach it, and remove a device's tailnet access to revoke it.
 - Keep `BT_DEVUI` unset. The `/` client doesn't need developer routes.
