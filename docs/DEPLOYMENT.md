@@ -42,7 +42,7 @@ Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This gu
    ~/Documents/firefly/deploy/ship.sh bt server deploy/firefly.yaml
    ```
 
-   `ship.sh` builds the image, copies it into the Pi's containerd, applies the manifest, and waits for the rollout. The image is about 1.5GB, so the copy takes several minutes. The image tag is BT's commit, plus a timestamp if the tree has uncommitted changes.
+   `ship.sh` builds the image, copies it into the Pi's containerd, applies the manifest, and waits for the rollout. The copy sends about 0.75GB, which takes a few minutes. The image tag is BT's commit, plus a timestamp if the tree has uncommitted changes.
 
 3. Make sure Tailscale Serve is deployed. It ships with Firefly's own NixOS config (`nix/deploy.sh firefly-pi` from the Firefly repo). The tailnet also needs HTTPS certificates turned on. The first request after a new certificate can time out while Tailscale fetches it.
 
