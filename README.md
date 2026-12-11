@@ -155,7 +155,7 @@ Open `/` on the running server. BT has no login: anyone who can reach it on your
 
 The client supports typed chat, saved conversations, foreground push-to-talk and automatic reconnect after a network drop. Voice needs `BT_VOICE=1` and HTTPS or localhost for microphone access. One device can use voice at a time. End voice to type in that conversation. The header and sidebar show server, model and voice connection status.
 
-For the NixOS service, private Tailscale HTTPS, backup/restore steps and deployment checks, follow [the deployment guide](docs/DEPLOYMENT.md). The service remains bound to loopback behind Tailscale Serve. Developer mode is not needed by the browser client.
+To run BT on `firefly-pi`, with private Tailscale HTTPS, backups and restore, follow [the deployment guide](docs/DEPLOYMENT.md). BT stays bound to loopback behind Tailscale Serve. Developer mode is not needed by the browser client.
 
 `GET /health` reports process availability. `GET /ready` checks storage and the active provider. The active provider is Ollama with `BT_LOCAL=1`, otherwise `BT_PROVIDER`. For Claude it runs `claude --version` and `claude auth status`; for Codex, `codex --version` and an account check on the app-server. Results are cached for five minutes, or 30 seconds after an error. It returns 503 only when that CLI isn't installed; a signed-out CLI still returns 200 and shows its status in `providers`. For Ollama it checks that Ollama is reachable and the model is installed. It never makes a model call. `GET /providers` lists every provider's status. Run one server process; conversation leases are process-local.
 

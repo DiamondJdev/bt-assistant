@@ -1,0 +1,10 @@
+.venv
+**/__pycache__
+.pytest_cache
+tests
+nix
+*.sqlite3*
+.env
+claude-home
+codex-home
+memory

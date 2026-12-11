@@ -1,107 +1,159 @@
-# Private NixOS server
+# Running BT on Firefly
 
-BT runs as one server process for one owner. Your Mac and iPhone use the browser client at `/`. Voice supports one device at a time. Disconnect voice before sending typed messages in that conversation.
+BT runs as one container on `firefly-pi`, Pi #1 of the owner's Firefly k3s cluster (`~/Documents/firefly`). It serves one owner. The Mac app and the browser client at `/` reach it at `https://firefly-pi.tail868a2f.ts.net:8443`, through Tailscale Serve. BT has no login, so the tailnet is its only access boundary.
 
-## Install
+Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This guide covers what is specific to BT. Every command below that reaches `firefly-pi` changes or reads the live server, so run it on purpose. An agent asks the owner before each one.
 
-The systemd unit itself is not shipped from this repo — it lives in the host's own NixOS configuration, since it needs host-specific choices (service user, checkout path, state/cache directories). This repo only provides the application and its Nix dev shell.
+## How it fits together
 
-1. The server runs releases that `bt-deploy` builds from `main` (see [Updates](#updates)), so production doesn't need a checkout. A manual checkout is for development. To set one up, install dependencies with the repository's Nix shell:
+- **Image.** `server/Dockerfile` builds an arm64 image with Python 3.14, BT, and the two CLIs at pinned versions: Claude Code 2.1.330 and Codex 0.175.0. Change a pin on purpose, together with new replay fixtures.
+- **Manifest.** `deploy/firefly.yaml` holds four objects:
+  - the `bt-config` ConfigMap with BT's settings
+  - the `bt-data` volume
+  - the `bt` Deployment
+  - the `bt-backup` CronJob
+- **Network.** The pod uses the host network and BT listens on `127.0.0.1:8080`. There is no Service or Ingress, because every `*.diamondjdev.me` hostname is public through Cloudflare. Firefly's `nix/bt-serve.nix` runs `tailscale serve --https=8443` on the host to forward the tailnet to that port.
+- **State.** Everything BT keeps is on the `bt-data` volume, mounted at `/data`. It sits on HDD 1, under `/mnt/hdd/k3s-storage/`:
+  - `bt.sqlite3` holds conversations
+  - `memories/` holds memory notes
+  - `home/` is `HOME`, where the Claude CLI keeps its sign-in
+  - `codex-home/` and `claude-home/` belong to the CLIs
+  - `backups/` holds the nightly copies
+- **One writer.** The Deployment runs one replica with `strategy: Recreate`, so two BT processes never share the database.
+- **Voice.** There is no server voice. It needs Ollama, which the Pi doesn't run. Voice comes back with on-device speech in the iPhone and Mac apps.
 
-   ```sh
-   cd bt-assistant/server
-   nix develop ./nix --command uv sync --frozen --no-dev --python python3.11 --no-python-downloads
+## First install
+
+1. Create the `bt-env` Secret, which holds `BT_MCP_TOKEN`. Generate the token on the Mac and pipe it in, so it never appears on a command line. The Pi has no `openssl`.
+
+   ```bash
+   openssl rand -hex 24 | tr -d '\n' | ssh firefly-pi 'sudo k3s kubectl create secret generic bt-env --from-file=BT_MCP_TOKEN=/dev/stdin --dry-run=client -o yaml | sudo k3s kubectl apply -f -'
    ```
 
-   The backend lives in the `server/` subdirectory, so the host module's working directory and executable are `<checkout>/server` and `<checkout>/server/.venv/bin/bt`. Python must come from Nix, not a downloaded uv interpreter. The host's systemd unit should run `server/.venv/bin/bt` directly rather than `uv run bt`, so the service never re-resolves the environment (or needs network access) at startup or on a crash restart. Each release that `bt-deploy` builds gets the same `uv sync --frozen` before its tests run.
+   Keep the token out of git and manifests. The pod won't start without this Secret.
 
-2. Create `/etc/bt-assistant/bt.env`, owned by root with mode `0600`, for provider settings and secrets. The service won't start without it. Settings go here, not in a `.env` inside a checkout: a release built from git has no `.env`. Leave out `BT_HOST`, `BT_DB_PATH` and `BT_MEMORY_DIR`. The host module sets those, and values in this file would override them. Keep secrets out of Nix expressions and Git.
+2. Run the tests, then ship from the repository root with a clean tree:
 
-   ```dotenv
-   BT_OLLAMA_MODEL=qwen3:8b
-   BT_WHISPER_DEVICE=cpu
-   BT_WHISPER_COMPUTE=int8
-   # Provider for new conversations, claude (default) or codex:
-   # BT_PROVIDER=claude
-   # Answers through Ollama instead of Claude or Codex (required for voice):
-   # BT_LOCAL=1
-   # Lets outside agents use /mcp (32+ characters):
-   # BT_MCP_TOKEN=
+   ```bash
+   make test SUITE=server
    ```
 
-   Install the provider CLIs before starting BT (see [Providers](#providers)), and the selected Ollama model if you use one. Whisper's faster-whisper backend uses CPU or CUDA; an AMD GPU used by Ollama does not automatically accelerate Whisper. The first voice startup downloads Whisper, Piper and VAD assets into the service's writable cache. Allow network access during this setup.
-
-3. Enable the service in the host's NixOS configuration (module and options are host-specific; see that repo for `services.bt-assistant.*`):
-
-   ```nix
-   services.bt-assistant.enable = true;
-   services.bt-deploy.enable = true;
-   services.ollama.enable = true;
-   services.tailscale.enable = true;
+   ```bash
+   ~/Documents/firefly/deploy/ship.sh bt server deploy/firefly.yaml
    ```
 
-   Run your normal `nixos-rebuild` command. The service runs from `/var/lib/bt-deploy/current`, which doesn't exist until the first deploy, so BT stays down after the first switch until you run `bt-deploy now`. Log out and back in first so your user's new `systemd-journal` group applies. After that, the service starts at boot and restarts after a crash. The database and model cache live under directories systemd manages (`StateDirectory`/`CacheDirectory`); the code is read-only to the service, and the rest of the host's filesystem stays hidden from it. Confirm startup with `systemctl status bt-assistant` and `journalctl -u bt-assistant -n 50`. BT fails startup when voice dependencies cannot load; `/health` alone does not verify inference.
+   `ship.sh` builds the image, copies it into the Pi's containerd, applies the manifest, and waits for the rollout. The image is about 1.5GB, so the copy takes several minutes. The image tag is BT's commit, plus a timestamp if the tree has uncommitted changes.
 
-4. Expose the loopback service privately:
+3. Make sure Tailscale Serve is deployed. It ships with Firefly's own NixOS config (`nix/deploy.sh firefly-pi` from the Firefly repo). The tailnet also needs HTTPS certificates turned on. The first request after a new certificate can time out while Tailscale fetches it.
 
-   ```sh
-   sudo tailscale serve --bg 8080
-   tailscale serve status
+4. Sign in to both CLIs. Never copy credentials from another machine.
+   - **Claude:** run this, and the sign-in lands in `/data/home`:
+
+     ```bash
+     ssh -t firefly-pi sudo k3s kubectl exec -it deploy/bt -- claude auth login
+     ```
+
+   - **Codex:** in the Mac app's settings, set the server address, then sign in under Codex.
+
+5. Run one real turn through each provider:
+
+   ```bash
+   ssh firefly-pi 'sudo k3s kubectl exec deploy/bt -- python scripts/smoke_provider.py claude; sudo k3s kubectl exec deploy/bt -- python scripts/smoke_provider.py codex'
    ```
 
-   Open the reported HTTPS URL on your Mac or iPhone while connected to Tailscale. BT has no login, so the tailnet is the only access boundary. Configure tailnet grants so only your intended devices can reach this host on HTTPS. Keep port 8080 bound to `127.0.0.1`; do not open it to the LAN or Internet. Use Serve, not Funnel. See the [Tailscale Serve documentation](https://tailscale.com/docs/reference/tailscale-cli/serve).
+   Claude should reply `ready`. Codex should use `memory_search`, which also checks `/mcp` and the token.
 
-   The macOS app uses the same HTTPS address: enter it under BT › Settings. Its chat socket, `/chat/ws`, goes through the same Serve port, so no extra port is needed.
+## Updates and rollback
 
-5. Test typed chat and a foreground voice session from each device. Restart BT, reopen the browser, and confirm the conversation is restored. Check readiness with `GET /ready`. It checks the provider in `BT_PROVIDER` (Ollama with `BT_LOCAL=1`) and returns 503 only when the database can't be read or that provider isn't usable: its CLI (`claude` or `codex`) isn't installed, or Ollama is unreachable or missing the model. A signed-out CLI still returns 200, and its status shows in the `providers` field. `GET /providers` shows both subscriptions. Run a 24-hour trial before depending on the service daily.
+To deploy a new commit, run `make test SUITE=server` and then the same `ship.sh` command. Shipping the same clean commit twice changes nothing.
 
-The browser microphone needs HTTPS or localhost. iOS background/lock-screen listening and wake words are outside this release. Denying microphone permission leaves typed chat available. Every device that can reach BT sees every conversation; this is not a multi-user service. To revoke a device, remove its tailnet access.
+To go back to the previous image:
+
+```bash
+ssh firefly-pi sudo k3s kubectl rollout undo deploy/bt
+```
+
+A rollback switches the code only. If the newer release migrated the database, restore a backup taken before it (see below).
+
+Settings live in the `bt-config` ConfigMap in `deploy/firefly.yaml`. Edit them there and ship again. BT reads its settings at startup, so ship or run `rollout restart deploy/bt` after a change.
+
+## Checking on it
+
+```bash
+ssh firefly-pi 'sudo k3s kubectl get pod -l app=bt -o wide; curl -s 127.0.0.1:8080/ready'
+```
+
+```bash
+ssh firefly-pi sudo k3s kubectl logs deploy/bt --tail=50
+```
+
+`/health` reports that the process is up. `/ready` checks the database and the provider in `BT_PROVIDER`, and returns 503 only when the database can't be read or that CLI isn't installed. A signed-out CLI still returns 200 and shows its status under `providers`. `/providers` lists both subscriptions.
+
+The cluster has no metrics-server. To read the pod's memory, read its cgroup:
+
+```bash
+ssh firefly-pi 'sudo k3s kubectl exec deploy/bt -- sh -c "cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.peak"'
+```
+
+In its first day the pod used about 160MiB, peaking near 400MiB, against a 1Gi request and a 2Gi limit.
 
 ## Providers
 
-Text chat runs on the owner's subscriptions. BT uses no API keys and refuses to start while `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `OPENAI_API_KEY` is set, so keep all three out of `bt.env` and the service environment. A host that keeps voice, or should stay on Ollama, sets `BT_LOCAL=1` and needs neither CLI.
+Text chat runs on the owner's subscriptions. BT uses no API keys and refuses to start while `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `OPENAI_API_KEY` is set. Each conversation answers through Claude or Codex, and BT falls back to the other one when the first fails before any output. `BT_PROVIDER` only picks the provider for new conversations.
 
-Each conversation answers through Claude or Codex, and BT falls back to the other one when the first fails before any output. Install and sign in to both so the fallback has somewhere to go. `BT_PROVIDER` only picks the provider for new conversations.
-
-Claude: install the `claude` CLI where the service can run it (set `BT_CLAUDE_BIN` if it isn't on the service's `PATH`), then sign in as the service user with `claude auth login`. Claude sessions run in `BT_CLAUDE_CWD`. By default that's a `claude-home` folder next to the database, so it lands in the service's writable state directory and survives each release. Set `BT_CLAUDE_CWD` only to put it somewhere else.
-
-Codex: install the pinned CLI, 0.175.0 (`npm install -g @openai/codex@0.175.0`), where the service can run it, and set `BT_CODEX_BIN` if it isn't on the service's `PATH`. BT starts one `codex app-server` with `CODEX_HOME` set to a `codex-home` folder next to the database, so the service user's `~/.codex` is never read. Sign in from the Codex section of the Mac app's settings once BT is running. It shows a code and a link to enter it on, and the sign-in lands in that `codex-home`. Codex's working folder, `codex-work`, sits beside it. The app-server reaches BT's tools at `/mcp` on `BT_HOST` and `BT_PORT`.
-
-## Updates
-
-The server deploys `main` by itself. Two minutes after the last check finished, a timer fetches `main` from GitHub. When it finds a new commit, `bt-deploy` exports it into `/var/lib/bt-deploy/releases/<sha>`, runs `uv sync` and `pytest` there as the service user, and only then backs up the database, points `current` at the new release and restarts BT. A merge to `main` is usually live a few minutes later, depending on how long the tests take. If `/ready` doesn't answer within 180 seconds, `current` goes back to the previous release and BT restarts on it.
-
-Run these on the server as the owner, without `sudo`:
-
-- `bt-deploy status` prints the last and next check, the newest commit on `main`, the commit under test, the live release, the commit the running process uses, and the last failure.
-- `bt-deploy now` runs a check right away and streams its log. If the timer's check is already running, it waits for that one instead of starting a second.
-- `bt-deploy log` shows the last 50 lines of the deploy journal. Extra arguments go to `journalctl`, for example `bt-deploy log -f`.
-
-From a laptop, `dj deploy status`, `dj deploy now` and `dj deploy log` run the same commands over SSH.
-
-A commit whose tests fail, or that doesn't become ready, is recorded in `/var/lib/bt-deploy/failed/<sha>` with a one-line reason and is never retried. The log shows `tests failed <sha>` or `not ready <sha>, rolled back to <sha>`, and later checks print `skipped, failed before`. To deploy a fix, merge a new commit.
-
-Before each restart, `bt-deploy` copies the database to `/var/lib/bt-deploy/backups/<previous-sha>-<UTC time>.sqlite3` and keeps the five newest copies. A rollback only switches the code back. If the failed release ran a database migration before it stopped, the old code now sees the migrated schema. To undo that, stop BT and restore the matching backup by hand, following the steps in the next section.
+BT never reads the CLIs' credentials. The Claude CLI keeps its sign-in under `HOME` (`/data/home`). Codex runs as one `codex app-server` with `CODEX_HOME=/data/codex-home`.
 
 ## Backups and restore
 
-`bt-deploy` backs up the database before every deploy that restarts BT (see Updates). Those copies live in `/var/lib/bt-deploy/backups/`, which only root can read, and only the five newest are kept. Nothing backs up the database between deploys, and nothing copies it off the server.
+The `bt-backup` CronJob runs at 03:30 America/Chicago. It runs `python -m bt.backup /data/bt.sqlite3 /data/backups`, which takes a consistent copy with SQLite's backup API, checks its integrity, and keeps the 7 newest. Copying the live database file is not safe.
 
-For a backup at any other time, use SQLite's online backup, which is safe while BT is writing. Copying the database file directly is not.
+The copies sit on HDD 1, the same drive as the database. Firefly's planned restic job will copy every volume to HDD 2. Until it exists, a dead drive loses both the database and its backups.
 
-```sh
-sqlite3 /path/to/bt.sqlite3 ".backup /path/to/snapshot.sqlite3"
-sqlite3 /path/to/snapshot.sqlite3 "PRAGMA integrity_check;"  # must print "ok"
+To take a backup now and check it:
+
+```bash
+ssh firefly-pi 'sudo k3s kubectl create job bt-backup-now --from=cronjob/bt-backup && sudo k3s kubectl wait --for=condition=complete job/bt-backup-now --timeout=180s && sudo k3s kubectl logs job/bt-backup-now; sudo k3s kubectl delete job bt-backup-now'
 ```
 
-To restore, stop BT and keep a copy of the current database and any WAL/SHM files before replacing anything. Then put the snapshot in their place and start BT. Check that a conversation you expect is there before deleting the copies. A deploy backup needs `sudo` to read, and its name includes the commit that was live when it was taken.
+To restore a backup, work in the volume's folder on the Pi itself. BT runs as uid 1000, so restored files must belong to it.
 
-## Limits and recovery
+1. Find the folder and stop BT:
 
-Run one Uvicorn process. Conversation leases and voice capacity live in that process; adding workers would bypass them. A busy conversation returns HTTP 409 rather than mixing two devices' turns. Failed chat input remains in history and the client keeps the draft so you can retry deliberately.
+   ```bash
+   ssh firefly-pi 'sudo k3s kubectl get pv -o jsonpath="{.items[?(@.spec.claimRef.name==\"bt-data\")].spec.local.path}"; echo; sudo k3s kubectl scale deploy/bt --replicas=0'
+   ```
 
-Voice streams through local Ollama only and never falls back to a subscription. A failure surfaces an error instead of replaying an answer you have partly heard. Voice models are prepared during startup; after disconnect they are loaded in a background thread for the next connection. Reconnect can therefore take several seconds. The client mutes microphone transmission until you hold the talk button and never resumes recording automatically after a network interruption.
+2. Open a shell on the Pi with `ssh firefly-pi`, then `cd` into that folder with `sudo`. Move `bt.sqlite3`, `bt.sqlite3-wal` and `bt.sqlite3-shm` aside, and copy the backup into place:
 
-Keep `BT_DEVUI=0` in production. The `/` client works without developer routes. The old standalone dashboard is for localhost development; BT rejects cross-origin requests, so the dashboard cannot reach a remote server.
+   ```bash
+   sudo install -o 1000 -g 1000 -m 600 backups/<backup>.sqlite3 bt.sqlite3
+   ```
 
-Local verification covers storage, HTTP/voice access, provider failure handling, backup restoration, queued-audio cancellation and reconnect state. NixOS module evaluation, real model throughput, device audio routes, reboot recovery and the 24-hour trial must run on the target server and devices.
+3. Start BT again, and check that a conversation you expect is there before deleting the files you moved aside:
+
+   ```bash
+   ssh firefly-pi 'sudo k3s kubectl scale deploy/bt --replicas=1'
+   ```
+
+## Moving data in from another server
+
+Two BT servers would split the transcripts, so only one runs at a time.
+
+1. Stop BT on the old server. Take a backup there with `python -m bt.backup <db> <dir>` or `sqlite3 <db> ".backup <file>"`. Copy it to the Mac along with the memories folder.
+2. Clear the old server's CLI session references on the copy. They point at sessions that don't exist on the Pi. Clearing them makes each conversation's next turn start fresh, with the full history handed over.
+
+   ```bash
+   sqlite3 bt.sqlite3 "DELETE FROM provider_refs"
+   ```
+
+3. Copy both to the Pi with `scp`. Then restore the database as above, and copy the memories into the volume's `memories/` folder with the same `sudo install -o 1000 -g 1000` ownership.
+4. Point the Mac app and the browser at the Serve address.
+5. Leave the old server off.
+
+## Limits
+
+- One process, one replica. Conversation leases live in that process. A busy conversation returns HTTP 409 rather than mixing two devices' turns.
+- `firefly-pi` is a single point of failure. If the Pi or HDD 1 goes down, BT is down. k3s waits for `/mnt/hdd`, so after a reboot BT is back only once the drive mounts. Firefly's `hdd-rescan` unit handles the drive's slow cold-boot spin-up; if BT stays down after a reboot, check `findmnt /mnt/hdd` and `journalctl -b -u hdd-rescan` on the Pi.
+- `ship.sh` copies the image into `firefly-pi` only, since there is no registry yet. k3s can garbage-collect imported images when the disk fills. If the pod restarts with `ErrImageNeverPull`, ship again.
+- Every device on the tailnet that can reach `firefly-pi` sees every conversation. Use tailnet grants to limit which devices can reach it, and remove a device's tailnet access to revoke it.
+- Keep `BT_DEVUI` unset. The `/` client doesn't need developer routes.

@@ -8,6 +8,9 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Nightly copies, so a week.
+KEEP = 7
+
 
 def backup_database(source: Path, destination: Path) -> None:
 	destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -33,7 +36,7 @@ def main() -> None:
 	name = datetime.now(timezone.utc).strftime("bt-%Y%m%dT%H%M%S%f.sqlite3")
 	destination = args.directory / name
 	backup_database(args.source, destination)
-	for old in sorted(args.directory.glob("bt-*.sqlite3"))[:-14]:
+	for old in sorted(args.directory.glob("bt-*.sqlite3"))[:-KEEP]:
 		old.unlink()
 	print(destination)
 

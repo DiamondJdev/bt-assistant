@@ -49,7 +49,7 @@ class ProviderStatus:
 		return asdict(self)
 
 
-async def _run(*argv: str) -> str:
+async def _run(*argv: str, ok_codes: tuple[int, ...] = (0,)) -> str:
 	proc = await asyncio.create_subprocess_exec(
 		*argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
 	)
@@ -60,7 +60,7 @@ async def _run(*argv: str) -> str:
 			proc.kill()
 			await proc.wait()
 		raise
-	if proc.returncode != 0:
+	if proc.returncode not in ok_codes:
 		raise ValueError("cli exited with an error")
 	return out.decode("utf-8", "replace")
 
@@ -77,7 +77,8 @@ async def claude_status(binary: str) -> ProviderStatus:
 		return error(CHECK_FAILED)
 	version = version_out.split()[0] if version_out.split() else None
 	try:
-		auth = json.loads(await _run(binary, "auth", "status", "--json"))
+		# Signed out, the CLI still prints the JSON but exits 1.
+		auth = json.loads(await _run(binary, "auth", "status", "--json", ok_codes=(0, 1)))
 		logged_in, method, label = auth["loggedIn"], auth.get("authMethod"), auth.get("subscriptionType")
 	except (asyncio.TimeoutError, ValueError, OSError, KeyError, TypeError, AttributeError):
 		return error(CHECK_FAILED, version=version)
