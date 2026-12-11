@@ -214,13 +214,17 @@ Stop and bring it to the owner if any of these happens:
 
 ### Task 10: Move off the desktop
 
-- [ ] **Step 1:** Confirm the voice gap with the owner (open question in `docs/ROADMAP.md`): server voice ends when the desktop service stops, until on-device speech lands.
+**Outcome (2026-12-11):** skipped. The desktop was offline and the owner chose to start fresh on the Pi. Steps 2 to 4 did not run; step 5 is still the owner's to do.
+
+- [x] **Step 1:** Confirm the voice gap with the owner (now under Decisions in `docs/ROADMAP.md`): server voice ends when the desktop service stops, until on-device speech lands.
 - [ ] **Step 2:** On the desktop (approval 8): stop `bt-assistant`, take a backup with the desktop's own release, and copy it plus the memories folder to the Mac. Exact paths come from the desktop's `services.bt-assistant` config, read in the same approval.
 - [ ] **Step 3:** Clear the stale refs on the copy: `sqlite3 bt.sqlite3 "DELETE FROM provider_refs"`.
 - [ ] **Step 4:** (approval 9) Scale `bt` to 0, copy the database and memories into `bt-data` with `kubectl cp` through a short-lived pod that mounts it, remove the pod's empty database and WAL files first, scale back to 1, and check that a known conversation is there.
 - [ ] **Step 5:** Owner disables `services.bt-assistant` and `services.bt-deploy` in the desktop's NixOS config.
 
 ### Task 11: Gate, docs and PRs
+
+**Outcome (2026-12-11):** the first reboot left `/mnt/hdd` unmounted (the drive attached as 0 bytes after a slow spin-up), so k3s and BT stayed down until a manual rescan. Firefly's `hdd-rescan` unit fixes this; the second reboot came back on its own. The owner confirmed Mac chat, browser chat and the off-tailnet phone check.
 
 - [ ] **Step 1: Gate checks** (approval 10 for the reboot):
   - chat from the Mac app and from the browser at the Serve address

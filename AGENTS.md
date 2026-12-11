@@ -55,5 +55,8 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - `/mcp` is a Route, not a Mount (a mount redirects `/mcp` to `/mcp/`), and its session manager runs from BT's lifespan because a mounted app's own lifespan never runs. A manager's `run()` works once, so each lifespan builds a new one.
 - Claude Code agent worktrees branch from `main`, not the current branch. Reset a fresh worktree onto the intended base before building on it.
 - Checking SwiftUI screens offscreen with `ImageRenderer` leaves `ScrollView`s blank and draws `TextField`s as yellow boxes. Check those in the running app.
+- `claude auth status --json` exits 1 when signed out but still prints the JSON; `bt/llm/status.py` accepts exit 1 for that call.
+- On `firefly-pi`, BT uses `hostNetwork` and binds 127.0.0.1, so its probes need `host: 127.0.0.1`. `ship.sh` tags the image with the build folder's commit: ship from a clean tree. The Pi has no `openssl`; make secrets on the Mac and pipe them over `ssh` on stdin.
+- `firefly-pi`'s USB drive can take longer than the kernel waits on a cold boot and attach as 0 bytes. Firefly's `hdd-rescan` unit rescans it; if `/mnt/hdd` is missing, k3s and BT stay down.
 
 Keep this section short. Add concrete mistakes and their fixes as they occur; never include secrets or private transcripts.
