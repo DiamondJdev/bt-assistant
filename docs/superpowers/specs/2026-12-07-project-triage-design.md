@@ -6,7 +6,7 @@ Depends on [BT on a Raspberry Pi with subscription providers](2026-12-07-pi-and-
 
 ## Why
 
-The owner keeps every idea, startup idea and project in his Obsidian vault under `Personal Projects/`, but doesn't keep those notes up to date, so they aren't useful. He wants one place to see what exists, what state it's in and what's next; agents that can read and update it; and a portfolio page fed from the same data.
+The owner keeps every idea, startup idea and project in his Obsidian vault under `Personal Projects/`, but doesn't keep those notes up to date, so they aren't useful. He wants one place to see what exists, what state it's in and what's next, and agents that can read and update it.
 
 The underlying problem is maintenance, not display. A project page nobody opens is the same as a vault nobody updates. So BT has to **start the review** and **record progress itself**, and the owner's job shrinks to the decisions BT can't make from activity alone.
 
@@ -59,8 +59,6 @@ type: startup               # startup | project | hobby | tool | reference
 created: 2026-10-14
 last_touched: 2026-11-30
 repo: https://github.com/diamondjdev/...
-public: false
-public_summary: One line for the portfolio.
 ---
 ```
 
@@ -144,7 +142,7 @@ BT never sets `shipped` or `killed`, and never changes a `spark`. Those calls go
 | --- | --- | --- |
 | GET | `/projects?status=&type=&stale=` | List with summary fields |
 | GET | `/projects/{id}` | Full project: frontmatter, brief, next, recent log |
-| PATCH | `/projects/{id}` | `status`, `next_add`, `next_done`, `log`, `public`, `public_summary` |
+| PATCH | `/projects/{id}` | `status`, `next_add`, `next_done`, `log` |
 | POST | `/projects` | New spark: `title`, optional `brief` |
 | POST | `/projects/refresh` | Run the repo check now |
 | GET | `/projects/review` | This week's review queue |
@@ -157,7 +155,7 @@ Declared with `@tool`, so they're available in BT chat and over `/mcp` to outsid
 
 - `project_list(status?, stale?)` and `project_get(id)`: no approval.
 - `project_add_spark(title, brief?)`: no approval, because capture has to be instant.
-- `project_update(id, …)`: no approval for `## Next` edits, log appends, or status changes to `exploring`, `building` or `paused`. Setting `shipped` or `killed` and editing `public` or `public_summary` need approval. Approvals use the saved approval requests from the providers spec, so a change an agent proposes overnight waits in BT until the owner answers it from any device.
+- `project_update(id, …)`: no approval for `## Next` edits, log appends, or status changes to `exploring`, `building` or `paused`. Setting `shipped` or `killed` needs approval. Approvals use the saved approval requests from the providers spec, so a change an agent proposes overnight waits in BT until the owner answers it from any device.
 
 ## Claude Code hook
 
@@ -191,7 +189,6 @@ The hook runs locally and makes no network calls. BT sees the result at its next
 4. **Review loop.** The Today card and the weekly thread. *Use it for a week before going further.*
 5. **Claude Code hook.** It needs only step 1's markers, so it can be done any time after that.
 6. **Projects screen and coding time.** The Projects screen on the Mac, the Code screen reading repo roadmaps, and coding-tracker time on a project's repo updating `last_touched`. Coding time needs the VS Code extension to send the workspace path.
-7. **Portfolio export.**
 
 ## Tests
 
@@ -204,7 +201,6 @@ The hook runs locally and makes no network calls. BT sees the result at its next
 - No `BT_GITHUB_TOKEN`: the repo check is skipped and everything else works.
 - Hook: exits without blocking in a repo with no marker, blocks once when files changed and the roadmap didn't, and never blocks when `stop_hook_active` is set.
 - Conflict files are ignored and reported.
-- Export: only public fields, and only public projects.
 
 ## Left to the builder
 
