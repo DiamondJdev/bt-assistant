@@ -43,5 +43,4 @@ The Mac plan's later goals (focus share of a calendar event, "when am I most pro
 ## Open questions for the owner
 
 - **iOS spec refresh.** It assumes OpenAI models and the escalation rules, which the subscription providers replaced. It needs a pass for Claude and Codex, switching, and the Pi host before step 11.
-- **Triage spec status.** It is still marked draft. Approve it, or change it, before step 4.
 - **Firefly backups.** HDD 1 is mounted and holds BT's volume. BT's nightly copies sit on that same drive until Firefly's restic job copies volumes to HDD 2. That job is Firefly work.
