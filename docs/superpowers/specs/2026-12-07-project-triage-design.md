@@ -1,6 +1,6 @@
 # Project triage: design
 
-Date: 2026-12-07. Status: draft. Revised 2026-12-17: a project with a repo keeps its roadmap in the repo, statuses change without the owner, and git history replaces per-commit log lines.
+Date: 2026-12-07. Status: approved 2026-12-18. Revised 2026-12-17: a project with a repo keeps its roadmap in the repo, statuses change without the owner, and git history replaces per-commit log lines.
 
 Depends on [BT on a Raspberry Pi with subscription providers](2026-12-07-pi-and-subscription-providers-design.md) for the MCP endpoint, the `needs_approval` tool flag and the saved approval requests.
 
@@ -40,12 +40,12 @@ Keeping two copies of a plan in step is the other half of the problem. Each proj
 
 ### What counts as a project
 
-Under `Personal Projects/`:
+A note anywhere under `Personal Projects/` is a project if its frontmatter has an `id`. BT ignores notes without one, such as a project's own documents and `Project Idea dump.md`.
 
-- **A single note,** `X.md`, is a project. New sparks start here.
-- **A folder,** `X/`, is a project with a hub note `X/X.md` (folder-note style). Other notes in the folder are its documents.
-- Existing folders without a hub note get one during migration. `Project Idea dump.md` is split into sparks with the owner's approval and then left alone.
-- `Hackathon Workflow/` and similar reference folders are opted out with `type: reference` or skipped by a list in config.
+- **A small project** is a single note, `X.md`. New sparks start here.
+- **A bigger project** is a folder, `X/`, with a hub note `X/X.md`. Other notes in the folder are its documents.
+- **A group folder** holds several projects and has no hub note of its own. `Aerospace/` holds `Rocket.md` and `AI Drone/AI Drone.md`.
+- **Reference notes** have `type: reference` and no `status`. BT leaves them out of project lists, automatic statuses and reviews.
 
 ### Frontmatter (flat)
 
@@ -193,6 +193,7 @@ The hook runs locally and makes no network calls. BT sees the result at its next
 ## Tests
 
 - Parser and writer round trips on real-looking notes: the owner's text before, inside and after the managed sections stays byte-for-byte the same.
+- What counts as a project: notes with an `id` are found at any depth, notes without one are ignored, and `type: reference` notes stay out of project lists and reviews.
 - Concurrent edit: a file changes between read and write, and BT re-applies or gives up.
 - Last-touched: an owner edit counts; a BT write, including a copied `## Next`, doesn't.
 - Roadmap copy: the open items of a fixture `docs/ROADMAP.md` appear in `## Next`; a file without the marker, or with a different id, is ignored.
