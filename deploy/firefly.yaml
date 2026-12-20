@@ -91,7 +91,6 @@ spec:
             - {name: STHOMEDIR, value: /data/syncthing}
             # The image listens on every address by default.
             - {name: STGUIADDRESS, value: "127.0.0.1:8384"}
-            - {name: STNOUPGRADE, value: "1"}
           volumeMounts:
             - {name: data, mountPath: /data/syncthing, subPath: syncthing}
             - {name: data, mountPath: /data/vault, subPath: vault}

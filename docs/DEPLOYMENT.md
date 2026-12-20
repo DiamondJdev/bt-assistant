@@ -66,6 +66,13 @@ Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This gu
 
    Claude should reply `ready`. Codex should use `memory_search`, which also checks `/mcp` and the token.
 
+6. Set up Syncthing in [the Pi's web UI](#opening-the-pis-web-ui) before pairing anything. These settings live only on the volume, so a new volume needs them again. Until they are set, the Pi announces itself to Syncthing's public discovery servers.
+   - Under Settings, Connections, turn off global discovery, local discovery, relaying and NAT traversal, and set the listen address to `tcp://:22000`.
+   - Under Actions, Advanced, Options, turn off crash reporting.
+   - Add the folder with ID `obsidian-vault`, path `/data/vault` and type Receive Only. Give it staggered versioning for 90 days in `/data/syncthing/versions`, and the ignore patterns from [Pairing a device](#pairing-a-device).
+
+   Then pair the Mac, but make its folder Send Only instead of Receive Only, because it holds the notes. Once the files match, switch both folders to Send & Receive.
+
 ## Updates and rollback
 
 To deploy a new commit, run `make test SUITE=server` and then the same `ship.sh` command. Shipping the same clean commit twice changes nothing.
@@ -157,7 +164,7 @@ Choose Pause on the folder in either web UI. Both devices keep their full copy, 
 
 ### Pairing a device
 
-1. On the new device, turn off global discovery, local discovery, relaying and NAT traversal under Settings, Connections. Set its listen address to `tcp://127.0.0.1:22000` if it only connects out.
+1. On the new device, turn off global discovery, local discovery, relaying and NAT traversal under Settings, Connections. Set its listen address to `tcp://127.0.0.1:22000` if it only connects out. On a Mac, also turn on "Start at login" in the Syncthing app's preferences, or sync stops after the next restart.
 2. Add the Pi by its device ID, with the address `tcp://firefly-pi.<tailnet>.ts.net:22000`. On the Pi, add the new device and leave its address as `dynamic`. Keep device IDs out of git.
 3. Set these ignore patterns on the new device, because Syncthing doesn't sync them:
 
@@ -172,7 +179,7 @@ Both folders must belong to uid 1000. If Syncthing can't write to them on a new 
 
 ### Upgrading Syncthing
 
-The Pi's version is pinned by tag and digest in `deploy/firefly.yaml`, and self-upgrades are off. The Mac app updates itself. To move the Pi to a new version, look up its digest, change both in the manifest, and ship:
+The Pi's version is pinned by tag and digest in `deploy/firefly.yaml`, and the Docker image can't upgrade itself. The Mac app updates itself. To move the Pi to a new version, look up its digest, change both in the manifest, and ship:
 
 ```bash
 docker buildx imagetools inspect docker.io/syncthing/syncthing:<version>
