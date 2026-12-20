@@ -16,13 +16,14 @@ Each spec keeps the detail for its phases. When a phase finishes, tick it here a
 - Providers 2 to 5: the provider interface with Claude, `/mcp` with saved approvals, Codex on app-server, and switching providers with handoff and fallback (PR #26).
 - Providers 6: the docs cleanup (PR #30).
 - Providers 1: BT on `firefly-pi` ([plan](superpowers/plans/2026-12-10-firefly-bringup.md)).
+- Triage 1: every project note in the vault has an `id` and the agreed frontmatter.
 - Triage 2: Syncthing keeps the Obsidian vault in sync between the Mac and the Pi (PR #40).
 
 ## Order
 
 - [x] 1. **Providers 6: docs cleanup.** Done in PR #30.
 - [x] 2. **Providers 1: Firefly bring-up.** Done 2026-12-11: BT runs on `firefly-pi` behind Tailscale Serve, with nightly backups on HDD 1. The NixOS desktop was offline, so BT started fresh on the Pi with no data moved; the owner still has to disable `services.bt-assistant` and `services.bt-deploy` there.
-- [ ] 3. **Triage 1: conventions and migration.** Mostly the owner's own work in the vault: hand-convert 3 to 5 projects, then approve agent-drafted frontmatter for the rest. Each project with a repo also gets a `docs/ROADMAP.md` checklist with a `bt-project` marker, committed in that repo. It needs no BT code.
+- [x] 3. **Triage 1: conventions and migration.** Done 2026-12-20: the project notes in the vault have an `id` and the agreed frontmatter. Active and paused projects have a roadmap, in their repo's `docs/ROADMAP.md` with a `bt-project` marker or in the hub note. Sparks and killed projects don't need one.
 - [x] 4. **Triage 2: Syncthing.** Done 2026-12-20 ([plan](superpowers/plans/2026-12-18-triage-2-syncthing.md)): Syncthing runs as a second container in BT's pod and syncs the Obsidian vault with the Mac over Tailscale. Two checks were skipped: sync after a Mac restart, and probing the Pi's ports from its own Wi-Fi. The iPhone joins in step 11.
 - [ ] 5. **Triage 3: index, API, tools and repo check** (`bt/projects/`, `/projects`, `project_*` tools over chat and `/mcp`). Includes the nightly GitHub check that copies repo roadmaps into hub notes and updates `last_touched`, and the automatic statuses. Needs a read-only `BT_GITHUB_TOKEN`.
 - [ ] 6. **Mac 8: Today events.** The Today screen exists; what is missing is BT starting turns itself: proactive event turns with a per-hour cap and quiet hours, starting focus from an event, and auto-tagging. It comes before Triage 4 because the weekly review thread is a BT-started turn.
@@ -38,6 +39,7 @@ The Mac plan's later goals (focus share of a calendar event, "when am I most pro
 ## Decisions
 
 - **Project roadmaps (2026-12-17).** Each project's roadmap has one copy. A project with a repo keeps it in the repo's `docs/ROADMAP.md`, the hub note shows a read-only copy BT writes, and agents never read outside their repo for it. A project without a repo keeps it in the hub note's `## Next`. The Code screen's roadmaps move from `SavedPlans` to the repo file. This settles the question about the Projects and Code screens.
+- **Which projects need a roadmap (2026-12-20).** Sparks and killed projects don't. A project with a repo can keep its roadmap in the hub note by leaving `docs/ROADMAP.md` out of the repo. This relaxes the 2026-12-17 decision above.
 - **Automatic statuses (2026-12-17).** BT pauses a project after 21 quiet days and sets it back to `building` when commits arrive, without asking. `shipped` and `killed` stay the owner's call in the weekly review. Commits don't get log lines; git keeps that history.
 - **Voice gap (2026-12-10).** The owner accepts losing server voice when the desktop stops, until on-device speech arrives in step 12. The desktop does not keep running for voice.
 
