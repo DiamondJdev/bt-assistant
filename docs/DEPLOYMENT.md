@@ -1,6 +1,6 @@
 # Running BT on Firefly
 
-BT runs as one container on `firefly-pi`, Pi #1 of the owner's Firefly k3s cluster (`~/Documents/firefly`). It serves one owner. The Mac app and the browser client at `/` reach it at `https://firefly-pi.tail868a2f.ts.net:8443`, through Tailscale Serve. BT has no login, so the tailnet is its only access boundary.
+BT runs in one pod on `firefly-pi`, Pi #1 of the owner's Firefly k3s cluster (`~/Documents/firefly`). It serves one owner. The Mac app and the browser client at `/` reach it at `https://firefly-pi.tail868a2f.ts.net:8443`, through Tailscale Serve. BT has no login, so the tailnet is its only access boundary.
 
 Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This guide covers what is specific to BT. Every command below that reaches `firefly-pi` changes or reads the live server, so run it on purpose. An agent asks the owner before each one.
 
@@ -10,7 +10,7 @@ Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This gu
 - **Manifest.** `deploy/firefly.yaml` holds four objects:
   - the `bt-config` ConfigMap with BT's settings
   - the `bt-data` volume
-  - the `bt` Deployment
+  - the `bt` Deployment, whose pod runs two containers: `bt` and `syncthing`
   - the `bt-backup` CronJob
 - **Network.** The pod uses the host network and BT listens on `127.0.0.1:8080`. There is no Service or Ingress, because every `*.diamondjdev.me` hostname is public through Cloudflare. Firefly's `nix/bt-serve.nix` runs `tailscale serve --https=8443` on the host to forward the tailnet to that port.
 - **State.** Everything BT keeps is on the `bt-data` volume, mounted at `/data`. It sits on HDD 1, under `/mnt/hdd/k3s-storage/`:
@@ -19,7 +19,10 @@ Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This gu
   - `home/` is `HOME`, where the Claude CLI keeps its sign-in
   - `codex-home/` and `claude-home/` belong to the CLIs
   - `backups/` holds the nightly copies
+  - `vault/` is the Pi's copy of the Obsidian vault
+  - `syncthing/` holds Syncthing's config, its keys and old versions of notes
 - **One writer.** The Deployment runs one replica with `strategy: Recreate`, so two BT processes never share the database.
+- **Vault sync.** Syncthing keeps `/data/vault` in step with the owner's Mac, over Tailscale only. It mounts `vault/` and `syncthing/` and nothing else, so it can't read BT's database or the CLI sign-ins. See "Vault sync" below.
 - **Voice.** There is no server voice. It needs Ollama, which the Pi doesn't run. Voice comes back with on-device speech in the iPhone and Mac apps.
 
 ## First install
@@ -67,6 +70,12 @@ Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This gu
 
 To deploy a new commit, run `make test SUITE=server` and then the same `ship.sh` command. Shipping the same clean commit twice changes nothing.
 
+`ship.sh` waits two minutes for the rollout. If BT's image changed in its larger layers, the Pi can take longer than that to pull it (3m49s for a 0.73GB image on 2026-12-20), and `ship.sh` exits with an error while the rollout carries on. The old pod has already stopped, so BT is down until the pull finishes. Check the pod before rolling back:
+
+```bash
+ssh firefly-pi 'sudo k3s kubectl rollout status deploy/bt --timeout=300s; sudo k3s kubectl describe pod -l app=bt | tail -15'
+```
+
 To go back to the previous image:
 
 ```bash
@@ -97,17 +106,83 @@ ssh firefly-pi 'sudo k3s kubectl exec deploy/bt -- sh -c "cat /sys/fs/cgroup/mem
 
 In its first day the pod used about 160MiB, peaking near 400MiB, against a 1Gi request and a 2Gi limit.
 
+`kubectl exec` and `kubectl logs` use the `bt` container unless you add `-c syncthing`. Syncthing's peak was 433MiB of its 512MiB limit after the first sync, but only about 40MiB of that was Syncthing itself. The rest was file cache, which the kernel frees when it needs to. Check `anon` in `/sys/fs/cgroup/memory.stat` before raising the limit.
+
 ## Providers
 
 Text chat runs on the owner's subscriptions. BT uses no API keys and refuses to start while `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `OPENAI_API_KEY` is set. Each conversation answers through Claude or Codex, and BT falls back to the other one when the first fails before any output. `BT_PROVIDER` only picks the provider for new conversations.
 
 BT never reads the CLIs' credentials. The Claude CLI keeps its sign-in under `HOME` (`/data/home`). Codex runs as one `codex app-server` with `CODEX_HOME=/data/codex-home`.
 
+## Vault sync
+
+Syncthing runs on the Pi and on the Mac, with one shared folder: ID `obsidian-vault`, at `/data/vault` on the Pi. Both sides are Send & Receive, so a change or a deletion on either one reaches the other within seconds.
+
+The Mac connects out to the Pi on TCP 22000 over Tailscale. Discovery, relays and NAT mapping are off on both devices. The Pi's firewall doesn't open 22000 or 8384 to the local network, and the web UI on 8384 listens on loopback only.
+
+Only Syncthing may sync the vault, which lives in `~/Documents` on the Mac. If iCloud's Desktop & Documents sync is ever turned on there, take the vault out of it first.
+
+### Opening the Pi's web UI
+
+Keep this running, then visit `http://localhost:8385`:
+
+```bash
+ssh -N -L 8385:127.0.0.1:8384 firefly-pi
+```
+
+The Mac's own web UI is at `http://127.0.0.1:8384`.
+
+Syncthing's command line also works inside the pod, but only with `STGUIADDRESS` unset. Otherwise it asks for an API key:
+
+```bash
+ssh firefly-pi 'sudo k3s kubectl exec deploy/bt -c syncthing -- env -u STGUIADDRESS /bin/syncthing cli show connections'
+```
+
+### Restoring an old version
+
+Syncthing keeps a file's old version only when the change came from another device. So the Pi holds what the Mac changed or deleted, and the Mac holds what the Pi changed or deleted. Both keep versions for 90 days:
+
+- on the Pi, in `/data/syncthing/versions`
+- on the Mac, in `~/vault-backups/versions`
+
+Open the web UI of the device that did not make the change. Expand the folder, choose Versions, pick a time next to the file and choose Restore. The restored file syncs back to the other device.
+
+If a note was edited on both devices while they were apart, one edit keeps the name and the other is saved beside it as `<name>.sync-conflict-<date>-<time>-<device>.md`. Merge them by hand and delete the conflict file.
+
+The Pi's copy and its old versions are on the same drive, so they don't replace a backup. Firefly's planned restic job will cover them.
+
+### Pausing sync
+
+Choose Pause on the folder in either web UI. Both devices keep their full copy, and changes cross when you resume.
+
+### Pairing a device
+
+1. On the new device, turn off global discovery, local discovery, relaying and NAT traversal under Settings, Connections. Set its listen address to `tcp://127.0.0.1:22000` if it only connects out.
+2. Add the Pi by its device ID, with the address `tcp://firefly-pi.<tailnet>.ts.net:22000`. On the Pi, add the new device and leave its address as `dynamic`. Keep device IDs out of git.
+3. Set these ignore patterns on the new device, because Syncthing doesn't sync them:
+
+   ```text
+   (?d).DS_Store
+   /.obsidian/workspace*.json
+   ```
+
+4. Add the folder on the new device as Receive Only, with staggered versioning, and share it from the Pi. Switch it to Send & Receive once its files match.
+
+Both folders must belong to uid 1000. If Syncthing can't write to them on a new volume, find the volume's folder as in "Backups and restore" and run `sudo chown 1000:1000 vault syncthing` there.
+
+### Upgrading Syncthing
+
+The Pi's version is pinned by tag and digest in `deploy/firefly.yaml`, and self-upgrades are off. The Mac app updates itself. To move the Pi to a new version, look up its digest, change both in the manifest, and ship:
+
+```bash
+docker buildx imagetools inspect docker.io/syncthing/syncthing:<version>
+```
+
 ## Backups and restore
 
 The `bt-backup` CronJob runs at 03:30 America/Chicago. It runs `python -m bt.backup /data/bt.sqlite3 /data/backups`, which takes a consistent copy with SQLite's backup API, checks its integrity, and keeps the 7 newest. Copying the live database file is not safe.
 
-The copies sit on HDD 1, the same drive as the database. Firefly's planned restic job will copy every volume to HDD 2. Until it exists, a dead drive loses both the database and its backups.
+The copies sit on HDD 1, the same drive as the database. Firefly's planned restic job will copy every volume to HDD 2. Until it exists, a dead drive loses both the database and its backups. The nightly job copies the database only, not the vault.
 
 To take a backup now and check it:
 

@@ -57,6 +57,8 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - Checking SwiftUI screens offscreen with `ImageRenderer` leaves `ScrollView`s blank and draws `TextField`s as yellow boxes. Check those in the running app.
 - `claude auth status --json` exits 1 when signed out but still prints the JSON; `bt/llm/status.py` accepts exit 1 for that call.
 - On `firefly-pi`, BT uses `hostNetwork` and binds 127.0.0.1, so its probes need `host: 127.0.0.1`. `ship.sh` tags the image with the build folder's commit: ship from a clean tree. The Pi has no `openssl`; make secrets on the Mac and pipe them over `ssh` on stdin.
+- `ship.sh` can exit with an error while the rollout is fine: pulling a changed BT image on the Pi can outlast its two-minute wait. Check the pod's events before rolling back.
+- `syncthing cli` in BT's pod needs `env -u STGUIADDRESS`, or it asks for an API key.
 - `firefly-pi`'s USB drive can take longer than the kernel waits on a cold boot and attach as 0 bytes. Firefly's `hdd-rescan` unit rescans it; if `/mnt/hdd` is missing, k3s and BT stay down.
 
 Keep this section short. Add concrete mistakes and their fixes as they occur; never include secrets or private transcripts.
