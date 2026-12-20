@@ -3,13 +3,13 @@
 A voice-native assistant loosely based on BT-7274 from Titanfall 2, running with heavy providers
 and ultra-thin consumers.
 
-> I use my personal NixOS desktop to power this and I use my Macbook and iPhone as clients. Networking is handled via Tailscale on all devices.
+> BT runs on `firefly-pi`, a Raspberry Pi 5 in my Firefly cluster, and I use my Macbook and iPhone as clients. Networking is handled via Tailscale on all devices.
 
 ## Decisions locked in
 
 - **Compute**: text chat runs on my subscriptions: Claude through the Claude Agent SDK,
-  or ChatGPT through `codex app-server`. `BT_LOCAL=1` switches it to Ollama on the NixOS
-  desktop, which voice requires. No API keys.
+  or ChatGPT through `codex app-server`. `BT_LOCAL=1` switches it to Ollama, which voice
+  requires. The Pi doesn't run Ollama, so the live server has no voice. No API keys.
 - **Scope, phase 1**: Desktop Hub Provider with thin clients. BT's own tools are memory
   and skills; the Mac app adds calendar and Pomodoro as client tools. No smart home yet.
 - **Activation**: Three modes of activation:
