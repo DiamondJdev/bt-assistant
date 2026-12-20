@@ -1,6 +1,6 @@
 # Project triage: design
 
-Date: 2026-12-07. Status: approved 2026-12-18. Revised 2026-12-17: a project with a repo keeps its roadmap in the repo, statuses change without the owner, and git history replaces per-commit log lines. Revised 2026-12-20: the vault syncs between the Mac and the Pi only; the iPhone waits for the iPhone app step in the [roadmap](../../ROADMAP.md). Sparks and killed projects don't need a roadmap, and a project with a repo can keep its roadmap in the hub note.
+Date: 2026-12-07. Status: approved 2026-12-18. Revised 2026-12-17: a project with a repo keeps its roadmap in the repo, statuses change without the owner, and git history replaces per-commit log lines. Revised 2026-12-20: the vault syncs between the Mac and the Pi only; the iPhone waits for the iPhone app step in the [roadmap](../../ROADMAP.md). Sparks, shipped and killed projects don't need a roadmap, and a project with a repo can keep its roadmap in the hub note.
 
 Depends on [BT on a Raspberry Pi with subscription providers](2026-12-07-pi-and-subscription-providers-design.md) for the MCP endpoint, the `needs_approval` tool flag and the saved approval requests.
 
@@ -10,7 +10,7 @@ The owner keeps every idea, startup idea and project in his Obsidian vault under
 
 The underlying problem is maintenance, not display. A project page nobody opens is the same as a vault nobody updates. So BT has to **start the review** and **record progress itself**, and the owner's job shrinks to the decisions BT can't make from activity alone.
 
-Keeping two copies of a plan in step is the other half of the problem. Each project's roadmap therefore has exactly one copy: in its repo when that repo has a marked `docs/ROADMAP.md`, otherwise in its hub note. Agents working in a repo never need to read outside it.
+Keeping two copies of a plan in step is the other half of the problem. Each project's roadmap therefore has exactly one copy: in its repo when that repo has a marked `docs/ROADMAP.md`, otherwise in its hub note. Agents working in a repo with that file never need to read outside it.
 
 ## Success for version 1
 
@@ -18,7 +18,7 @@ Keeping two copies of a plan in step is the other half of the problem. Each proj
 2. Statuses follow activity without the owner: a quiet project becomes `paused`, and a paused project with new commits becomes `building`.
 3. Once a week, BT shows what it changed and the calls it can't make (stale sparks, `shipped`, `killed`), and the owner answers each in a few seconds.
 4. "BT, idea: …" creates a spark note in the vault that shows up in Obsidian on his Mac.
-5. An agent working in a project's repo keeps that repo's `docs/ROADMAP.md` current. An agent with no repo to work in reads and updates the hub note through MCP.
+5. An agent working in a repo with a marked `docs/ROADMAP.md` keeps that file current. For any other project, agents read and update the hub note through MCP.
 
 ## Non-goals
 
@@ -34,7 +34,7 @@ Keeping two copies of a plan in step is the other half of the problem. Each proj
 - BT deleting anything from the vault. "Kill" is a status, not a delete.
 - Bringing up stale projects while answering an unrelated question.
 - A review that grows into a chore. If it takes more than about a minute a week, it has failed.
-- Agents in a repo reaching into the vault or into other repos for a project's plan.
+- Agents in a repo reading vault files or other repos for a project's plan. When the plan is in the hub note, they use the `project_*` tools.
 
 ## Vault conventions
 
@@ -74,7 +74,7 @@ Everything else in the note belongs to the owner and BT never edits it.
 
 ## Roadmaps
 
-Sparks and killed projects don't need a roadmap. Any other project has one, in its repo or in its hub note.
+Sparks, shipped and killed projects don't need a roadmap. Any other project has one, in its repo or in its hub note.
 
 A roadmap in a repo lives at `docs/ROADMAP.md`. The file opts in to BT with an HTML comment on its first line, which GitHub doesn't render:
 
@@ -186,7 +186,7 @@ The hook runs locally and makes no network calls. BT sees the result at its next
 
 ## Order of work
 
-1. **Conventions + migration.** Turn 3–5 real projects into hub notes by hand, then use an agent to draft frontmatter for the rest. The owner approves each file, and many will go straight to `killed`. Each project that keeps its roadmap in its repo gets a `docs/ROADMAP.md` with the marker and its open items as a checklist, committed in that repo. Sparks and killed projects don't need one.
+1. **Conventions + migration.** Turn 3–5 real projects into hub notes by hand, then use an agent to draft frontmatter for the rest. The owner approves each file, and many will go straight to `killed`. Each project that keeps its roadmap in its repo gets a `docs/ROADMAP.md` with the marker and its open items as a checklist, committed in that repo. Sparks, shipped and killed projects don't need one.
 2. **Sync.** The Syncthing container in BT's pod, paired with the Mac; check that an edit made on either one appears on the other.
 3. **Index + API + tools + repo check.** Including last-touched detection, the copied `## Next`, automatic statuses and safe writes.
 4. **Review loop.** The Today card and the weekly thread. *Use it for a week before going further.*
