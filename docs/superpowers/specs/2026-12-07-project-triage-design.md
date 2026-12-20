@@ -1,6 +1,6 @@
 # Project triage: design
 
-Date: 2026-12-07. Status: approved 2026-12-18. Revised 2026-12-17: a project with a repo keeps its roadmap in the repo, statuses change without the owner, and git history replaces per-commit log lines. Revised 2026-12-20: the vault syncs between the Mac and the Pi only; the iPhone waits for the iPhone app step in the [roadmap](../../ROADMAP.md).
+Date: 2026-12-07. Status: approved 2026-12-18. Revised 2026-12-17: a project with a repo keeps its roadmap in the repo, statuses change without the owner, and git history replaces per-commit log lines. Revised 2026-12-20: the vault syncs between the Mac and the Pi only; the iPhone waits for the iPhone app step in the [roadmap](../../ROADMAP.md). Sparks and killed projects don't need a roadmap, and a project with a repo can keep its roadmap in the hub note.
 
 Depends on [BT on a Raspberry Pi with subscription providers](2026-12-07-pi-and-subscription-providers-design.md) for the MCP endpoint, the `needs_approval` tool flag and the saved approval requests.
 
@@ -10,7 +10,7 @@ The owner keeps every idea, startup idea and project in his Obsidian vault under
 
 The underlying problem is maintenance, not display. A project page nobody opens is the same as a vault nobody updates. So BT has to **start the review** and **record progress itself**, and the owner's job shrinks to the decisions BT can't make from activity alone.
 
-Keeping two copies of a plan in step is the other half of the problem. Each project's roadmap therefore has exactly one copy: in its repo when it has one, in its hub note when it doesn't. Agents working in a repo never need to read outside it.
+Keeping two copies of a plan in step is the other half of the problem. Each project's roadmap therefore has exactly one copy: in its repo when that repo has a marked `docs/ROADMAP.md`, otherwise in its hub note. Agents working in a repo never need to read outside it.
 
 ## Success for version 1
 
@@ -22,7 +22,7 @@ Keeping two copies of a plan in step is the other half of the problem. Each proj
 
 ## Non-goals
 
-- Replacing Obsidian. The vault stays fully editable by hand and is the source of truth for everything except the roadmaps of projects that have a repo.
+- Replacing Obsidian. The vault stays fully editable by hand and is the source of truth for everything except roadmaps kept in a repo.
 - Task management for school or work. That's the to-do list from the iOS design.
 - Due dates or a schedule for projects. The vault notes say due-date tracking isn't built yet; keep the format extensible but don't add a schema for it.
 - Push notifications. The iOS design rules them out. Reviews show up in BT.
@@ -65,16 +65,18 @@ repo: https://github.com/diamondjdev/...
 ### Body sections
 
 - `## Brief`: what it is, the goal and constraints. Written by the owner or drafted by an agent with his approval. This is what agents read first.
-- `## Next`: depends on whether the project has a `repo` (see Roadmaps below).
-  - **No repo:** this checklist (`- [ ] …`) is the project's roadmap. The owner ticks items in Obsidian; BT and agents tick or add items without asking.
-  - **Repo:** BT writes this section as a read-only copy of the repo roadmap's open items, under the line `_Copied from docs/ROADMAP.md. Edit it there._` BT overwrites the section on each refresh, so edits made here are lost.
+- `## Next`: depends on where the project keeps its roadmap (see Roadmaps below).
+  - **In the hub note:** this checklist (`- [ ] …`) is the project's roadmap. The owner ticks items in Obsidian; BT and agents tick or add items without asking.
+  - **In the repo:** BT writes this section as a read-only copy of the repo roadmap's open items, under the line `_Copied from docs/ROADMAP.md. Edit it there._` BT overwrites the section on each refresh, so edits made here are lost.
 - `## Log`: append-only. It records what git doesn't: status changes, review answers, and progress on projects without a repo. Lines look like `- 2026-12-07 (bt): paused after 21 quiet days` or `- 2026-12-07 (claude-code): drafted the market brief`.
 
 Everything else in the note belongs to the owner and BT never edits it.
 
 ## Roadmaps
 
-A project with a `repo` keeps its roadmap in that repo at `docs/ROADMAP.md`. The file opts in to BT with an HTML comment on its first line, which GitHub doesn't render:
+Sparks and killed projects don't need a roadmap. Any other project has one, in its repo or in its hub note.
+
+A roadmap in a repo lives at `docs/ROADMAP.md`. The file opts in to BT with an HTML comment on its first line, which GitHub doesn't render:
 
 ```markdown
 <!-- bt-project: car-wash-pos -->
@@ -87,9 +89,9 @@ A project with a `repo` keeps its roadmap in that repo at `docs/ROADMAP.md`. The
 - The `bt-project` id must match the hub note's `id`.
 - Open items are `- [ ]` lines and done items are `- [x]` lines. BT reads only those. The rest of the file (headings, notes, links to plans) is free-form.
 - Agents working in the repo tick and add items as part of their normal work and commit the file with the code. They don't need BT, MCP or the vault to do it.
-- A repo without the marker isn't a BT project. Work and school repos never get one.
+- Without the marker, BT and the hook leave the repo's files alone. Work and school repos never get one.
 
-A project without a repo keeps its roadmap in the hub note's `## Next`, and agents reach it through the `project_*` tools.
+Without a marked file in a repo, the roadmap is the hub note's `## Next`, and agents reach it through the `project_*` tools.
 
 ## Sync
 
@@ -116,6 +118,7 @@ Once a night, and when the owner asks for a refresh, BT checks each project that
 - It fetches `docs/ROADMAP.md` and the date of the newest commit on the default branch through the GitHub API, using conditional requests (ETags) so an unchanged repo costs almost nothing. With about 15 projects, that's about 30 requests a night.
 - A newer commit than `last_touched` moves `last_touched` to the commit date. No log line is written for commits.
 - When the roadmap's open items changed, BT rewrites the hub note's copied `## Next`.
+- A repo without `docs/ROADMAP.md` is fine: BT leaves `## Next` alone.
 - A file without the matching `bt-project` marker is ignored, and the project shows "roadmap not linked" in the Projects screen.
 - Access uses a fine-grained GitHub token with read-only access to repository contents, stored as `BT_GITHUB_TOKEN` in BT's Secret. Without the token BT skips this check and logs why once at startup. The startup check that refuses provider API keys doesn't apply to this token.
 
@@ -132,7 +135,7 @@ BT never sets `shipped` or `killed`, and never changes a `spark`. Those calls go
 
 ### Writes
 
-- BT only changes frontmatter fields, ticks or adds `## Next` items (in notes without a repo), rewrites a copied `## Next`, and appends to `## Log`. It never writes to a repo.
+- BT only changes frontmatter fields, ticks or adds `## Next` items (when the hub note holds the roadmap), rewrites a copied `## Next`, and appends to `## Log`. It never writes to a repo.
 - Writes are atomic (write a temp file, then rename) and check the file's mtime first. If the file changed since it was read, BT re-reads it and re-applies the change, or gives up and says so.
 - New notes (sparks, migration hub notes) follow the vault rules: the parent folder's casing, no new top-level folders, and attachments next to the note.
 
@@ -147,7 +150,7 @@ BT never sets `shipped` or `killed`, and never changes a `spark`. Those calls go
 | POST | `/projects/refresh` | Run the repo check now |
 | GET | `/projects/review` | This week's review queue |
 
-`next_add` and `next_done` are refused for a project with a repo, with a message pointing at the repo's `docs/ROADMAP.md`.
+`next_add` and `next_done` are refused for a project whose roadmap is in its repo, with a message pointing at the repo's `docs/ROADMAP.md`.
 
 ### Tools
 
@@ -183,7 +186,7 @@ The hook runs locally and makes no network calls. BT sees the result at its next
 
 ## Order of work
 
-1. **Conventions + migration.** Turn 3–5 real projects into hub notes by hand, then use an agent to draft frontmatter for the rest. The owner approves each file, and many will go straight to `killed`. Each project with a repo gets a `docs/ROADMAP.md` with the marker and its open items as a checklist, committed in that repo.
+1. **Conventions + migration.** Turn 3–5 real projects into hub notes by hand, then use an agent to draft frontmatter for the rest. The owner approves each file, and many will go straight to `killed`. Each project that keeps its roadmap in its repo gets a `docs/ROADMAP.md` with the marker and its open items as a checklist, committed in that repo. Sparks and killed projects don't need one.
 2. **Sync.** The Syncthing container in BT's pod, paired with the Mac; check that an edit made on either one appears on the other.
 3. **Index + API + tools + repo check.** Including last-touched detection, the copied `## Next`, automatic statuses and safe writes.
 4. **Review loop.** The Today card and the weekly thread. *Use it for a week before going further.*
@@ -196,7 +199,7 @@ The hook runs locally and makes no network calls. BT sees the result at its next
 - What counts as a project: notes with an `id` are found at any depth, notes without one are ignored, and `type: reference` notes stay out of project lists and reviews.
 - Concurrent edit: a file changes between read and write, and BT re-applies or gives up.
 - Last-touched: an owner edit counts; a BT write, including a copied `## Next`, doesn't.
-- Roadmap copy: the open items of a fixture `docs/ROADMAP.md` appear in `## Next`; a file without the marker, or with a different id, is ignored.
+- Roadmap copy: the open items of a fixture `docs/ROADMAP.md` appear in `## Next`; a file without the marker, or with a different id, is ignored; with no file, `## Next` is left alone and still accepts `next_add` and `next_done`.
 - Automatic statuses: 21 quiet days pause a `building` project; a later commit sets it back to `building`; sparks, snoozed projects and recently kept projects are left alone; `shipped` and `killed` are never set by BT.
 - Undoing an automatic pause isn't reversed by the next night's check.
 - No `BT_GITHUB_TOKEN`: the repo check is skipped and everything else works.
