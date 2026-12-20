@@ -118,19 +118,9 @@ extension CalendarEventItem {
             end: event.endDate,
             isAllDay: event.isAllDay,
             calendarTitle: event.calendar?.title ?? "",
-            colorHex: event.calendar?.cgColor.flatMap(hexString),
             location: event.location.flatMap { $0.isEmpty ? nil : $0 },
             isRecurring: event.hasRecurrenceRules || event.isDetached,
             isEditable: event.calendar?.allowsContentModifications ?? false
         )
     }
-}
-
-private func hexString(_ color: CGColor) -> String? {
-    guard
-        let srgb = CGColorSpace(name: CGColorSpace.sRGB),
-        let converted = color.converted(to: srgb, intent: .defaultIntent, options: nil),
-        let parts = converted.components, parts.count >= 3
-    else { return nil }
-    return String(format: "#%02X%02X%02X", Int(parts[0] * 255), Int(parts[1] * 255), Int(parts[2] * 255))
 }

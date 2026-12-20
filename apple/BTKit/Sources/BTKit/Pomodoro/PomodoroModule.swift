@@ -2,14 +2,11 @@ import Foundation
 import Observation
 import os
 import SwiftData
-import SwiftUI
 
 @MainActor
 @Observable
 public final class PomodoroModule: ToolModule {
     public let id = "pomodoro"
-    public let name = "Pomodoro"
-    public let symbol = "timer"
     public let tools: [ToolDefinition] = [
         ToolDefinition(name: "focus_get_status", description: "Current Pomodoro phase, time remaining, and minutes focused today."),
         ToolDefinition(
@@ -172,10 +169,6 @@ public final class PomodoroModule: ToolModule {
         guard let left = menuBarTitle else { return "Focus: idle, \(phase) up next, \(today)" }
         let paused = state.isPaused ? " paused" : ""
         return "Focus: \(phase)\(paused), \(left) left, \(today)"
-    }
-
-    public var content: AnyView {
-        AnyView(PomodoroView(module: self))
     }
 
     // MARK: Tools

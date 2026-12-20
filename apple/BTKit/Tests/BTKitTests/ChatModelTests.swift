@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 import Testing
 @testable import BTKit
 
@@ -117,7 +116,7 @@ struct ChatModelTests {
     @Test func helloOffersEveryModuleToolAndMessageCarriesTheSnapshot() async {
         let model = makeModel()
         let tools = FakeToolModule(snapshot: "Tools ready")
-        model.modules = [BTModule(), tools, FakeToolModule(id: "quiet", snapshot: nil)]
+        model.modules = [tools, FakeToolModule(id: "quiet", snapshot: nil)]
         let socket = await sendHi(model)
         #expect(socket.sent.first == .hello(tools: tools.tools + FakeToolModule(id: "quiet").tools))
         #expect(socket.sent.last == .message(text: "Hi", context: "Tools ready"))
@@ -689,8 +688,6 @@ private struct SendFailed: Error {}
 @MainActor
 private final class FakeToolModule: ToolModule {
     let id: String
-    let name = "Fake"
-    let symbol = "square"
     let snapshot: String?
     let tools: [ToolDefinition]
     var calls: [String] = []
@@ -704,8 +701,6 @@ private final class FakeToolModule: ToolModule {
             ToolDefinition(name: "\(id)_fail", description: "Fail."),
         ]
     }
-
-    var content: AnyView { AnyView(EmptyView()) }
 
     func call(_ name: String, arguments: Data) async throws -> String {
         calls.append(name)

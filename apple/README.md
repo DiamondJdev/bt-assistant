@@ -58,6 +58,6 @@ Tests cover the screens' logic, the chat wire types and chat model, the Pomodoro
 
 ## Add a module
 
-Implement `ToolModule` in `BTKit` with a stable unique `id`, display `name`, SF Symbol name, tool definitions, and optional snapshot. Add the instance to `chat.modules` in `BTMacApp.swift`; the array order sets whose snapshot gets the context budget first. The app's screens are separate from modules and live in `Screens/`, so return an `EmptyView` for `content`, as `RoadmapModule` does. Keep macOS-only services in `BTMac`.
+Implement `ToolModule` in `BTKit` with a stable unique `id`, tool definitions and an optional snapshot. Add the instance to `chat.modules` in `BTMacApp.swift`; the array order sets whose snapshot gets the context budget first. The app's screens are separate from modules and live in `Screens/`. Keep macOS-only services in `BTMac`.
 
-A `ToolDefinition` has a name, a description, a JSON Schema for its arguments and a `needsApproval` flag; set the flag on anything that writes. `ChatModel` offers every module's tools in `hello` and routes each `tool_call` to the module's `call(_:arguments:)`, which returns prose for the model or throws a `ToolError`. Keep the snapshot to a line or two, since earlier modules take the 2000-character budget first. BT declares no tools and no snapshot until it has data to expose.
+A `ToolDefinition` has a name, a description, a JSON Schema for its arguments and a `needsApproval` flag; set the flag on anything that writes. `ChatModel` offers every module's tools in `hello` and routes each `tool_call` to the module's `call(_:arguments:)`, which returns prose for the model or throws a `ToolError`. Keep the snapshot to a line or two, since earlier modules take the 2000-character budget first.

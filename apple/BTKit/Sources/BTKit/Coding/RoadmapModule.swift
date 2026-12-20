@@ -1,13 +1,9 @@
 import Foundation
-import SwiftUI
 
 @MainActor
 public final class RoadmapModule: ToolModule {
     public let id = "roadmap"
-    public let name = "Roadmap"
-    public let symbol = "list.bullet.rectangle"
     public let snapshot: String? = nil
-    public var content: AnyView { AnyView(EmptyView()) }
 
     public let tools: [ToolDefinition] = [
         ToolDefinition(

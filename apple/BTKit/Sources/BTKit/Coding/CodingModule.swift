@@ -1,14 +1,11 @@
 import Foundation
 import Observation
 import SwiftData
-import SwiftUI
 
 @MainActor
 @Observable
 public final class CodingModule: ToolModule, CodeActivitySource {
     public let id = "coding"
-    public let name = "Coding"
-    public let symbol = "chevron.left.forwardslash.chevron.right"
     public let tools: [ToolDefinition] = [
         ToolDefinition(
             name: "coding_get_stats",
@@ -114,10 +111,6 @@ public final class CodingModule: ToolModule, CodeActivitySource {
         let today = "Coding: \(PomodoroModule.format(total)) today"
         guard let open else { return today + "." }
         return today + ", now in \(open.project) (\(open.language))."
-    }
-
-    public var content: AnyView {
-        AnyView(CodingView(module: self))
     }
 
     // MARK: Tools

@@ -32,7 +32,7 @@ struct BTMacApp: App {
         #endif
         let calendar = CalendarModule()
         // The screens and BT's tools share these modules, so a change from either shows in both.
-        chat.modules = [BTModule(chat: chat), pomodoro, calendar, coding]
+        chat.modules = [pomodoro, calendar, coding]
         let store = AppStore(
             nowPlaying: music, chat: chat, calendarSource: calendar.store, pomodoro: pomodoro, codeSource: coding,
             savedPlans: .standard

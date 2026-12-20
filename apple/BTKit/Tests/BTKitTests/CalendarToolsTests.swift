@@ -101,7 +101,7 @@ struct CalendarToolsTests {
         let item = CalendarEventItem(
             eventIdentifier: "E1", occurrenceStart: date(2026, 10, 21, 15), title: "Lab",
             start: date(2026, 10, 21, 15, 30), end: date(2026, 10, 21, 16, 30), isAllDay: false,
-            calendarTitle: "Work", colorHex: nil, location: "Room 2", isRecurring: true, isEditable: false
+            calendarTitle: "Work", location: "Room 2", isRecurring: true, isEditable: false
         )
         #expect(toolLine(item, calendar: calendar)
             == "Lab | id E1 | occurrence_start 2026-10-21T15:00:00-05:00 | 2026-10-21T15:30:00-05:00 to 2026-10-21T16:30:00-05:00 | calendar Work | location Room 2 | repeats | read-only")
@@ -112,7 +112,7 @@ struct CalendarToolsTests {
         let item = CalendarEventItem(
             eventIdentifier: "E2", occurrenceStart: date(2026, 10, 21), title: "Trip",
             start: date(2026, 10, 21), end: date(2026, 10, 23), isAllDay: true,
-            calendarTitle: "Home", colorHex: nil, location: nil, isRecurring: false, isEditable: true
+            calendarTitle: "Home", location: nil, isRecurring: false, isEditable: true
         )
         #expect(toolLine(item, calendar: calendar)
             == "Trip | id E2 | occurrence_start 2026-10-21T00:00:00-05:00 | all day 2026-10-21 to 2026-10-22 | calendar Home")
