@@ -127,8 +127,6 @@ Syncthing runs on the Pi and on the Mac, with one shared folder: ID `obsidian-va
 
 The Mac connects out to the Pi on TCP 22000 over Tailscale. Discovery, relays and NAT mapping are off on both devices. The Pi's firewall doesn't open 22000 or 8384 to the local network, and the web UI on 8384 listens on loopback only.
 
-Only Syncthing may sync the vault, which lives in `~/Documents` on the Mac. If iCloud's Desktop & Documents sync is ever turned on there, take the vault out of it first.
-
 ### Opening the Pi's web UI
 
 Keep this running, then visit `http://localhost:8385`:
