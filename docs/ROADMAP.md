@@ -1,7 +1,7 @@
 <!-- bt-project: bt -->
 # Roadmap
 
-Updated 2026-12-18. This file sets the order of the remaining work. It merges three sources that each number their own phases:
+Updated 2026-12-20. This file sets the order of the remaining work. It merges three sources that each number their own phases:
 
 - The Mac client plan: [2026-10-19-monorepo-and-mac-client.md](superpowers/plans/2026-10-19-monorepo-and-mac-client.md), called "Mac" below.
 - The provider spec: [2026-12-07-pi-and-subscription-providers-design.md](superpowers/specs/2026-12-07-pi-and-subscription-providers-design.md), called "Providers".
@@ -22,14 +22,14 @@ Each spec keeps the detail for its phases. When a phase finishes, tick it here a
 - [x] 1. **Providers 6: docs cleanup.** Done in PR #30.
 - [x] 2. **Providers 1: Firefly bring-up.** Done 2026-12-11: BT runs on `firefly-pi` behind Tailscale Serve, with nightly backups on HDD 1. The NixOS desktop was offline, so BT started fresh on the Pi with no data moved; the owner still has to disable `services.bt-assistant` and `services.bt-deploy` there.
 - [ ] 3. **Triage 1: conventions and migration.** Mostly the owner's own work in the vault: hand-convert 3 to 5 projects, then approve agent-drafted frontmatter for the rest. Each project with a repo also gets a `docs/ROADMAP.md` checklist with a `bt-project` marker, committed in that repo. It needs no BT code.
-- [ ] 4. **Triage 2: Syncthing**, as a second container in BT's pod, paired with the Mac and the iPhone. Needs step 2.
+- [ ] 4. **Triage 2: Syncthing**, as a second container in BT's pod, paired with the Mac ([plan](superpowers/plans/2026-12-18-triage-2-syncthing.md)). Needs step 2. The iPhone joins in step 11.
 - [ ] 5. **Triage 3: index, API, tools and repo check** (`bt/projects/`, `/projects`, `project_*` tools over chat and `/mcp`). Includes the nightly GitHub check that copies repo roadmaps into hub notes and updates `last_touched`, and the automatic statuses. Needs a read-only `BT_GITHUB_TOKEN`.
 - [ ] 6. **Mac 8: Today events.** The Today screen exists; what is missing is BT starting turns itself: proactive event turns with a per-hour cap and quiet hours, starting focus from an event, and auto-tagging. It comes before Triage 4 because the weekly review thread is a BT-started turn.
 - [ ] 7. **Triage 4: review loop.** The review card on Today and the weekly thread, with undo for BT's automatic status changes. Use it for a week before going further.
 - [ ] 8. **Triage 5: Claude Code hook.** A global `Stop` hook that asks Claude to update `docs/ROADMAP.md` in repos with a `bt-project` marker and does nothing elsewhere. It needs only step 3's markers, so it can move earlier.
 - [ ] 9. **Triage 6: Projects screen and coding time.** The Projects screen on the Mac; the Code screen reads repo roadmaps instead of `SavedPlans`; coding time updates `last_touched`. Coding time needs the VS Code extension to send the workspace path, which PLACEHOLDERS.md also asks for (commit counts on the Code screen).
 - [ ] 10. **Mac 11: MacOS client redesign.** The MacOS client needs a redesign to reduce clutter, become more usable, and look nicer.
-- [ ] 11. **Mac 12: iPhone app**, from [the iOS design](superpowers/specs/2026-10-26-ios-app-design.md). Refresh the spec first (see below). The server to-do store it needs also replaces the sample to-dos on Today.
+- [ ] 11. **Mac 12: iPhone app**, from [the iOS design](superpowers/specs/2026-10-26-ios-app-design.md). Refresh the spec first (see below). The server to-do store it needs also replaces the sample to-dos on Today. This step also brings the Obsidian vault to the iPhone: pair a Syncthing app with the Pi, and try it on a throwaway folder first. Synctrain and VaultSync are the candidates.
 - [ ] 12. **Mac 9: voice on the Mac.** Reuse the iPhone's on-device speech and send text over `/chat/ws`, instead of the `/voice/ws` wire format the Mac plan named (see below).
 
 The Mac plan's later goals (focus share of a calendar event, "when am I most productive?", morning briefings) fit into step 6 or after step 7. The placeholder items in PLACEHOLDERS.md can be picked up between steps when a screen is being touched anyway.
@@ -42,5 +42,5 @@ The Mac plan's later goals (focus share of a calendar event, "when am I most pro
 
 ## Open questions for the owner
 
-- **iOS spec refresh.** It assumes OpenAI models and the escalation rules, which the subscription providers replaced. It needs a pass for Claude and Codex, switching, and the Pi host before step 11.
+- **iOS spec refresh.** It assumes OpenAI models and the escalation rules, which the subscription providers replaced. It needs a pass for Claude and Codex, switching, the Pi host, and vault sync on the iPhone before step 11.
 - **Firefly backups.** HDD 1 is mounted and holds BT's volume. BT's nightly copies sit on that same drive until Firefly's restic job copies volumes to HDD 2. That job is Firefly work.
