@@ -1,6 +1,6 @@
 # Project triage: design
 
-Date: 2026-12-07. Status: approved 2026-12-18. Revised 2026-12-17: a project with a repo keeps its roadmap in the repo, statuses change without the owner, and git history replaces per-commit log lines.
+Date: 2026-12-07. Status: approved 2026-12-18. Revised 2026-12-17: a project with a repo keeps its roadmap in the repo, statuses change without the owner, and git history replaces per-commit log lines. Revised 2026-12-20: the vault syncs between the Mac and the Pi only; the iPhone waits for the iPhone app step in the [roadmap](../../ROADMAP.md).
 
 Depends on [BT on a Raspberry Pi with subscription providers](2026-12-07-pi-and-subscription-providers-design.md) for the MCP endpoint, the `needs_approval` tool flag and the saved approval requests.
 
@@ -17,7 +17,7 @@ Keeping two copies of a plan in step is the other half of the problem. Each proj
 1. Every project in `Personal Projects/` shows up in BT with a status and a last-touched date.
 2. Statuses follow activity without the owner: a quiet project becomes `paused`, and a paused project with new commits becomes `building`.
 3. Once a week, BT shows what it changed and the calls it can't make (stale sparks, `shipped`, `killed`), and the owner answers each in a few seconds.
-4. "BT, idea: …" creates a spark note in the vault that shows up in Obsidian on his Mac and phone.
+4. "BT, idea: …" creates a spark note in the vault that shows up in Obsidian on his Mac.
 5. An agent working in a project's repo keeps that repo's `docs/ROADMAP.md` current. An agent with no repo to work in reads and updates the hub note through MCP.
 
 ## Non-goals
@@ -93,7 +93,7 @@ A project without a repo keeps its roadmap in the hub note's `## Next`, and agen
 
 ## Sync
 
-BT runs as a pod on `firefly-pi` (see the providers spec, Deployment). Syncthing runs as a second container in BT's pod, sharing the `bt-data` volume, with the vault at `/data/vault` and Syncthing's own config and keys at `/data/syncthing`. Both containers run as the same user, so BT can write the files Syncthing syncs. The pod uses the host network, so Syncthing reaches the Mac and the iPhone over Tailscale, and its web UI binds to loopback only. The Mac runs Syncthing too, and the iPhone uses a Syncthing client app. Only the vault folder is shared. BT finds the vault through a `BT_VAULT_DIR` setting.
+BT runs as a pod on `firefly-pi` (see the providers spec, Deployment). Syncthing runs as a second container in BT's pod, sharing the `bt-data` volume, with the vault at `/data/vault` and Syncthing's own config and keys at `/data/syncthing`. Both containers run as the same user, so BT can write the files Syncthing syncs. The pod uses the host network, so the Mac reaches Syncthing over Tailscale, and its web UI binds to loopback only. The Mac runs Syncthing too. Only the vault folder is shared. Syncthing keeps old versions only of changes that arrive from another device, so versioning is on at both ends; the Mac's copy is what protects notes from a bad write by BT. BT finds the vault through a `BT_VAULT_DIR` setting.
 
 Revised 2026-12-10. The first draft ran Syncthing as a NixOS service on the node. A container keeps it in BT's manifest and on BT's volume, so Firefly's NixOS config doesn't change and the vault is backed up with the rest of BT's state.
 
@@ -184,7 +184,7 @@ The hook runs locally and makes no network calls. BT sees the result at its next
 ## Order of work
 
 1. **Conventions + migration.** Turn 3–5 real projects into hub notes by hand, then use an agent to draft frontmatter for the rest. The owner approves each file, and many will go straight to `killed`. Each project with a repo gets a `docs/ROADMAP.md` with the marker and its open items as a checklist, committed in that repo.
-2. **Sync.** The Syncthing container in BT's pod, paired with the Mac and the iPhone; check that an edit made on one device appears on the others.
+2. **Sync.** The Syncthing container in BT's pod, paired with the Mac; check that an edit made on either one appears on the other.
 3. **Index + API + tools + repo check.** Including last-touched detection, the copied `## Next`, automatic statuses and safe writes.
 4. **Review loop.** The Today card and the weekly thread. *Use it for a week before going further.*
 5. **Claude Code hook.** It needs only step 1's markers, so it can be done any time after that.
