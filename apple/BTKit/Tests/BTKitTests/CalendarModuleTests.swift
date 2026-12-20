@@ -7,7 +7,6 @@ struct CalendarModuleTests {
     @Test func declaresCalendarTools() {
         let module = CalendarModule()
         #expect(module.id == "calendar")
-        #expect(module.name == "Calendar")
         #expect(module.tools.map(\.name) == [
             "calendar_list_events",
             "calendar_create_event",

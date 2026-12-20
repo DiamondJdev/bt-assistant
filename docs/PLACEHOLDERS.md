@@ -47,6 +47,7 @@ Each item below says what still runs on fixed data and what has to change to mak
 - The daily goal is a fixed two hours in `AppStore.focusGoalSeconds`. Add it to `SavedPlans` with a control on Focus to change it.
 - The break label reads `ActiveFocusSession.breakLength` (5 min), not the Pomodoro durations. `syncFocus` should copy the real break length into the session.
 - Now Playing shows a sample track labeled "Sample" when Apple Music isn't available. Spotify or other players need their own `NowPlayingSource`.
+- Nothing on Focus changes the Pomodoro lengths or opens Music. `PomodoroModule.durations` and `NowPlayingSource.openMusic()` still work and need controls.
 - The BT note (`FocusSummary.btNote`) is fixed copy. It says BT will fade the music at the break, but the app stops the player instead. "Leave by" is always 10 minutes before the next event (`FocusSummary.leadMinutes`), whatever the location.
 
 ### Calendar
@@ -56,6 +57,7 @@ Each item below says what still runs on fixed data and what has to change to mak
 - The Week BT bar's sentences are fixed copy about CHEM SI and the lab report (`CalWeekBTBar.sentence`). They should describe the draft from its own fields, or come from the server with the draft.
 - Month "looking ahead" drafts come from a local rule (`CalMonthMath.lookAheadDrafts`), and the "I can draft 4 more" line is fixed copy. BT should propose these through a server tool that returns blocks, which the app adds as `btDraft` events.
 - The Day composer's prompt and its draft come from a local parser (`CalDayDraft`). Send the prompt to BT instead and show the block it proposes.
+- Repeat rules can't be set or changed in the app. `recurrenceOption` and `recurrenceRules` (`Calendar/Recurrence.swift`) convert them for EventKit and need a control in the event popover.
 - There is no Blackboard deadlines feed, so with EventKit connected there are no deadline events. Blackboard can share its calendar as an iCal feed. Subscribing to it in macOS Calendar would bring due dates into EventKit, and marking that calendar's events as `deadline` would put them in the DUE row.
 
 ### Code

@@ -1,12 +1,10 @@
 import EventKit
-import SwiftUI
+import Observation
 
 @MainActor
 @Observable
 public final class CalendarModule: ToolModule {
     public let id = "calendar"
-    public let name = "Calendar"
-    public let symbol = "calendar"
     public let tools: [ToolDefinition] = [
         ToolDefinition(
             name: "calendar_list_events",
@@ -79,39 +77,17 @@ public final class CalendarModule: ToolModule {
 
     public let store: CalendarStore
     @ObservationIgnored let now: @Sendable () -> Date
-    var mode: CalendarViewMode = .day
-    var focusDate: Date
-    var editorRequest: EditorRequest?
 
     public init(store: CalendarStore = CalendarStore(), now: @escaping @Sendable () -> Date = Date.init) {
         self.store = store
         self.now = now
-        focusDate = now()
     }
 
     public var snapshot: String? {
         guard store.access == .granted else { return nil }
         let now = now()
-        let today = visibleInterval(for: .day, containing: now, calendar: .current)
+        let today = Calendar.current.dateInterval(of: .day, for: now)!
         return calendarSnapshot(items: store.events(from: today.start, to: today.end), now: now, calendar: .current)
-    }
-
-    public var content: AnyView {
-        AnyView(CalendarView(module: self))
-    }
-
-    /// Events for the visible range. Reading `changeToken` makes views refresh on store changes.
-    func visibleEvents() -> [CalendarEventItem] {
-        _ = store.changeToken
-        let calendar = Calendar.current
-        let interval: DateInterval
-        if mode == .month {
-            let days = monthGridDays(containing: focusDate, calendar: calendar)
-            interval = DateInterval(start: days.first!, end: calendar.date(byAdding: .day, value: 1, to: days.last!)!)
-        } else {
-            interval = visibleInterval(for: mode, containing: focusDate, calendar: calendar)
-        }
-        return store.events(from: interval.start, to: interval.end)
     }
 }
 

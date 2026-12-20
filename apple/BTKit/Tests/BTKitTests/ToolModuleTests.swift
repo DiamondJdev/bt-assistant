@@ -26,8 +26,13 @@ struct ToolModuleTests {
     }
 
     @Test func defaultCallRejectsUnknownTool() async {
+        struct Bare: ToolModule {
+            let id = "bare"
+            let tools: [ToolDefinition] = []
+            let snapshot: String? = nil
+        }
         await #expect(throws: ToolError.self) {
-            _ = try await BTModule().call("nope", arguments: Data("{}".utf8))
+            _ = try await Bare().call("nope", arguments: Data("{}".utf8))
         }
     }
 }

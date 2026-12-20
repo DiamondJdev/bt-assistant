@@ -12,7 +12,6 @@ public struct CalendarEventItem: Identifiable, Equatable, Sendable {
     public let end: Date
     public let isAllDay: Bool
     public let calendarTitle: String
-    public let colorHex: String?
     public let location: String?
     public let isRecurring: Bool
     public let isEditable: Bool
@@ -25,7 +24,6 @@ public struct CalendarEventItem: Identifiable, Equatable, Sendable {
         end: Date,
         isAllDay: Bool,
         calendarTitle: String,
-        colorHex: String?,
         location: String?,
         isRecurring: Bool,
         isEditable: Bool
@@ -38,7 +36,6 @@ public struct CalendarEventItem: Identifiable, Equatable, Sendable {
         self.end = end
         self.isAllDay = isAllDay
         self.calendarTitle = calendarTitle
-        self.colorHex = colorHex
         self.location = location
         self.isRecurring = isRecurring
         self.isEditable = isEditable

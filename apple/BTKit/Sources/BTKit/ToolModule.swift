@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 
 public struct ToolDefinition: Equatable, Sendable {
     public static let noParameters: JSONValue = ["type": "object", "properties": [:]]
@@ -36,11 +35,8 @@ public enum ToolError: LocalizedError, Equatable {
 @MainActor
 public protocol ToolModule {
     var id: String { get }
-    var name: String { get }
-    var symbol: String { get }
     var tools: [ToolDefinition] { get }
     var snapshot: String? { get }
-    var content: AnyView { get }
     /// Runs one of `tools` with the JSON object the model sent and returns prose for the model.
     /// Throw `ToolError` for anything the model should read as a failure.
     func call(_ name: String, arguments: Data) async throws -> String

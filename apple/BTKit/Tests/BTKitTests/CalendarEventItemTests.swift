@@ -18,7 +18,6 @@ private func item(
         end: end ?? start.addingTimeInterval(3600),
         isAllDay: allDay,
         calendarTitle: "Home",
-        colorHex: nil,
         location: nil,
         isRecurring: false,
         isEditable: true
