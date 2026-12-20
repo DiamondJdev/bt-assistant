@@ -16,6 +16,7 @@ Each spec keeps the detail for its phases. When a phase finishes, tick it here a
 - Providers 2 to 5: the provider interface with Claude, `/mcp` with saved approvals, Codex on app-server, and switching providers with handoff and fallback (PR #26).
 - Providers 6: the docs cleanup (PR #30).
 - Providers 1: BT on `firefly-pi` ([plan](superpowers/plans/2026-12-10-firefly-bringup.md)).
+- Triage 2: Syncthing keeps the Obsidian vault in sync between the Mac and the Pi (PR #40).
 
 ## Order
 

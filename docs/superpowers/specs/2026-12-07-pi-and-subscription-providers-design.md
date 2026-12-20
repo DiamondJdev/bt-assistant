@@ -1,6 +1,6 @@
 # BT on a Raspberry Pi with subscription providers: design
 
-Date: 2026-12-07. Status: phases 2 to 6 done; phase 1 (the Pi) is next. Revised the same day after reviewing T3 Code (see References). Revised 2026-12-10: BT is hosted on the owner's Firefly cluster as a container, so Deployment and phase 1 were rewritten.
+Date: 2026-12-07. Status: phases 1 to 6 done. Revised the same day after reviewing T3 Code (see References). Revised 2026-12-10: BT is hosted on the owner's Firefly cluster as a container, so Deployment and phase 1 were rewritten.
 
 ## Why
 

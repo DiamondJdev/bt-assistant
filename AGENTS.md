@@ -2,11 +2,11 @@
 
 BT is a local-first personal assistant. The Python/FastAPI hub handles text chat through the owner's Claude subscription (the Claude Agent SDK driving the official `claude` CLI) or ChatGPT plan (`codex app-server`), chosen per conversation with `BT_PROVIDER` as the default for new ones and fallback to the other before any output; Ollama with `BT_LOCAL=1`, which voice requires; SQLite transcripts; and streaming voice. No API keys are used, and startup refuses `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `OPENAI_API_KEY`.
 
-See `README.md` for setup and `docs/DESIGN.md` for design context.
+See `README.md` for setup, `docs/DESIGN.md` for design context and `docs/DEPLOYMENT.md` for the live server on `firefly-pi`.
 
 `make run`, `make build MODE=debug|profile|release`, `make test [SUITE=swift|server|all] [FILTER=...]`, `make server` and `make logs` wrap the build, test and log commands; see `docs/DEVELOPMENT.md`. Debug and profile builds compile in `BT_DIAGNOSTICS` (Developer → Diagnostics… in the Mac app); release does not. Keep diagnostics content-free: timings and counts, never message text or tool arguments.
 
-This is a monorepo. The Python backend lives in `server/`; run `uv` and test commands from there. `apple/BTKit/` holds the shared Swift package and tool sidebar; `apple/BTMac/` is the thin macOS app target in `apple/BT.xcodeproj`. Run package tests with `swift test --package-path apple/BTKit` from the repository root. `editors/vscode/` is the VS Code heartbeat extension for the Coding module (plain JavaScript, no dependencies); test it with `node --test editors/vscode/*.test.mjs` (a bare folder makes Node load `extension.js`). The Mac UI follows the "Sand Grid" spec in `design/HANDOFF.md` (mockups in `design/screens/`): tokens and shared components live in `apple/BTKit/Sources/BTKit/Design/`, the shared `AppStore` in `Store/`, and one folder per screen in `Screens/`. The BT screen talks to the server through `AppStore.chat` (`ChatModel`) once a server address is set in Settings, and shows sample threads until then. `docs/PLACEHOLDERS.md` lists what still runs on sample data. `docs/ROADMAP.md` orders the remaining work across the Mac plan and the provider and triage specs.
+This is a monorepo. The Python backend lives in `server/`; run `uv` and test commands from there. `apple/BTKit/` holds the shared Swift package (screens, tool modules and chat client); `apple/BTMac/` is the thin macOS app target in `apple/BT.xcodeproj`. Run package tests with `swift test --package-path apple/BTKit` from the repository root. `editors/vscode/` is the VS Code heartbeat extension for the Coding module (plain JavaScript, no dependencies); test it with `node --test editors/vscode/*.test.mjs` (a bare folder makes Node load `extension.js`). The Mac UI follows the "Sand Grid" design. Its spec and mockups are no longer in the tree; read them with `git show 0051080^:design/HANDOFF.md` (mockups in `design/screens/` at the same commit). Tokens and shared components live in `apple/BTKit/Sources/BTKit/Design/`, the shared `AppStore` in `Store/`, and one folder per screen in `Screens/`. The BT screen talks to the server through `AppStore.chat` (`ChatModel`) once a server address is set in Settings, and shows sample threads until then. `docs/PLACEHOLDERS.md` lists what still runs on sample data. `docs/ROADMAP.md` orders the remaining work across the Mac plan and the provider and triage specs.
 
 ## Module overview
 
@@ -29,7 +29,8 @@ Paths below are relative to `server/`.
 | `bt/llm/tool_catalog.py`, `bt/llm/tokens.py` | One conversation's tools for every MCP server; `/mcp` bearer tokens |
 | `bt/approvals.py` | `APPROVALS`: saved approval requests, live waits and queued agent calls |
 | `bt/gateway/mcp.py` | The `/mcp` endpoint (official `mcp` package, stateless) |
-| `bt/transcript/` | SQLite sessions and conversation history |
+| `bt/tools/`, `bt/library.py` | The `@tool` registry and built-in tools; memory and skills kept as Markdown files |
+| `bt/transcript/`, `bt/backup.py` | SQLite sessions and conversation history; consistent database backups |
 | `bt/voice/` | Streaming voice pipeline, WebSocket audio, and transcript persistence |
 | `bt/stt/`, `bt/tts/` | Direct speech recognition and playback helpers |
 | `bt/client/`, `bt/devui/` | Browser client and developer dashboard |

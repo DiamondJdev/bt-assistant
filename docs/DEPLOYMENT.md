@@ -1,6 +1,6 @@
 # Running BT on Firefly
 
-BT runs in one pod on `firefly-pi`, Pi #1 of the owner's Firefly k3s cluster (`~/Documents/firefly`). It serves one owner. The Mac app and the browser client at `/` reach it at `https://firefly-pi.tail868a2f.ts.net:8443`, through Tailscale Serve. BT has no login, so the tailnet is its only access boundary.
+BT runs in one pod on `firefly-pi`, Pi #1 of the owner's Firefly k3s cluster (`~/Documents/firefly`). It serves one owner. The Mac app and the browser client at `/` reach it at `https://firefly-pi.<tailnet>.ts.net:8443`, through Tailscale Serve. BT has no login, so the tailnet is its only access boundary.
 
 Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This guide covers what is specific to BT. Every command below that reaches `firefly-pi` changes or reads the live server, so run it on purpose. An agent asks the owner before each one.
 

@@ -2,7 +2,7 @@
 
 BT is a voice-native personal assistant with a personality inspired by BT-7274 from *Titanfall 2*. Text chat answers through your Claude subscription, by running the official `claude` CLI through the Claude Agent SDK, or through your ChatGPT plan, by running `codex app-server`. No API key is involved. Each conversation can use either one. Set `BT_LOCAL=1` to answer through Ollama instead, which voice needs. Transcripts are kept in SQLite.
 
-This repository is a monorepo. `server/` holds the FastAPI server with text chat, an optional voice pipeline, and a browser client for foreground use on macOS and iOS. `apple/` holds the native macOS app and shared Swift package. `editors/vscode/` is the VS Code extension for the Coding module. Remaining work is in [the monorepo plan](docs/superpowers/plans/2026-10-19-monorepo-and-mac-client.md). See [the design document](docs/DESIGN.md) for the architecture, routing policy, and future direction.
+This repository is a monorepo. `server/` holds the FastAPI server with text chat, an optional voice pipeline, and a browser client for foreground use on macOS and iOS. `apple/` holds the native macOS app and shared Swift package. `editors/vscode/` is the VS Code extension for the Coding module. Remaining work is in [the roadmap](docs/ROADMAP.md). See [the design document](docs/DESIGN.md) for the architecture, routing policy, and future direction.
 
 ## Architecture
 
@@ -40,8 +40,9 @@ The text conversational core is ready for development use. The voice pipeline is
 - [x] Developer dashboard for live transcripts
 - [x] Browser client with typed chat, push-to-talk, saved sessions and reconnect
 - [x] Open HTTP and WebSocket access inside the tailnet, with a same-origin check
-- [x] NixOS service module and daily transcript backups
-- [x] Native macOS app with chat, tool sidebar and Codex sign-in (`apple/`)
+- [x] Deployment on a Raspberry Pi (`firefly-pi`) behind Tailscale Serve, with nightly transcript backups
+- [x] Obsidian vault sync between the Mac and the Pi through Syncthing (BT doesn't read the vault yet)
+- [x] Native macOS app with Today, Focus, Code, Calendar and BT screens, and Codex sign-in (`apple/`)
 - [ ] Native voice, and live data for the screens that still show samples (see `docs/PLACEHOLDERS.md`)
 - [ ] Native iOS app with equal capabilities to macOS client.
 - [ ] External integrations
@@ -134,8 +135,8 @@ curl http://127.0.0.1:8080/health
 Send a text turn to the chat API:
 
 ```sh
-curl http://127.0.0.1:8080/chat \\
-  -H 'content-type: application/json' \\
+curl http://127.0.0.1:8080/chat \
+  -H 'content-type: application/json' \
   -d '{"text":"Hello, BT."}'
 ```
 
@@ -216,7 +217,7 @@ With `BT_LOCAL=1` BT answers through Ollama. Nothing leaves your machine, and th
 ## Project layout
 
 - `server/` — Python backend (`pyproject.toml`, `uv.lock`, `tests/`, `nix/`)
-- `apple/BTKit/` — shared Swift package with the module contract and tool sidebar
+- `apple/BTKit/` — shared Swift package with the screens, tool modules and chat client
 - `apple/BTMac/` — macOS app entry point and sandbox entitlements
 - `server/bt/client/` — browser chat, push-to-talk and saved conversations
 - `server/bt/gateway/` — HTTP gateway, chat socket, `/mcp`, same-origin check and health endpoints
@@ -224,6 +225,7 @@ With `BT_LOCAL=1` BT answers through Ollama. Nothing leaves your machine, and th
 - `server/bt/voice/`, `server/bt/stt/`, and `server/bt/tts/` — optional voice pipeline
 - `server/bt/transcript/` — SQLite-backed sessions and turns
 - `server/bt/personality/SOUL.md` — personality source used to build the system prompt
+- `deploy/firefly.yaml` — Kubernetes manifest for `firefly-pi`
 - `docs/DESIGN.md` — design decisions and phase-two ideas
 
 ## Verification
@@ -235,4 +237,4 @@ uv run python -m pytest -q
 node --test tests/*.test.mjs
 ```
 
-These checks use temporary databases and fake provider responses. They do not invoke paid models. Real voice, NixOS service behavior and iPhone audio still need device validation.
+These checks use temporary databases and fake provider responses. They do not invoke paid models. Real voice and iPhone audio still need device validation.
