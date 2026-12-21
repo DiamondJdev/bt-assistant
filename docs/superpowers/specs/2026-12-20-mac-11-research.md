@@ -1,18 +1,20 @@
 # Mac 11 research register
 
-December 20, 2026 · All investigations open · [Architecture](2026-12-20-mac-11-architecture.md) · [Acceptance](2026-12-20-mac-11-acceptance.md) · [Roadmap](../../ROADMAP.md)
+Updated December 21, 2026 · R1–R5 recommendations recorded · Live checks pending · [Architecture](2026-12-20-mac-11-architecture.md) · [Acceptance](2026-12-20-mac-11-acceptance.md) · [Roadmap](../../ROADMAP.md)
 
 Resolve these questions before committing to the affected implementation. Start with R1 to R5. For each result record the tested versions, environment, method, observed limits, decision and remaining risk. Keep evidence free of personal content. A possible approach below is a test candidate, not a finding.
 
 ## Runtime and background work
 
-| ID | Question | Evidence needed |
-| --- | --- | --- |
-| R1 | Can both hosts run the agent reliably? | Compare a local Python companion reusing server adapters with direct native CLI orchestration. Test packaged launch at login, independent subscription sign-ins, isolated profiles, local tools, updates and cancellation. Show a regular turn and a delegated job with distinct host identities. |
-| R2 | What happens when the Mac sleeps? | Test a morning run with a fresh, stale and missing calendar snapshot. Compare authorized calendar access and last-synced availability. Distinguish a missing optional source from a required Mac operation. Verify whole-task pause for required operations, stale data warnings and approval-time rechecks. |
-| R3 | Can monitoring stay within the owner's tolerance? | Compare polling, change feeds and scheduled checks with representative quiet and busy days. Measure event-to-pitch latency against 15 to 30 minutes, missed changes, duplicates, subscriptions consumed, Pi resource use and maintenance. Test quiet hours, retries, wake after sleep and dismissal. Run live as features become available. |
-| R4 | Can usage-aware routing see both subscriptions? | Inspect available reset times, quota signals and failure classes on both hosts. Exercise unknown capacity, repeated failures, one healthy provider and both exhausted. Specify backoff and recovery from evidence. Check direct consent and duplicate effects across retries. |
-| R5 | Which provider capabilities are available? | Build a Claude/Codex matrix for models, effort, attachment formats, reasoning summaries, tool events, compaction, branching and session persistence. Exercise missing features, oversized input and temporary chats. Inspect local files, provider session lists, caches and backups for unintended retention. |
+The [consolidated recommendation](../../research/mac-11/README.md) records the architecture, dependencies and live evidence still needed.
+
+| ID | Question | Evidence needed | Investigation status |
+| --- | --- | --- | --- |
+| R1 | Can both hosts run the agent reliably? | Compare a local Python companion reusing server adapters with direct native CLI orchestration. Test packaged launch at login, independent subscription sign-ins, isolated profiles, local tools, updates and cancellation. Show a regular turn and a delegated job with distinct host identities. | [Report](../../research/mac-11/r1-runtime.md). Adapter replay and relocatable launcher verified. Signed install and two-host turns pending. |
+| R2 | What happens when the Mac sleeps? | Test a morning run with a fresh, stale and missing calendar snapshot. Compare authorized calendar access and last-synced availability. Distinguish a missing optional source from a required Mac operation. Verify whole-task pause for required operations, stale data warnings and approval-time rechecks. | [Report](../../research/mac-11/r2-availability.md). Calendar and chat suites and snapshot rules verified. Physical sleep and disposable EventKit write pending. |
+| R3 | Can monitoring stay within the owner's tolerance? | Compare polling, change feeds and scheduled checks with representative quiet and busy days. Measure event-to-pitch latency against 15 to 30 minutes, missed changes, duplicates, subscriptions consumed, Pi resource use and maintenance. Test quiet hours, retries, wake after sleep and dismissal. Run live as features become available. | [Report](../../research/mac-11/r3-monitoring.md). Polling and replay compared with synthetic traces. Authorized source coverage, live latency and Pi load pending. |
+| R4 | Can usage-aware routing see both subscriptions? | Inspect available reset times, quota signals and failure classes on both hosts. Exercise unknown capacity, repeated failures, one healthy provider and both exhausted. Specify backoff and recovery from evidence. Check direct consent and duplicate effects across retries. | [Report](../../research/mac-11/r4-routing.md). Adapters, signed-out quota RPC and routing rules exercised. Authenticated quota and billing checks pending. |
+| R5 | Which provider capabilities are available? | Build a Claude/Codex matrix for models, effort, attachment formats, reasoning summaries, tool events, compaction, branching and session persistence. Exercise missing features, oversized input and temporary chats. Inspect local files, provider session lists, caches and backups for unintended retention. | [Report](../../research/mac-11/r5-capabilities.md). Capability matrix and local CLI probes recorded. Signed-in functionality and retention audit pending. |
 
 ## Integration feasibility
 
@@ -34,6 +36,6 @@ Resolve these questions before committing to the affected implementation. Start 
 
 ## Evidence links
 
-Use [T3 Code's handoff design](https://github.com/pingdotgg/t3code/blob/main/docs/user/portable-handoffs.md) and [compaction behavior](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-claude.md#compact-long-conversations) for R5. For R7 compare [Gmail partial sync](https://developers.google.com/workspace/gmail/api/guides/sync) with [mailbox notifications](https://developers.google.com/workspace/gmail/api/guides/push). Review [Slack Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/) and [Teams message permissions](https://learn.microsoft.com/en-us/graph/api/chatmessage-delta?view=graph-rest-1.0) before expanding scope.
+Use [T3 Code's handoff design](https://github.com/pingdotgg/t3code/blob/main/docs/user/portable-handoffs.md) and [compaction behavior](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-claude.md#compact-long-conversations) for R5. For R7 compare [Gmail partial sync](https://developers.google.com/workspace/gmail/api/guides/sync) with [mailbox notifications](https://developers.google.com/workspace/gmail/api/guides/push). For Google Workspace, verify whether the account permits direct reads under the [February 2027 agent access rules](https://developers.google.com/workspace/guides/quota-usage-tiers) and test the official CLI if needed. Review [Slack Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/) and [Teams message permissions](https://learn.microsoft.com/en-us/graph/api/chatmessage-delta?view=graph-rest-1.0) before expanding scope.
 
 Record unresolved platform restrictions explicitly. If a test would require weakening permissions or changing an agreed behavior, bring the tradeoff back to the owner.
