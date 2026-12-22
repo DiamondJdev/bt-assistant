@@ -53,7 +53,7 @@ public final class Mac11Router {
     /// True while the model picker is open: ⌘1–9 pick models then, not tabs.
     public var pickerOwnsDigits = false
 
-    @ObservationIgnored private let store: AppStore
+    @ObservationIgnored let store: AppStore
 
     public init(store: AppStore) {
         self.store = store
