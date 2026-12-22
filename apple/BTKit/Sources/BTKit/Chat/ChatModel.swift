@@ -28,6 +28,7 @@ public final class ChatModel {
             // Session ids belong to the old server.
             selectedSessionID = nil
             sessions = []
+            hasLoadedSessions = false
             memories = []
             isReachable = nil
             connectDirect()
@@ -41,6 +42,8 @@ public final class ChatModel {
     public private(set) var isReachable: Bool?
 
     public private(set) var sessions: [ChatSessionSummary] = []
+    /// Until then, an empty list doesn't mean there are no conversations.
+    private(set) var hasLoadedSessions = false
     /// The server's memory index, for "BT remembers".
     public private(set) var memories: [ServerMemory] = []
     public var selectedSessionID: String? {
@@ -160,6 +163,7 @@ public final class ChatModel {
             // The address may have changed while this waited; the old server's answer is no use then.
             guard endpoints == asked else { return }
             sessions = fetched
+            hasLoadedSessions = true
             // A turn on this Mac needs the open connection, so an answer over HTTP isn't enough there.
             isReachable = direct?.isConnected ?? true
             errorMessage = nil
@@ -222,12 +226,18 @@ public final class ChatModel {
         selectedSessionID = nil
     }
 
-    public func send() async {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isSending, let endpoints else { return }
+    /// Sends the draft, or `message` typed somewhere else, which leaves the draft alone.
+    public func send(_ message: String? = nil) async {
+        let text = (message ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        guard !isSending, let endpoints else {
+            // The other box has already let go of it.
+            if message != nil { takeBack(text, shownAs: nil) }
+            return
+        }
         let local = ChatTurn(id: UUID().uuidString, ts: Date().timeIntervalSince1970, role: "user", text: text, compute: nil)
         turns.append(local)
-        draft = ""
+        if message == nil { draft = "" }
         errorMessage = nil
         notice = nil
         streamingText = ""
@@ -236,7 +246,7 @@ public final class ChatModel {
             let fragments = modules.map(\.snapshot)
             let context = contextSnapshot(fragments)
             let provider = picked
-            var message = ClientFrame.message(text: text, context: context, provider: provider)
+            var frame = ClientFrame.message(text: text, context: context, provider: provider)
             #if BT_DIAGNOSTICS
             if diagnosticsRequested, DiagnosticsRecorder.shared.enabled {
                 let turnID = UUID().uuidString.lowercased()
@@ -245,17 +255,16 @@ public final class ChatModel {
                     turnID: turnID, contextChars: context?.unicodeScalars.count ?? 0,
                     omittedSnapshots: omittedSnapshotCount(fragments)
                 )
-                message = .message(text: text, context: context, turnID: turnID, diagnostics: true, provider: provider)
+                frame = .message(text: text, context: context, turnID: turnID, diagnostics: true, provider: provider)
             }
             #endif
-            try await connectedSocket(endpoints).send(message)
+            try await connectedSocket(endpoints).send(frame)
         } catch {
             #if BT_DIAGNOSTICS
             finishDiagnosticTurn(.failed)
             #endif
             dropSocket()
-            turns.removeAll { $0.id == local.id }
-            draft = text
+            takeBack(text, shownAs: (view, local.id))
             streamingText = nil
             errorMessage = Self.sendFailed
         }

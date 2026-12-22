@@ -58,7 +58,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - Python never decides what a Mac turn may do; `LocalToolDispatcher` does, as each tool runs. A new read tool reaches Mac turns only once it's in `safeReads`. Call `end(turnID:)` when a turn ends, and as soon as you send an interrupt.
 - A Mac turn's record (`PendingTurn`) is saved before each step it describes: before begin, before the model starts, before finish. Keep that order. Recovery after a restart never starts a model.
 - A conversation's revision is its full turn count. Ask the server for it; `/history` stops at 200 turns.
-- EventKit returns no events, not an error, once Calendar access is off. Check access before saying a day is free.
+- EventKit returns no events, not an error, once Calendar access is off. Check access before saying a day is free. Pass what a source knows as `SourceState`; only `.available` may mean "there is nothing".
 - `bt/gateway/mcp.py` also runs in the companion, so it imports `bt.llm.turns` only inside the function that needs it.
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
 - `answer_turn` stores the reply and moves the provider's marker; callers must not add the `bt` turn again.

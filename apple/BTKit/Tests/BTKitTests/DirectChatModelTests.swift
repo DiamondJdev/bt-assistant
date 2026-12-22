@@ -211,7 +211,7 @@ import Testing
     }
 }
 
-private struct HubAPI: ChatAPI {
+struct HubAPI: ChatAPI {
     let hub: FakeHub
     func sessions() async throws -> [ChatSessionSummary] { await MainActor.run { hub.history.keys.sorted().map { ChatSessionSummary(id: $0, label: $0, updatedAt: 1) } } }
     func history(sessionID: String) async throws -> [ChatTurn] {

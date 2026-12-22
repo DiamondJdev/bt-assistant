@@ -2,6 +2,25 @@ import Foundation
 
 // Real sources replace `SampleData` through these. Each returns plain store values.
 
+/// What BT knows from one source. Only `available` may be read as complete: an empty value there means there is nothing.
+public enum SourceState<Value: Equatable & Sendable>: Equatable, Sendable {
+    case loading
+    case available(Value)
+    /// Read earlier, and it may have changed since.
+    case stale(Value)
+    /// The reason, in words for the owner.
+    case unavailable(String)
+    /// The owner hasn't given access. Carries the reason too.
+    case denied(String)
+
+    public var value: Value? {
+        switch self {
+        case .available(let value), .stale(let value): value
+        case .loading, .unavailable, .denied: nil
+        }
+    }
+}
+
 /// EventKit (Apple and Google through macOS Calendar). `AppStore` reads a window of events,
 /// writes edits back and reloads when `changeToken` moves.
 @MainActor

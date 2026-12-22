@@ -43,6 +43,7 @@ Debug and profile builds are a separate app, BT Dev (`com.diamondjdev.bt.dev`), 
 - It reads your real calendars but can't change them.
 - It leaves ⌃⌥Space to the installed BT and never controls Music.
 - It shows the Mac 11 window. Release builds keep Sand Grid until cutover.
+- Home changes at 5 AM, noon and 5 PM. To see it at another time, quit BT Dev and reopen it with `-BTNow` and an ISO 8601 time: `open "BT Dev.app" --args -BTNow 2026-12-22T20:00:00-06:00`. The focus timer keeps real time.
 
 The app stops at launch if its bundle ID and build mode disagree.
 

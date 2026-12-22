@@ -55,6 +55,8 @@ public final class AppStore {
     /// The last calendar write that failed, until the next successful reload.
     public private(set) var calendarError: String?
     public private(set) var calendarSyncedAt: Date?
+    /// False until events were read with access on. EventKit returns none, not an error, while it's off.
+    private(set) var calendarWasRead = false
     /// The real timer the menu bar shares. Without one, `focus` is a sample session counted down here.
     public let pomodoro: PomodoroModule?
     /// VS Code sessions. Without one, `projects` are sample data.
@@ -62,6 +64,9 @@ public final class AppStore {
 
     /// BT Dev: no sample records, no local canned replies, and gaps are named instead of left empty.
     public let liveDataOnly: Bool
+
+    /// When Home changes with the time of day. Says nothing about when a briefing is made.
+    var homeSchedule = HomeSchedule()
 
     // MARK: Per-screen state
 
@@ -380,6 +385,7 @@ public final class AppStore {
         loadedTokens = tokens
         loadedWindow = window
         calendarSyncedAt = now
+        calendarWasRead = calendarSource?.hasAccess == true
         if let id = selectedEventID, event(id) == nil { selectedEventID = nil }
     }
 
