@@ -24,7 +24,9 @@ struct Mac11Chat: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .task { await chat.loadLocalProviders() }
+        .task(id: router.loadsProvidersOnChatEntry) {
+            if router.loadsProvidersOnChatEntry { await chat.loadLocalProviders() }
+        }
         .onDisappear { router.pickerOwnsDigits = false }
     }
 
