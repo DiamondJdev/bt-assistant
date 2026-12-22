@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>BT · Menu bar</title>
+<link rel="stylesheet" href="../home/home.css">
+<style>
+body{background:radial-gradient(ellipse at 70% 20%,#2A2C33 0%,#16171B 60%,#0E0E10 100%)}
+.mbar{height:28px;display:flex;align-items:center;gap:18px;padding:0 14px;background:rgba(20,20,22,.72);backdrop-filter:blur(20px);font-size:13px;color:#EDEDED;font-weight:500}
+.mbar .sp{flex:1}
+.mbar .bt{font-weight:800;font-size:12px;letter-spacing:.02em;padding:2px 7px;border-radius:5px}
+.mbar .bt.open{background:rgba(255,255,255,.18)}
+.mbar svg{width:15px;height:15px;stroke:#EDEDED;fill:none;stroke-width:1.5}
+.panel{position:absolute;top:32px;right:190px;width:290px;background:rgba(21,21,19,.96);backdrop-filter:blur(30px);border:1px solid #2E2D29;border-radius:11px;box-shadow:0 24px 60px rgba(0,0,0,.55);overflow:hidden}
+.hero{padding:12px 12px 11px}
+.hero .top{display:flex;align-items:flex-end;gap:6px}
+.hero .num{font-size:38px;font-weight:700;line-height:.8;letter-spacing:-.02em;font-variation-settings:"wdth" 75,"opsz" 96}
+.hero .unit{font-size:13px;font-weight:600;color:var(--muted);font-variation-settings:"wdth" 85}
+.hero .what{font-size:13px;font-weight:600;margin-top:8px}
+.hero .sub{font-size:12px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero .bar{height:3px;border-radius:2px;background:var(--line);margin-top:8px;overflow:hidden}
+.hero .bar i{display:block;height:100%;background:var(--ink)}
+.hero .acts{display:flex;gap:6px;margin-top:9px}
+.hero .btn{font-size:12px;padding:3px 9px;border-radius:6px}
+.state{display:none}
+body.s-focus .state.focus,body.s-meeting .state.meeting,body.s-pitch .state.pitch{display:block}
+.rows{border-top:1px solid var(--line);padding:4px}
+.row{display:grid;grid-template-columns:14px 1fr auto;gap:8px;align-items:center;padding:4px 8px;border-radius:6px;font-size:12.5px;white-space:nowrap;color:var(--ink)}
+.row:hover{background:var(--raise)}
+.row svg{color:var(--muted)}
+.row .t span{color:var(--muted)}
+.row .m{font-size:12px;color:var(--muted)}
+.row.warn,.row.warn svg{color:var(--warn)}
+.row.warn .m{color:var(--warn)}
+.foot{border-top:1px solid var(--line);padding:4px}
+.foot .row{grid-template-columns:1fr auto}
+.foot .row.open{font-weight:600}
+.k{font-size:12px;color:var(--muted)}
+.proto{position:fixed;left:16px;bottom:16px;display:flex;gap:4px;background:#1A1917;border:1px dashed #57554F;border-radius:8px;padding:4px;font-size:12px}
+.proto button{background:none;border:0;color:var(--muted);padding:4px 8px;border-radius:5px;font:inherit}
+.proto button.on{background:var(--line);color:var(--ink)}
+.note{position:fixed;left:16px;top:44px;max-width:360px;font-size:13px;color:#8C897F;line-height:1.5}
+.row svg{width:14px;height:14px}
+.row .t{overflow:hidden;text-overflow:ellipsis}
+.none{display:none}
+body.empty .row .full{display:none}
+body.empty .row .none{display:block}
+body.empty .row .t.none{color:var(--muted)}
+body.empty .row.warn{display:none}
+body.empty .hero.state:not(.calm){display:none}body.empty .state.calm{display:block}
+</style></head><body class="s-focus">
+<div class="mbar">
+ <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5c1.5 1.6 1.5 3 0 4.5M5 4h6a3 3 0 013 3v1a6 6 0 01-12 0V7a3 3 0 013-3z"/></svg>
+ <span>Finder</span><span style="color:#BDBDBD">File</span><span style="color:#BDBDBD">Edit</span><span style="color:#BDBDBD">View</span>
+ <span class="sp"></span>
+ <span class="bt open" aria-label="BT">BT</span>
+ <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6.5a9 9 0 0112 0M4.3 9a5.6 5.6 0 017.4 0M6.6 11.4a2.2 2.2 0 012.8 0"/></svg>
+ <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="5" width="11.5" height="6" rx="1.5"/><path d="M14.5 7v2"/><rect x="3" y="6.5" width="7" height="3" fill="#EDEDED" stroke="none"/></svg>
+ <span>Mon 2:00 PM</span>
+</div>
+
+<div class="panel" role="menu" aria-label="BT">
+ <!-- one hero, chosen by the Mac's local ranking -->
+ <section class="hero state focus">
+  <div class="top"><span class="num">4:51</span><span class="unit">left in focus</span></div>
+  <div class="what">Finish the signed-install check</div>
+  <div class="sub">BT · Mac 11 runtime · session 3 of 4</div>
+  <div class="bar"><i style="width:81%"></i></div>
+  <div class="acts"><button class="btn">Pause</button><button class="btn">End session</button></div>
+ </section>
+ <section class="hero state meeting">
+  <div class="top"><span class="num">10</span><span class="unit">min</span></div>
+  <div class="what">MATH 2554 study group</div>
+  <div class="sub">2:10 PM · Mullins Library, 3rd floor</div>
+  <div class="acts"><button class="btn">Open in Calendar</button></div>
+ </section>
+ <section class="hero state calm">
+  <div class="what">All clear</div>
+  <div class="sub">Next: Tue 9:30 AM · MATH 2554</div>
+ </section>
+ <section class="hero state pitch">
+  <div class="top"><span class="num">1</span><span class="unit">pitch waiting</span></div>
+  <div class="what">Thursday's class canceled</div>
+  <div class="sub">Move your study block into the free time</div>
+  <div class="acts"><button class="btn p">Review</button></div>
+ </section>
+
+ <div class="rows">
+  <a class="row"><svg class="i" viewBox="0 0 16 16"><path d="M2 9.5l2-6h8l2 6v3.5H2zM2 9.5h3.5l1 1.5h3l1-1.5H14"/></svg><span class="t full">2 waiting in Inbox</span><span class="t none">Inbox is clear</span><span class="m full">Open</span><span class="m none"></span></a>
+  <a class="row"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2v3M10.5 2v3"/></svg><span class="t full">5:30 <span>·</span> Club meeting</span><span class="t none">Nothing else on your calendar today</span><span class="m full">in 3h 30m</span><span class="m none"></span></a>
+  <a class="row"><svg class="i" viewBox="0 0 16 16"><path d="M4 2h6l3 3v9H4zM10 2v3h3M6.5 8.5h4M6.5 11h4"/></svg><span class="t full">Lab report <span>· CHEM 1123</span></span><span class="t none">Nothing due</span><span class="m full">Wed 11:59 PM</span><span class="m none"></span></a>
+  <a class="row warn"><svg class="i" viewBox="0 0 16 16"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.6v.1"/></svg><span class="t">University Outlook not connected</span><span class="m">Fix</span></a>
+ </div>
+ <div class="foot">
+  <a class="row open"><span>Open BT</span><span class="k">⌘O</span></a>
+  <a class="row"><span>Settings…</span><span class="k">⌘,</span></a>
+  <a class="row"><span>Quit BT</span><span class="k">⌘Q</span></a>
+ </div>
+</div>
+
+<p class="note">The menu bar icon never changes. The top of the dropdown shows the one thing that matters most right now, ranked on the Mac without a model call.</p>
+<div class="proto" aria-label="Prototype only"><button data-s="focus">Focus running</button><button data-s="meeting">Event soon</button><button data-s="pitch">Pitch waiting</button><button id="emp">Nothing to show</button></div>
+<script>
+const keep=()=>document.body.classList.toggle('empty',window._e);
+const set=s=>{document.body.className='s-'+s;keep();document.querySelectorAll('.proto [data-s]').forEach(b=>b.classList.toggle('on',b.dataset.s===s))};
+document.querySelectorAll('.proto [data-s]').forEach(b=>b.onclick=()=>set(b.dataset.s));
+document.getElementById('emp').onclick=e=>{window._e=!window._e;keep();e.target.classList.toggle('on',window._e)};
+window._e=new URLSearchParams(location.search).has('empty');set((location.hash||'#focus').slice(1));document.getElementById('emp').classList.toggle('on',window._e);
+</script>
+</body></html>

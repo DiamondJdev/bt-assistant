@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>BT · Flows</title>
+<link rel="stylesheet" href="../system/tokens.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{display:grid;grid-template-columns:320px minmax(0,1fr);background:var(--bar);color:var(--ink);font-family:"Bricolage Grotesque",sans-serif;font-size:var(--t-body);overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+.rail{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--ground)}
+.rail h1{font-size:var(--t-title);font-weight:700;padding:var(--s6) var(--s6) var(--s1)}
+.rail .lede{font-size:var(--t-meta);color:var(--muted);padding:0 var(--s6) var(--s4);line-height:1.45}
+.flows{display:flex;flex-direction:column;gap:2px;padding:0 var(--s3) var(--s3);border-bottom:1px solid var(--line)}
+.flows button{text-align:left;border:0;background:none;border-radius:var(--r-m);padding:8px 12px}
+.flows button:hover{background:var(--panel)}
+.flows button.on{background:var(--raise)}
+.flows b{display:block;font-size:var(--t-body)}
+.flows span{font-size:var(--t-small);color:var(--muted)}
+.steps{flex:1;min-height:0;overflow:auto;padding:var(--s4) var(--s3)}
+.st{display:grid;grid-template-columns:24px 1fr;gap:10px;width:100%;text-align:left;border:0;background:none;border-radius:var(--r-m);padding:8px 10px}
+.st:hover{background:var(--panel)}
+.st .n{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--strong);display:grid;place-items:center;font-size:var(--t-small);font-weight:700;color:var(--muted)}
+.st.done .n{background:var(--strong);border-color:var(--strong);color:var(--ink)}
+.st.on{background:var(--raise)}
+.st.on .n{background:var(--ink);border-color:var(--ink);color:var(--ground)}
+.st b{display:block;font-size:var(--t-body)}
+.st p{font-size:var(--t-meta);color:var(--muted);line-height:1.45;margin-top:2px}
+.st.on p{color:var(--ink)}
+.nav{display:flex;align-items:center;gap:var(--s2);padding:var(--s3) var(--s4) var(--s4);border-top:1px solid var(--line)}
+.nav .c{margin-right:auto;font-size:var(--t-meta);color:var(--muted)}
+.btn{display:inline-flex;align-items:center;height:30px;padding:0 var(--s3);font-size:var(--t-meta);font-weight:600;border-radius:var(--r-m);border:1px solid var(--edge);background:var(--raise)}
+.btn.p{background:var(--act-fill);border-color:var(--act-fill);color:#fff}
+.btn:disabled{opacity:.4;cursor:default}
+.stage{position:relative;min-width:0;overflow:hidden}
+.frame{position:absolute;left:50%;top:50%;width:1440px;height:900px;border:0;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.6);background:var(--ground)}
+.url{position:absolute;left:var(--s4);bottom:10px;font-size:var(--t-small);color:var(--muted);font-family:ui-monospace,Menlo,monospace}
+</style></head>
+<body>
+<aside class="rail">
+ <h1>Flows</h1>
+ <p class="lede">Real tasks across the approved screens. Do what each step says inside the screen, then press Next. Arrow keys move between steps.</p>
+ <div class="flows" id="flows" role="tablist" aria-label="Flows"></div>
+ <div class="steps" id="steps"></div>
+ <div class="nav"><span class="c" id="count"></span><button class="btn" id="prev">Back</button><button class="btn p" id="next">Next</button></div>
+</aside>
+<section class="stage" id="stage"><iframe class="frame" id="frame" title="BT screen"></iframe><span class="url" id="url"></span></section>
+<script>
+const $=id=>document.getElementById(id);
+/* each step: screen, title, what to do there */
+const FLOWS=[
+ {k:'morning',t:'Morning',d:'A class gets canceled before you open BT.',steps:[
+  ['menubar/menubar.html#focus','Glance from the menu bar','The menu bar extra shows the one thing that matters now. Open BT from its footer.'],
+  ['home/home-morning.html','Read the morning','Home leads with the briefing, today\'s schedule and projects in reach.'],
+  ['inbox/inbox.html','Decide in Inbox','Scroll to "Thursday\'s class canceled". Untick a change if you like, then press Accept. Your choice posts as your bubble and BT replies with the result.'],
+  ['calendar/calendar.html?applied','See it in Calendar','Thursday now has "Study: lab report methods" at 9:30, where the canceled lecture was.']]},
+ {k:'approval',t:'Coding approval',d:'Codex needs permission while you\'re in another app.',steps:[
+  ['notifications/notifications.html?k=approval&hover','The banner arrives','Time Sensitive, with Allow once and Deny. Press Allow once.'],
+  ['inbox/inbox.html?act=allow:codex','The result in Inbox','The approval shows your answer as a bubble and BT\'s reply: tests passed.']]},
+ {k:'evening',t:'Evening',d:'Pick a project and get into it.',steps:[
+  ['home/home-evening.html','Evening Home','Active projects, time spent and tomorrow\'s deadlines.'],
+  ['projects/projects.html','Choose a project','Hover BT to see its quick actions, then click the row to open it.'],
+  ['projects/projects.html?p=bt','Project overview','Last 7 days, the next milestone and recent conversations. Press Start focus.'],
+  ['focus/focus.html?s=prepared','Ready to focus','The checklist comes from the project\'s next steps. Start the session.'],
+  ['focus/focus.html?s=running','Focusing','The timer leads. Try +5 min. Routine alerts wait for the break.'],
+  ['focus/focus.html?s=summary','Wrap up','Time spent and what got done. The checklist carries over until tonight.']]},
+ {k:'talk',t:'Talking to BT',d:'Start a conversation and follow it.',steps:[
+  ['inbox/inbox.html','Message BT','Type in "Message BT" at the bottom and press Return. BT answers in the same conversation.'],
+  ['inbox/inbox.html?t=n2','Open a reply','The WayPave draft opens in the reply window: the document on the left, the chat on the right. Send a reply.'],
+  ['nav/shell.html#chat','Keep going in Chat','Every Inbox conversation also lives in Chat, with the same composer and model tray.']]},
+];
+let S={f:0,i:0},loaded=false;
+const fit=()=>{const st=$('stage'),k=Math.min((st.clientWidth-48)/1440,(st.clientHeight-48)/900,1);$('frame').style.transform=`translate(-50%,-50%) scale(${k})`};
+const go=p=>{const prev=S;S={...S,...p};const f=FLOWS[S.f],s=f.steps[S.i];
+ $('flows').innerHTML=FLOWS.map((x,k)=>`<button role="tab" aria-selected="${k===S.f}" class="${k===S.f?'on':''}" data-f="${k}"><b>${x.t}</b><span>${x.d}</span></button>`).join('');
+ $('steps').innerHTML=f.steps.map(([,t,d],k)=>`<button class="st ${k===S.i?'on':k<S.i?'done':''}" data-i="${k}" ${k===S.i?'aria-current="step"':''}><span class="n">${k+1}</span><span><b>${t}</b>${k===S.i?`<p>${d}</p>`:''}</span></button>`).join('');
+ $('count').textContent=`Step ${S.i+1} of ${f.steps.length}`;
+ $('prev').disabled=S.i===0;$('next').textContent=S.i===f.steps.length-1?(S.f<FLOWS.length-1?'Next flow':'Done'):'Next';
+ if(prev.f!==S.f||prev.i!==S.i||!loaded){loaded=true;$('frame').src='../'+s[0];$('url').textContent=s[0]}
+ history.replaceState(null,'',`?f=${f.k}&s=${S.i+1}`)};
+document.addEventListener('click',e=>{const f=e.target.closest('[data-f]');if(f)return go({f:+f.dataset.f,i:0});
+ const i=e.target.closest('[data-i]');if(i)return go({i:+i.dataset.i})});
+const next=()=>{const n=FLOWS[S.f].steps.length;if(S.i<n-1)go({i:S.i+1});else if(S.f<FLOWS.length-1)go({f:S.f+1,i:0})};
+const back=()=>{if(S.i>0)go({i:S.i-1})};
+$('next').onclick=next;$('prev').onclick=back;
+document.addEventListener('keydown',e=>{if(e.target.closest?.('input,textarea'))return;if(e.key==='ArrowRight')next();if(e.key==='ArrowLeft')back()});
+addEventListener('resize',fit);
+const u=new URLSearchParams(location.search),fk=FLOWS.findIndex(x=>x.k===u.get('f'));
+S={f:Math.max(0,fk),i:0};S={...S,i:Math.min(Math.max(0,(+u.get('s')||1)-1),FLOWS[S.f].steps.length-1)};
+go({});fit();
+</script>
+</body></html>

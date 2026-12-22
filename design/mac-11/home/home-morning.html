@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>BT · Home · Morning</title>
+<link rel="stylesheet" href="home.css"><style>
+.band{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:28px -28px 0;flex:1;max-height:268px}
+.item{display:flex;flex-direction:column;justify-content:space-between;padding:22px 28px 24px;border-radius:14px;color:inherit;text-decoration:none;position:relative;transition:background .15s ease-out}
+.item+.item::before{content:"";position:absolute;left:0;top:22px;bottom:24px;width:1px;background:var(--line)}
+.item:hover{background:var(--raise)}
+.item:hover::before,.item:hover+.item::before{opacity:0}
+.item:focus-visible{outline:2px solid var(--act);outline-offset:-2px}
+.item .v{font-size:96px;font-weight:700;line-height:.82;letter-spacing:-.02em;font-variation-settings:"wdth" 75,"opsz" 96}
+.item .v small{font-size:24px;font-weight:600;color:var(--muted);letter-spacing:0;margin-left:8px;font-variation-settings:"wdth" 85}
+.item b{display:block;font-size:19px;font-weight:600;margin-top:14px}
+.go{position:absolute;right:24px;top:24px;color:var(--faint);transition:color .15s,transform .15s}
+.item:hover .go{color:var(--ink);transform:translate(2px,-2px)}
+/* focused */
+.item.focus{flex-direction:row;align-items:flex-start}
+.ring{width:196px;height:196px;margin:-6px -6px 0 auto;align-self:center;fill:none;stroke-width:20;stroke-linecap:butt}
+.ring .on{stroke:var(--ink)}.ring .off{stroke:var(--line)}
+.ring .live{stroke:var(--ink);animation:pulse 2s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.ring .live{animation:none}}
+.bars{display:grid;grid-template-columns:repeat(18,1fr);gap:4px;align-items:end;height:56px}
+.bars i{height:100%;border-radius:3px;background:var(--ink)}
+.bars i.o{background:var(--line)}
+.bars i.live{background:linear-gradient(to top,var(--ink) 60%,var(--line) 60%);animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.bars i.live{animation:none}}
+.scale{display:flex;justify-content:space-between;font-size:12px;color:var(--faint);margin-top:8px}
+/* inbox */
+.rows{border-top:1px solid var(--line)}
+.rows p{display:flex;gap:12px;align-items:center;font-size:15px;padding:10px 0;border-bottom:1px solid var(--line)}
+.rows svg{color:var(--muted)}
+/* latest */
+.latest{display:none}
+body.s-chat .latest.chat,body.s-job .latest.job,body.s-changes .latest.changes{display:flex}
+.quote{display:flex;gap:10px;align-items:center;font-size:15px;color:var(--muted);padding:10px 0;border-top:1px solid var(--line);white-space:nowrap;overflow:hidden}
+.quote span{overflow:hidden;text-overflow:ellipsis}
+.quote i{width:14px;height:14px;border-radius:4px;background:#D97757;flex:none}
+.jobbar{display:grid;grid-template-columns:repeat(15,1fr);gap:4px;height:28px}
+.jobbar i{border-radius:3px;background:var(--ink)}.jobbar i.o{background:var(--line)}
+.meta{font-size:13px;color:var(--faint);margin-top:8px}
+.proto{position:fixed;right:16px;top:66px;display:flex;gap:4px;background:#1A1917;border:1px dashed #57554F;border-radius:8px;padding:4px;font-size:12px}
+.proto button{background:none;border:0;color:var(--muted);padding:4px 8px;border-radius:5px}
+.proto button.on{background:var(--line);color:var(--ink)}
+
+.latest{display:flex}
+.daystrip{position:relative;height:30px;margin-top:24px;border-radius:4px;background:#161614}
+.daystrip i{position:absolute;top:0;bottom:0;border-radius:4px;background:#3A3833}
+.daystrip i.prop{background:repeating-linear-gradient(45deg,#4A4843 0 2px,transparent 2px 6px);outline:1px dashed #6A675F;outline-offset:-1px}
+.daystrip u{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--ink);border-radius:1px}
+.hours{position:relative;height:16px;margin-top:8px;font-size:12px;color:var(--faint)}
+.hours span{position:absolute;transform:translateX(-50%)}
+.hours span:first-child{transform:none}.hours span:last-child{transform:translateX(-100%)}
+.legend{display:flex;gap:18px;margin-top:10px;font-size:12px;color:var(--muted)}
+.legend em{font-style:normal;display:inline-flex;align-items:center;gap:6px}
+.legend em::before{content:"";width:10px;height:10px;border-radius:2px;background:#3A3833}
+.legend em.p::before{background:repeating-linear-gradient(45deg,#6A675F 0 2px,transparent 2px 5px)}
+.bseg{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.bseg div{font-size:12px;color:var(--muted)}
+.bseg div::before{content:"";display:block;height:28px;border-radius:3px;border:1.5px solid var(--line);margin-bottom:8px}
+.qrows p{font-size:15px;padding:9px 0;border-top:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.bcon{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line)}
+.bcon div{display:flex;flex-direction:column;gap:6px;padding:14px 0 0}
+.bcon div+div{padding-left:14px;border-left:1px solid var(--line)}
+.bcon svg{width:18px;height:18px;color:var(--muted)}
+.bcon strong{font-size:30px;font-weight:700;line-height:1;font-variation-settings:"wdth" 80}
+.bcon span{font-size:12px;color:var(--muted)}
+.new{font-style:normal;font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--ground);background:var(--ink);border-radius:5px;padding:2px 6px;vertical-align:3px;margin-left:6px}
+</style></head><body>
+<header>
+ <div class="mark">BT</div>
+ <nav class="tabs"><a href="../home/home.html" class="on">Home</a><a href="../inbox/inbox.html">Inbox <span class="n">2</span></a><a href="../nav/shell.html#chat">Chat</a><a href="../calendar/calendar.html">Calendar</a><a href="../focus/focus.html">Focus</a><a href="../projects/projects.html">Projects</a></nav>
+ <div class="status"><span class="warn"><svg class="i" viewBox="0 0 16 16"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.6v.1"/></svg>University Outlook not connected</span><span>Mon 8:10 AM · 31°</span><span class="ok"><i></i>Firefly</span></div>
+</header>
+<main>
+ <section class="lead">
+  <div>
+   <div class="big"><span class="num">2:20</span><span class="unit">hours</span></div>
+   <p class="means">until your CHEM 1123 lecture <span>10:30 AM · Science &amp; Engineering 201</span></p>
+   <div class="daystrip"><i class="" style="left:15.62%;width:7.81%"></i><i class="" style="left:42.19%;width:6.25%"></i><i class="prop" style="left:50.00%;width:7.81%"></i><i class="" style="left:59.38%;width:4.69%"></i><i class="" style="left:68.75%;width:9.38%"></i><u style="left:1.04%"></u></div><div class="hours"><span style="left:0">8 AM</span><span style="left:25%">noon</span><span style="left:50%">4 PM</span><span style="left:75%">8 PM</span><span style="left:100%">midnight</span></div><div class="legend"><em>On your calendar</em><em class="p">Suggested by BT</em></div>
+  </div>
+  <div class="steps">
+   <h2>Good morning, Pilot. <span>A light morning and a full afternoon. Start here.</span></h2>
+   <ol>
+    <li class="step"><span class="check"></span><div><b>Review chapter 7 before lecture</b><span>45 min · fits before you leave at 10:15</span></div><button class="btn p">Start focus</button></li>
+    <li class="step"><span class="check"></span><div><b>Read the email about lab groups</b><span>From your CHEM 1123 professor · arrived 11:40 PM</span></div><button class="btn">Open</button></li>
+    <li class="step"><span class="check"></span><div><b>Plan the lab report methods section</b><span>Due Wednesday · 2h 10m free after class today</span></div><button class="btn">See plan</button></li>
+   </ol>
+  </div>
+ </section>
+ <section class="band">
+  <a class="item" href="#briefing"><svg class="i go" viewBox="0 0 16 16"><path d="M5 11l6-6M6 5h5v5"/></svg><div><div class="v">4<small>min read</small></div><b>Morning briefing <em class="new">New</em></b></div>
+   <div class="bcon"><div><svg class="i" viewBox="0 0 16 16"><path d="M3 3.5h10M3 8h7M3 12.5h4"/></svg><strong>3</strong><span>priorities</span></div><div><svg class="i" viewBox="0 0 16 16"><path d="M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2v3M10.5 2v3"/></svg><strong>4</strong><span>events</span></div><div><svg class="i" viewBox="0 0 16 16"><path d="M2 4h12v8.5H2zM2 4.5l6 4.5 6-4.5"/></svg><strong>2</strong><span>important</span></div><div><svg class="i" viewBox="0 0 16 16"><path d="M2 4.5h4.5l1.5 1.5H14v7H2z"/></svg><strong>3</strong><span>projects</span></div><div><svg class="i" viewBox="0 0 16 16"><path d="M5 12.5h6.5a2.5 2.5 0 00.3-5A3.8 3.8 0 004.6 8.5 2 2 0 005 12.5z"/></svg><strong>31°</strong><span>clear</span></div></div></a>
+  <a class="item latest" href="#changes"><svg class="i go" viewBox="0 0 16 16"><path d="M5 11l6-6M6 5h5v5"/></svg><div><div class="v">3<small>updates</small></div><b>Done overnight</b></div>
+   <div class="rows"><p>Mac 11 roadmap synced from GitHub</p><p>Lab report due date confirmed from Blackboard</p><p>Firefly project marked quiet for 6 days</p></div></a>
+  <a class="item" href="#inbox"><svg class="i go" viewBox="0 0 16 16"><path d="M5 11l6-6M6 5h5v5"/></svg><div><div class="v">2</div><b>Waiting in Inbox</b></div>
+   <div class="rows"><p><svg class="i" viewBox="0 0 16 16"><path d="M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2v3M10.5 2v3M6 10.5h4M8.5 9l1.5 1.5L8.5 12"/></svg>Thursday's class canceled · move study block?</p><p><svg class="i" viewBox="0 0 16 16"><path d="M3 4.5l1.2 1.2L6.5 3.4M8.5 4.5h5M3 10.5l1.2 1.2 2.3-2.3M8.5 10.5h5"/></svg>Weekly review · 3 project status changes</p></div></a>
+ </section>
+ <div class="compose"><svg class="i" viewBox="0 0 16 16"><path d="M11 5l-5 5a1.4 1.4 0 002 2l5.5-5.5a3 3 0 00-4.2-4.2L3.8 7.8a4.5 4.5 0 006.4 6.4L14 10.4"/></svg>Ask BT, or tell it what you're starting…<span class="model"><i></i>Claude Opus · High</span></div>
+</main>
+</body></html>

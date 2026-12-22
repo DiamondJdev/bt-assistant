@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>BT · Design system</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--ground);color:var(--ink);font-family:"Bricolage Grotesque",sans-serif;font-variant-numeric:tabular-nums;font-size:var(--t-body);line-height:1.45}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.page{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:100vh}
+.toc{position:sticky;top:0;height:100vh;padding:var(--s8) var(--s4);border-right:1px solid var(--line);background:var(--bar)}
+.toc b{display:block;font-size:var(--t-head);margin:0 var(--s2) var(--s4)}
+.toc a{display:block;color:var(--muted);text-decoration:none;font-size:var(--t-meta);font-weight:600;padding:6px var(--s2);border-radius:var(--r-m)}
+.toc a:hover{color:var(--ink);background:var(--raise)}
+main{padding:var(--s8) var(--s12) 96px;max-width:1120px}
+h1{font-size:var(--t-title);font-weight:700}
+.lede{color:var(--muted);font-size:var(--t-meta);margin-top:var(--s1);max-width:640px}
+section{padding-top:var(--s12)}
+h2{font-size:var(--t-head);font-weight:700;padding-bottom:var(--s3);border-bottom:1px solid var(--line);margin-bottom:var(--s5)}
+h3{font-size:var(--t-meta);font-weight:700;color:var(--muted);margin:var(--s6) 0 var(--s3)}
+.note{font-size:var(--t-small);color:var(--muted);margin-top:var(--s2)}
+/* swatches */
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s3)}
+.chip{border:1px solid var(--line);border-radius:var(--r-l);overflow:hidden;background:var(--panel)}
+.chip i{display:block;height:56px;border-bottom:1px solid var(--line)}
+.chip div{padding:var(--s2) var(--s3);font-size:var(--t-small);line-height:1.35}
+.chip b{display:block;font-size:var(--t-meta)}
+.chip span{color:var(--muted)}
+/* type specimen */
+.ty{display:grid;grid-template-columns:120px 150px minmax(0,1fr);gap:var(--s4);align-items:baseline;padding:var(--s3) 0;border-top:1px solid var(--line)}
+.ty:first-of-type{border-top:0}
+.ty .k{font-size:var(--t-small);color:var(--muted)}
+.num{font-variation-settings:"wdth" 75,"opsz" 96;font-weight:700;line-height:1}
+/* scales */
+.scale{display:flex;gap:var(--s4);align-items:flex-end;flex-wrap:wrap}
+.scale div{text-align:center;font-size:var(--t-small);color:var(--muted)}
+.scale i{display:block;background:var(--act);margin:0 auto var(--s2)}
+.rad i{width:64px;height:48px;background:var(--raise);border:1px solid var(--edge);margin-bottom:var(--s2)}
+/* component grid */
+.demo{display:flex;flex-wrap:wrap;gap:var(--s3);align-items:center;padding:var(--s5);border:1px solid var(--line);border-radius:var(--r-l);background:var(--panel)}
+.demo.col{flex-direction:column;align-items:stretch}
+.spec{font-size:var(--t-small);color:var(--muted);margin-top:var(--s2);line-height:1.5}
+.spec code{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:var(--ink)}
+/* ===== components ===== */
+.btn{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 var(--s3);font-size:var(--t-meta);font-weight:600;border-radius:var(--r-m);border:1px solid var(--edge);background:var(--raise);color:var(--ink);transition:background var(--m-fast)}
+.btn:hover{background:var(--bubble)}
+.btn.p{background:var(--act-fill);border-color:var(--act-fill);color:#fff}
+.btn.p:hover{background:var(--act-hover)}
+.btn.flat{background:none;border-color:transparent}
+.btn.flat:hover{background:var(--raise)}
+.btn:disabled{opacity:.4;cursor:default}
+.ibtn{width:30px;height:30px;display:grid;place-items:center;border-radius:var(--r-m);border:1px solid var(--edge);background:var(--raise);color:var(--ink)}
+.ghost{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-meta);font-weight:600;color:var(--muted);background:none;border:0;border-radius:var(--r-m);padding:5px var(--s2)}
+.ghost:hover{color:var(--ink);background:var(--raise)}
+.fchip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:var(--r-full);border:1px solid var(--line);background:none;font-size:var(--t-meta);font-weight:600;color:var(--muted)}
+.fchip.on{background:var(--ink);border-color:var(--ink);color:var(--ground)}
+.fchip .c{font-weight:500;opacity:.75}
+.tag{display:inline-flex;font-size:var(--t-small);font-weight:600;border:1px solid var(--edge);border-radius:var(--r-s);padding:1px 7px;white-space:nowrap}
+.tag.due{background:var(--ink);border-color:var(--ink);color:var(--ground)}
+.tag.warn{color:var(--warn);border-color:#4A3A1F}
+.tabs{display:flex;gap:4px;background:var(--bar);padding:var(--s2);border-radius:var(--r-m)}
+.tabs a{font-size:var(--t-body);font-weight:600;color:var(--muted);padding:7px 13px;border-radius:var(--r-m);display:flex;gap:6px;align-items:center}
+.tabs a.on{background:var(--raise);color:var(--ink)}
+.tabs .n{font-size:var(--t-axis);font-weight:700;color:var(--ink);background:var(--line);border-radius:var(--r-m);padding:1px 6px}
+.seg{display:inline-flex;border:1px solid var(--edge);border-radius:var(--r-m);padding:2px;background:var(--raise)}
+.seg button{border:0;background:none;font-size:var(--t-meta);font-weight:600;color:var(--muted);padding:4px 12px;border-radius:6px}
+.seg button.on{background:var(--bubble);color:var(--ink)}
+.switch{width:36px;height:21px;border-radius:var(--r-full);border:0;background:var(--strong);position:relative;padding:0}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:17px;height:17px;border-radius:50%;background:var(--ink);transition:left var(--m-fast)}
+.switch[aria-checked=true]{background:var(--act)}
+.switch[aria-checked=true]::after{left:17px}
+.cb{width:17px;height:17px;border-radius:5px;border:1.5px solid var(--strong);display:grid;place-items:center;color:transparent;background:none;padding:0}
+.cb svg{width:11px;height:11px}
+.cb[aria-checked=true]{background:var(--ink);border-color:var(--ink);color:var(--ground)}
+.menu{font-size:var(--t-meta);background:var(--raise);border:1px solid var(--edge);border-radius:7px;padding:4px 26px 4px 10px;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5l3-3 3 3M5 9.5l3 3 3-3' fill='none' stroke='%238C897F' stroke-width='1.4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 7px center;background-size:12px}
+.search{display:flex;align-items:center;gap:var(--s2);height:32px;width:240px;padding:0 10px;border:1px solid var(--line);border-radius:9px;color:var(--muted)}
+.search input{flex:1;min-width:0;border:0;background:none;outline:none;font-size:var(--t-meta)}
+.search input::placeholder{color:var(--muted)}
+.search:focus-within{border-color:var(--act)}
+.glist{border:1px solid var(--line);border-radius:var(--r-l);background:var(--panel);width:100%}
+.glist .row{display:flex;align-items:center;gap:var(--s3);min-height:44px;padding:var(--s2) 14px}
+.glist .row+.row{border-top:1px solid var(--line)}
+.glist .t{flex:1;min-width:0}
+.glist small{display:block;font-size:var(--t-small);color:var(--muted)}
+.stmark{width:10px;height:10px;border-radius:50%;flex:none;border:1.5px solid var(--ink)}
+.stmark.building{background:var(--ink)}
+.stmark.exploring{background:linear-gradient(90deg,var(--ink) 50%,transparent 50%)}
+.stmark.spark{border-style:dashed}
+.stmark.paused{border-color:var(--muted)}
+.bubble{background:var(--bubble);border-radius:var(--r-xl);padding:var(--s3) var(--s4);font-size:var(--t-read);max-width:460px}
+.bubble small{display:block;color:var(--muted-b);font-size:var(--t-small);margin-top:4px}
+.mine{align-self:flex-end;background:var(--ink);color:var(--ground);border-radius:var(--r-xl);padding:10px var(--s4);font-size:var(--t-read);font-weight:500}
+.chat{display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%}
+.time{align-self:center;font-size:var(--t-small);font-weight:600;color:var(--muted)}
+.time b{color:var(--ink)}
+.res{display:flex;align-items:center;gap:var(--s2)}
+.res svg{color:var(--ok)}
+.card{border:1px solid var(--edge);border-radius:14px;background:var(--raise);overflow:hidden;width:100%;max-width:560px}
+.card .h{padding:14px 18px 4px}.card .h small{display:block;font-size:var(--t-small);color:var(--muted)}.card .h b{font-size:var(--t-read)}
+.card .r{display:grid;grid-template-columns:22px 1fr;gap:var(--s3);padding:9px 18px;font-size:var(--t-body)}
+.card .r small{display:block;font-size:var(--t-small);color:var(--muted)}
+.card .f{display:flex;align-items:center;gap:var(--s2);padding:var(--s3) 14px var(--s3) 18px;border-top:1px solid var(--line);background:var(--panel)}
+.card .f .n{margin-right:auto;font-size:var(--t-meta);color:var(--muted)}
+.suggest{border:1.5px dashed var(--suggest);border-radius:var(--r-l);padding:var(--s3) var(--s4);background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(125,122,115,.08) 6px 12px);font-size:var(--t-body);max-width:420px}
+.suggest small{display:block;color:var(--muted);font-size:var(--t-small);margin-top:2px}
+.composer{width:100%;max-width:640px}
+.composer .box{border:1px solid var(--edge);border-radius:14px;background:var(--panel);padding:12px 12px 10px 14px}
+.composer .ph{color:var(--muted);font-size:var(--t-body);min-height:36px}
+.composer .bt{display:flex;justify-content:flex-end;gap:6px}
+.send{width:30px;height:30px;border-radius:50%;border:0;background:var(--act-fill);color:#fff;display:grid;place-items:center}
+.tray{display:flex;align-items:center;gap:10px;margin:0 18px;padding:7px 12px;border:1px solid var(--edge);border-top:0;border-radius:0 0 12px 12px;font-size:var(--t-meta);color:var(--muted)}
+.tray b{color:var(--ink);font-weight:600;display:flex;align-items:center;gap:6px}
+.tray .dot{width:9px;height:9px;border-radius:3px;background:#D97757}
+.tray .sep{width:1px;height:14px;background:var(--edge)}
+.tray .ctx{margin-left:auto}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-small);font-weight:600}
+.pill i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.pop{border:1px solid var(--edge);border-radius:var(--r-l);background:var(--raise);box-shadow:var(--shadow-pop);padding:6px;width:220px}
+.pop button{display:flex;width:100%;border:0;background:none;text-align:left;font-size:var(--t-body);padding:6px 10px;border-radius:6px}
+.pop button:hover{background:var(--act-fill);color:#fff}
+.pop hr{border:0;border-top:1px solid var(--line);margin:4px 6px}
+.toast{display:inline-flex;align-items:center;gap:10px;font-size:var(--t-meta);background:var(--raise);border:1px solid var(--edge);border-radius:10px;padding:8px 14px;box-shadow:var(--shadow-pop)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:var(--s4)}
+</style></head>
+<body><div class="page">
+<nav class="toc" aria-label="Contents"><b>BT design system</b>
+ <a href="#color">Color</a><a href="#type">Type</a><a href="#space">Spacing and radius</a><a href="#controls">Controls</a><a href="#lists">Lists and status</a><a href="#conv">Conversation</a><a href="#overlays">Overlays</a></nav>
+<main>
+ <h1>BT Mac 11 design system</h1>
+ <p class="lede">Dark only. Values live in <code>tokens.css</code>; the SwiftUI mapping is in <code>tokens.md</code>. Every sample below is drawn from the tokens, so this page is the reference when a mockup disagrees.</p>
+
+ <section id="color"><h2>Color</h2><div id="colors"></div>
+  <p class="note">Contrast on ground: ink 16.7:1, muted 5.5:1, warn 9.1:1, ok 8.4:1. Cobalt is never small text on dark; links use ink with an underline.</p></section>
+
+ <section id="type"><h2>Type</h2><div id="types"></div>
+  <p class="note">Bricolage Grotesque throughout. Numerals use width 75 and optical size 96. Axis size is for chart and calendar labels only, never for sentences.</p></section>
+
+ <section id="space"><h2>Spacing and radius</h2>
+  <h3>Spacing, 4pt grid</h3><div class="scale" id="spaces"></div>
+  <h3>Radius</h3><div class="scale rad" id="radii"></div></section>
+
+ <section id="controls"><h2>Controls</h2>
+  <h3>Buttons</h3><div class="demo"><button class="btn p">Accept 2 changes</button><button class="btn">Sign in…</button><button class="btn flat">Decline</button><button class="btn p" disabled>Accept 0 changes</button><button class="ibtn" aria-label="More"><svg class="i" viewBox="0 0 16 16"><circle cx="4" cy="8" r=".8"/><circle cx="8" cy="8" r=".8"/><circle cx="12" cy="8" r=".8"/></svg></button><button class="ghost"><svg class="i" viewBox="0 0 16 16"><path d="M6.5 4L2.5 8l4 4M3 8h6.5a4 4 0 014 4v.5"/></svg>3 replies</button></div>
+  <p class="spec">One primary per view. Height 30, radius m, label 13 semibold. Flat for secondary actions inside cards; ghost for quiet text actions.</p>
+  <h3>Tabs, segmented, filter chips</h3><div class="demo"><div class="tabs"><a>Home</a><a class="on">Inbox <span class="n">3</span></a><a>Chat</a></div><div class="seg"><button class="on">Day</button><button>Week</button><button>Month</button></div><button class="fchip on">All<span class="c">4</span></button><button class="fchip">Pitches<span class="c">3</span></button></div>
+  <h3>Switch, checkbox, menu, search</h3><div class="demo"><button class="switch" role="switch" aria-checked="true" aria-label="On"></button><button class="switch" role="switch" aria-checked="false" aria-label="Off"></button><button class="cb" role="checkbox" aria-checked="true" aria-label="Checked"><svg class="i" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></button><button class="cb" role="checkbox" aria-checked="false" aria-label="Unchecked"><svg class="i" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></button><select class="menu"><option>Notification</option><option>Badge</option></select><label class="search"><svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input placeholder="Search projects"></label></div>
+  <p class="spec">Switches are for settings that apply immediately; checkboxes are for picking items in a card before confirming.</p>
+  <h3>Tags</h3><div class="demo"><span class="tag due">Wed 11:59 PM</span><span class="tag">Tue 9:00 AM</span><span class="tag warn">Time sensitive</span><span class="pill" style="color:var(--ok)"><i></i>Ready</span><span class="pill" style="color:var(--warn)"><i></i>Not connected</span></div>
+  <p class="spec">A filled tag marks a deadline within 48 hours; outlined otherwise.</p></section>
+
+ <section id="lists"><h2>Lists and status</h2>
+  <div class="grid2"><div><h3>Grouped list</h3><div class="glist"><div class="row"><span class="stmark building"></span><div class="t"><b>BT</b><small>Local-first assistant for chat, calendar and focus</small></div><span class="tag">12 min ago</span></div><div class="row"><span class="stmark exploring"></span><div class="t"><b>Tariff Ninja</b><small>Tariff lookups for small importers</small></div><button class="switch" role="switch" aria-checked="true" aria-label="Watch"></button></div><div class="row"><span class="stmark spark"></span><div class="t"><b>Launchpad</b><small>Directory of student founders</small></div><select class="menu"><option>Badge</option></select></div></div>
+   <p class="spec">Single border, radius l, hairlines between rows, min height 44 (72 for project rows). Controls sit right.</p></div>
+   <div><h3>Project status marks</h3><div class="glist"><div class="row"><span class="stmark building"></span><div class="t">Building</div></div><div class="row"><span class="stmark exploring"></span><div class="t">Exploring</div></div><div class="row"><span class="stmark spark"></span><div class="t">Spark</div></div><div class="row"><span class="stmark paused"></span><div class="t">Paused</div></div></div>
+   <h3>BT suggestion</h3><div class="suggest">Tariff Ninja looks like it's building now<small>6 of 10 interviews and a prototype repo</small></div></div></div></section>
+
+ <section id="conv"><h2>Conversation</h2>
+  <div class="grid2"><div class="demo col"><div class="chat"><div class="time">Today <b>9:40 AM</b></div><div class="mine">Remind me to email the WayPave contact</div><div class="bubble">Will do. I'll bring it up Wednesday at 10:45.<small>Also in Chat</small></div><div class="mine">Accept 1 of 2</div><div class="bubble res"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M5.5 8.2l1.8 1.8 3.4-4"/></svg>Done. 1 of 2 applied.</div></div></div>
+   <div><div class="card"><div class="h"><small>Proposed changes</small><b>Apply these to Thursday?</b></div><div class="r"><button class="cb" role="checkbox" aria-checked="true" aria-label="Mark canceled"><svg class="i" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></button><div>Mark MATH 2554 lecture canceled<small>Thu 9:30 – 10:45 · University calendar</small></div></div><div class="r"><button class="cb" role="checkbox" aria-checked="false" aria-label="Move block"><svg class="i" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></button><div>Move "Study: lab report methods"<small>Thu 3:00 → 9:30 · iCloud</small></div></div><div class="f"><span class="n">1 of 2 selected</span><button class="btn flat">Decline</button><button class="btn flat">Ask questions</button><button class="btn p">Accept 1 change</button></div></div>
+   <p class="spec">Decision card: radius 14, raise fill when inside a bubble, footer on panel. The owner's choice posts as their bubble; BT answers with the result.</p></div></div>
+  <h3>Composer</h3><div class="composer"><div class="box"><div class="ph">Message BT</div><div class="bt"><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></button></div></div><div class="tray"><b><span class="dot"></span>Claude Opus</b><span class="sep"></span><b>High</b><span class="ctx">38k / 200k</span></div></div>
+  <p class="spec">Bubbles radius xl, read size 15. BT on bubble fill, the owner on ink. A time label only after a 30-minute gap.</p></section>
+
+ <section id="overlays"><h2>Overlays</h2>
+  <div class="demo" style="align-items:flex-start"><div class="pop"><button>Sort by last worked</button><button>Sort by name</button><hr><button>Import from a folder…</button></div><span class="toast"><svg class="i" viewBox="0 0 16 16" style="color:var(--ok)"><circle cx="8" cy="8" r="6"/><path d="M5.5 8.2l1.8 1.8 3.4-4"/></svg>Created "Lamp" as a spark<button class="ghost">Undo</button></span></div>
+  <p class="spec">Popovers and sheets: raise fill, edge border, radius l, shadow pop, open in 200ms (instant with Reduce Motion). The reply window is a sheet over a 60% black scrim; Escape or a click outside closes it.</p></section>
+</main></div>
+<script>
+const C=[['bar','#0B0B0A','Title bar'],['ground','#0F0F0E','Window'],['panel','#141413','Lists, cards, sheets'],['raise','#1A1917','Inputs, menus, selection'],['bubble','#262522','BT bubble, hover'],
+ ['line','#252420','Hairlines'],['edge','#33312C','Control borders'],['strong','#57554F','Off states, unchecked'],['ink','#F2EFE8','Text, owner bubble'],['muted','#8C897F','Secondary text'],['muted-b','#95928A','Secondary in bubbles'],
+ ['act','#3D6BFF','Pressable only'],['act-fill','#3866F7','Primary button fill'],['warn','#E9A53B','Attention, stale'],['ok','#5FBF7F','Ready, done'],['suggest','#7D7A73','BT proposal stroke']];
+document.getElementById('colors').innerHTML=`<div class="sw">${C.map(([k,h,u])=>`<div class="chip"><i style="background:var(--${k})"></i><div><b>${k}</b><span>${h} · ${u}</span></div></div>`).join('')}</div>`;
+const T=[['hero','96 / 700','4:51',1],['display','56 / 700','128h',1],['stat','34 / 700','2h 50m',1],['large','26 / 700','Tariff Ninja'],['title','22 / 700','Inbox'],['head','17 / 700','CHEM 1123'],['read','15 / 400','Your Thursday lecture is canceled.'],['body','14 / 400','Launch BT at login'],['meta','13 / 500','Synced 2 min ago'],['small','12 / 500','Wed 11:59 PM'],['axis','11 / 500','10 · 12 · 2']];
+document.getElementById('types').innerHTML=T.map(([k,s,x,n])=>`<div class="ty"><span class="k">${k}</span><span class="k">${s}</span><span class="${n?'num':''}" style="font-size:var(--t-${k});font-weight:${s.split('/ ')[1]}">${x}</span></div>`).join('');
+document.getElementById('spaces').innerHTML=[1,2,3,4,5,6,8,12].map(n=>`<div><i style="width:var(--s${n});height:var(--s${n})"></i>s${n} · ${n*4}</div>`).join('');
+document.getElementById('radii').innerHTML=[['s',6],['m',8],['l',12],['xl',20]].map(([k,v])=>`<div><i style="border-radius:var(--r-${k})"></i>${k} · ${v}</div>`).join('');
+document.addEventListener('click',e=>{const s=e.target.closest('[role=switch],[role=checkbox]');if(s)s.setAttribute('aria-checked',s.getAttribute('aria-checked')!=='true')});
+</script>
+</body></html>

@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>BT · Inbox</title>
+<link rel="stylesheet" href="../home/home.css">
+<style>
+html,body{width:100%;height:100vh;min-width:1000px}
+body{display:flex;flex-direction:column}
+header{padding-left:16px;flex:none}
+.lights{display:flex;gap:8px;margin-right:12px}.lights i{width:12px;height:12px;border-radius:50%}
+.lights i:nth-child(1){background:#FF5F57}.lights i:nth-child(2){background:#FEBC2E}.lights i:nth-child(3){background:#28C840}
+a{color:inherit;text-decoration:none}
+.btn{padding:7px 13px;font-size:13px}
+.app{flex:1;min-height:0;display:flex}.feedwrap{flex:1;min-width:0}
+/* feed */
+.feedwrap{min-height:0;display:flex;flex-direction:column}
+.ftb{flex:none;display:flex;align-items:center;gap:12px;height:64px;padding:0 32px;border-bottom:1px solid var(--line)}
+.ftb h1{font-size:22px;font-weight:700;margin-right:6px}
+.chips{display:flex;gap:6px}
+.chips button{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;font-weight:600;color:var(--muted);background:none;border:1px solid var(--line);border-radius:999px;padding:5px 11px}
+.chips button:hover{color:var(--ink);background:var(--raise)}
+.chips button.on{color:var(--ground);background:var(--ink);border-color:var(--ink)}
+.chips .c{font-weight:500;opacity:.75}
+.search{margin-left:auto;display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:9px;padding:0 10px;height:32px;flex:0 1 220px;min-width:120px;color:var(--muted)}
+.search input{flex:1;min-width:0;font:inherit;font-size:13.5px;color:var(--ink);background:none;border:0;outline:none}
+.search input::placeholder{color:var(--muted)}
+.search:focus-within{border-color:var(--act)}
+.feed{flex:1;min-height:0;overflow:auto;padding:8px 32px 32px}
+.col{max-width:700px;margin:0 auto}
+/* text-message bubbles: BT on the left, you on the right */
+.sep{text-align:center;font-size:12px;font-weight:600;color:var(--muted);margin:24px 0 8px}
+.sep b{color:var(--ink);font-weight:700}
+.it{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:2px 0}
+.brow{display:flex;align-items:center;gap:6px;max-width:100%}
+.bub{background:#262522;border-radius:20px;padding:12px 16px;max-width:620px;font-size:15px;line-height:1.5}
+.bub.wide{width:620px}
+.bub p+p{margin-top:8px}
+.bub code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:#1A1917;border-radius:5px;padding:1px 5px}
+.it.sel .bub{box-shadow:0 0 0 2px #8C897F}
+.hr{opacity:0;width:30px;height:30px;padding:0;justify-content:center;border-radius:50%;flex:none}
+.brow:hover .hr,.hr:focus-visible{opacity:1}
+.hr svg{width:15px;height:15px}
+.if{margin:0 0 0 6px}
+.ghost{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;font-weight:600;color:var(--muted);background:none;border:0;border-radius:7px;padding:5px 8px}
+.ghost:hover{color:var(--ink);background:var(--raise)}
+.ghost svg{width:14px;height:14px}
+.ghost.rep{color:var(--ink)}
+.mine{display:flex;justify-content:flex-end;align-self:stretch;margin:6px 0 2px}
+.mine span{background:var(--ink);color:var(--ground);border-radius:20px;padding:10px 16px;font-size:15px;line-height:1.45;max-width:520px;font-weight:500}
+.res{display:flex;align-items:center;gap:8px}
+.res svg{width:15px;height:15px;flex:none;color:var(--muted)}
+.res .ok{color:var(--ok)}.res .warn{color:var(--warn)}
+.res .ghost{margin:-4px -8px -4px 4px}
+.typing{display:flex;gap:4px;padding:16px 18px}.typing i{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:bl 1s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes bl{50%{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.typing i{animation:none}}
+/* cards sit inside BT's bubble */
+.card{margin-top:12px;border:1px solid #3A3833;border-radius:14px;background:#1A1917;overflow:hidden}
+.bub .bp{background:#1A1917;border-color:#3A3833}
+/* composer */
+.fc{flex:none;padding:8px 32px 18px}
+.cmp{display:flex;align-items:center;gap:8px;border:1px solid #33312C;border-radius:24px;background:#1A1917;padding:6px 6px 6px 8px}
+.cmp:focus-within{border-color:#57554F}
+.cmp input{flex:1;min-width:0;font:inherit;font-size:15px;color:var(--ink);background:none;border:0;outline:none;padding:6px 4px}
+.cmp input::placeholder{color:var(--muted)}
+.cmp .x{border-radius:50%}
+.send{width:32px;height:32px;border-radius:50%;border:0;background:var(--act);color:#fff;display:grid;place-items:center}
+.send:disabled{background:#33312C;color:var(--muted)}
+.fc p{font-size:12.5px;color:var(--muted);text-align:center;margin-top:8px}
+.card.dim{opacity:.55}
+.ch{padding:14px 18px 4px}
+.ch small{display:block;font-size:12.5px;color:var(--muted)}
+.ch h3{font-size:15.5px;font-weight:700;margin-top:2px}
+.rows{padding:6px 18px 10px}
+.row{display:grid;grid-template-columns:22px 1fr;gap:12px;padding:9px 0;font-size:14px;line-height:1.35}
+.row+.row{border-top:1px solid var(--line)}
+.row small{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+.cb{width:17px;height:17px;border-radius:5px;border:1.5px solid #57554F;display:grid;place-items:center;color:transparent;background:none;padding:0;margin-top:1px}
+.cb svg{width:11px;height:11px}
+.cb[aria-checked=true]{background:var(--ink);border-color:var(--ink);color:var(--ground)}
+.grp-h{display:flex;align-items:center;gap:10px;font-size:12.5px;font-weight:600;color:var(--muted);padding:10px 0 2px}
+.cfoot{display:flex;align-items:center;gap:8px;padding:12px 14px 12px 18px;border-top:1px solid var(--line);background:#121211}
+.cfoot .n{font-size:13px;color:var(--muted);margin-right:auto}
+.cfoot .btn.flat{background:none;border-color:transparent}
+.cfoot .btn.flat:hover{background:var(--raise)}
+/* briefing preview in the feed */
+.bp{margin-top:12px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:18px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:14px 18px;background:#121211;cursor:default}
+.bp:hover{border-color:#3A3833;background:#161615}
+.bp .k{font-size:12px;color:var(--muted)}
+.bp .v{font-size:26px;font-weight:700;line-height:1;font-variation-settings:"wdth" 80;margin-top:4px}
+.bp .v small{font-size:13px;font-weight:600;color:var(--muted);margin-left:4px;font-variation-settings:normal}
+/* reply sheet: a centered window over the Inbox; documents left, conversation right */
+.ov{position:fixed;inset:56px 0 0 0;z-index:20;display:grid;place-items:center;background:rgba(0,0,0,.6)}
+.ov[hidden]{display:none}
+.sheet{width:min(1280px,calc(100vw - 64px));height:calc(100vh - 56px - 48px);background:#121211;border:1px solid #33312C;border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden}
+.sheet.solo{width:min(860px,calc(100vw - 64px))}
+.sh{flex:none;display:flex;align-items:center;gap:12px;height:60px;padding:0 12px 0 22px;border-bottom:1px solid var(--line)}
+.sh h2{font-size:16px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sh .stt{font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap}
+.sh .stt.wait{color:var(--warn)}.sh .stt.done{color:var(--ok)}
+.sh .sp{flex:1}
+.sh a{font-size:13px;font-weight:600;color:var(--muted);padding:5px 9px;border-radius:7px;white-space:nowrap}
+.sh a:hover{color:var(--ink);background:var(--raise)}
+.x{width:30px;height:30px;border-radius:8px;border:0;background:none;color:var(--muted);display:grid;place-items:center}
+.x:hover{background:var(--raise);color:var(--ink)}
+.sbody{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 440px}
+.solo .sbody{grid-template-columns:1fr}
+.dpane{min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line);background:#0F0F0E}
+.dh{flex:none;display:flex;align-items:center;gap:8px;height:44px;padding:0 16px 0 20px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
+.dh svg{width:15px;height:15px;color:var(--muted)}
+.dh a{margin-left:auto;font-size:12.5px;color:var(--muted);padding:4px 8px;border-radius:6px}
+.dh a:hover{color:var(--ink);background:var(--raise)}
+.dbody{flex:1;min-height:0;overflow:auto;padding:32px 40px}
+.cpane{min-height:0;display:flex;flex-direction:column}
+.cmsgs{flex:1;min-height:0;overflow:auto;padding:20px 20px 8px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.solo .cmsgs{padding:24px 32px 8px}
+.cmsgs .bub{max-width:100%}
+.solo .cmsgs .bub{max-width:620px}
+.cmsgs .mine{margin:8px 0 2px}
+.cmsgs .card{width:100%}
+.dchip{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-size:13.5px;font-weight:600;border-bottom:1px solid var(--muted)}
+.dchip svg{width:14px;height:14px;color:var(--muted)}
+.note{font-size:12.5px;color:var(--muted);align-self:center;margin:10px 0}
+.sc{flex:none;padding:10px 16px 16px}
+.solo .sc{padding:10px 32px 20px}
+.send{width:32px;height:32px;border-radius:50%;border:0;background:var(--act);color:#fff;display:grid;place-items:center}
+.send:disabled{background:#33312C;color:var(--muted)}
+/* documents */
+.mail{max-width:600px;margin:0 auto;font-size:15px;line-height:1.6}
+.mail .hd{display:grid;grid-template-columns:64px 1fr;gap:6px 12px;font-size:13.5px;padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:18px}
+.mail .hd span{color:var(--muted)}
+.mail p+p{margin-top:12px}
+.mail h1,.notes h1{font-size:28px;font-weight:700;line-height:1.15;margin-bottom:6px}
+.notes{max-width:600px;margin:0 auto;font-size:15px;line-height:1.55}
+.notes .dt{font-size:13.5px;color:var(--muted);margin-bottom:18px}
+.notes h3{font-size:13px;font-weight:700;color:var(--muted);margin:24px 0 10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.notes ol{padding-left:20px}.notes li+li{margin-top:6px}
+/* briefing document */
+.doc{max-width:600px;margin:0 auto;padding:8px 0 24px}
+.doc h1{font-size:34px;font-weight:700;line-height:1.1}
+.doc .dt{font-size:14px;color:var(--muted);margin-top:6px}
+.doc .lede{font-size:16px;line-height:1.55;margin-top:18px}
+.doc h3{font-size:13px;font-weight:700;color:var(--muted);margin:30px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.glance{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:22px}
+.glance>div{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#121211}
+.glance .k{font-size:12px;color:var(--muted)}
+.glance .v{font-size:34px;font-weight:700;line-height:1;font-variation-settings:"wdth" 75,"opsz" 96;margin-top:6px}
+.glance .v small{font-size:14px;color:var(--muted);font-weight:600;font-variation-settings:normal;margin-left:3px}
+.day-strip{position:relative;height:56px;border:1px solid var(--line);border-radius:10px;background:#121211;overflow:hidden}
+.day-strip i{position:absolute;top:8px;bottom:22px;border-radius:5px;background:#3A3833}
+.day-strip i.cls{background:#8C897F}.day-strip i.fx{background:var(--ink)}
+.day-strip i.free{background:repeating-linear-gradient(135deg,#1E1D1A 0 6px,#24231F 6px 12px);border:1px dashed #57554F}
+.day-strip .now{position:absolute;top:0;bottom:0;width:2px;background:var(--act)}
+.hrs{position:absolute;left:0;right:0;bottom:4px;display:flex;justify-content:space-between;padding:0 8px;font-size:11px;color:var(--muted)}
+.legend{display:flex;gap:16px;font-size:12.5px;color:var(--muted);margin-top:8px}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:3px;background:var(--c)}
+.ev{display:grid;grid-template-columns:96px 1fr auto;gap:12px;padding:9px 0;font-size:14px;border-top:1px solid var(--line)}
+.ev:first-of-type{border-top:0}
+.ev .t{color:var(--muted);font-variant-numeric:tabular-nums}
+.ev small{color:var(--muted);font-size:12.5px}
+.due-chip{font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:6px;padding:2px 7px;white-space:nowrap}
+.due-chip.soon{background:var(--ink);color:var(--ground);border-color:var(--ink)}
+.news{display:grid;grid-template-columns:1fr auto;gap:4px 14px;padding:10px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.4}
+.news:first-of-type{border-top:0}
+.news small{grid-column:1;font-size:12.5px;color:var(--muted)}
+.news .src{grid-row:1/3;grid-column:2;font-size:12px;color:var(--muted);align-self:center}
+.wx{display:flex;align-items:center;gap:18px;font-size:14px}
+.wx .v{font-size:40px;font-weight:700;font-variation-settings:"wdth" 75,"opsz" 96;line-height:1}
+.wx small{display:block;color:var(--muted);font-size:12.5px}
+.hourly{display:flex;gap:4px;align-items:flex-end;height:36px;margin-left:auto}
+.hourly i{width:14px;border-radius:2px 2px 0 0;background:#57554F}
+[hidden]{display:none!important}
+</style></head>
+<body>
+<header>
+ <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+ <div class="mark">BT</div>
+ <nav class="tabs"><a href="../home/home.html">Home</a><a href="../inbox/inbox.html" class="on">Inbox <span class="n">3</span></a><a href="../nav/shell.html#chat">Chat</a><a href="../calendar/calendar.html">Calendar</a><a href="../focus/focus.html">Focus</a><a href="../projects/projects.html">Projects</a></nav>
+ <div class="status"><span>Mon 2:06 PM · 38°</span><span class="ok"><i></i>Firefly</span></div>
+</header>
+<div class="app" id="app">
+ <div class="feedwrap">
+  <div class="ftb"><h1>Inbox</h1><div class="chips" id="chips" role="tablist" aria-label="Filter"></div>
+   <label class="search"><svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input id="q" placeholder="Search Inbox" aria-label="Search Inbox"></label></div>
+  <div class="feed" id="feed"><div class="col" id="col"></div></div>
+  <div class="fc"><div class="col"><form class="cmp" id="cf"><button type="button" class="x" aria-label="Attach"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button><input id="msg" placeholder="Message BT" aria-label="Message BT" autocomplete="off"><button class="send" id="sendB" aria-label="Send" disabled><svg class="i" viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></button></form>
+   <p>Each new topic is its own conversation and also appears in Chat. Reply to a message to talk about just that one.</p></div></div>
+ </div>
+ 
+</div>
+<div class="ov" id="ov" hidden></div>
+<script>
+const $=id=>document.getElementById(id);
+const IC={
+ reply:'<svg class="i" viewBox="0 0 16 16"><path d="M6.5 4L2.5 8l4 4M3 8h6.5a4 4 0 014 4v.5"/></svg>',
+ ck:'<svg class="i" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>',
+ ok:'<svg class="i ok" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M5.5 8.2l1.8 1.8 3.4-4"/></svg>',
+ warn:'<svg class="i warn" viewBox="0 0 16 16"><path d="M8 2.5l6 10.5H2zM8 6.5v3M8 11.5v.2"/></svg>',
+ x:'<svg class="i" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+ doc:'<svg class="i" viewBox="0 0 16 16"><path d="M4 2h6l3 3v9H4zM10 2v3h3M6 8h5M6 10.5h5"/></svg>',
+ undo:'<svg class="i" viewBox="0 0 16 16"><path d="M5 4L2 7l3 3M2.5 7H10a3.5 3.5 0 010 7H7"/></svg>',
+ send:'<svg class="i" viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg>',
+ clock:'<svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 5v3.2l2 1.3"/></svg>'};
+/* Feed items, oldest first. kind: brief | pitch | approval | review | note.  st: open | resolved */
+let ITEMS=[
+ {id:'eve',day:'Yesterday',kind:'brief',t:'Evening briefing',time:'9:00 PM',st:'resolved',
+  body:'<p>Four things moved forward today. Tomorrow starts with MATH 2554 at 9:30, and problem set 6 is due before it.</p>',
+  stats:[['Focused','3h 10m'],['Done','6',' tasks'],['Due tomorrow','1']]},
+ {id:'research',day:'Yesterday',kind:'pitch',t:'Interview research plan',time:'4:12 PM',st:'resolved',replies:2,undo:1,
+  body:'<p>Tariff Ninja has 4 interviews left. I drafted questions from the first 6. Want me to research the remaining importers on Firefly overnight?</p>',
+  log:[['Accept',['ok','Done. Ran on Firefly at 2:00 AM; notes are in Tariff Ninja.']]]},
+ {id:'cleanup',day:'Yesterday',kind:'review',t:'Calendar cleanup',time:'6:40 PM',st:'resolved',retry:1,
+  body:'<p>The Outlook import left 4 duplicate events. Want me to remove them?</p>',
+  log:[['Accept 4 changes',['warn','3 of 4 removed. "Gym" couldn\'t be removed: it was already deleted on your phone.']]]},
+ {id:'morning',day:'Today',kind:'brief',t:'Morning briefing',time:'7:00 AM',st:'resolved',read:'Read at 8:14 AM',
+  body:'<p>Good morning. A full day: two classes, a lab and the club meeting at 5:30. The lab report is due Wednesday, so today has one focus block for it.</p>',
+  stats:[['Events','4'],['Due this week','3'],['Free time','2h 50m']]},
+ {id:'gym0',day:'Today',kind:'pitch',t:'Gym on weekday mornings',time:'8:10 AM',st:'resolved',
+  body:'<p>You said you want to get back to the gym. Mon, Wed and Fri at 7:00 AM are open every week. Want me to add them?</p>',
+  log:[['Accept 3 changes',['clock','Held: your calendar changed before I added them. See my revision at 1:05 PM.']]]},
+ {id:'m1',kind:'me',day:'Today',time:'9:40 AM',st:'resolved',text:'Remind me to email the WayPave city contact this week'},
+ {id:'n1',kind:'note',t:'WayPave reminder',day:'Today',time:'9:40 AM',st:'resolved',body:'<p>Will do. I\'ll bring it up Wednesday at 10:45, right after your MATH lecture. Want me to draft the email too?</p>'},
+ {id:'m2',kind:'me',day:'Today',time:'9:41 AM',st:'resolved',text:'Yes please'},
+ {id:'n2',kind:'note',t:'WayPave email draft',day:'Today',time:'9:42 AM',st:'resolved',body:'<p>Drafted. It\'s short: the pilot recap, the three road reports from Dickson St, and a request for 20 minutes next week. I\'ll show it to you Wednesday.</p>'},
+ {id:'codex',day:'Today',kind:'approval',t:'Codex wants to run a command',time:'11:48 AM',st:'open',
+  body:'<p>Codex is working in <b>bt-assistant</b> and wants to run <code>make test SUITE=server</code> to check the approval queue change.</p>'},
+ {id:'review',day:'Today',kind:'review',t:'Weekly review: project statuses',time:'12:30 PM',st:'open',replies:1,
+  body:'<p>Weekly review: three projects look like they changed state. Confirm what\'s right and I\'ll leave the rest alone.</p>',
+  groups:[['Pause',[['WayPave → Paused','21 days with no activity',1],['Launchpad → Paused','Spark with no activity for 2 weeks',0]]],['Promote',[['Tariff Ninja → Building','6 of 10 interviews done and a prototype repo started',1]]]]},
+ {id:'gym',day:'Today',kind:'pitch',t:'Gym on weekday mornings (revised)',time:'1:05 PM',st:'open',replies:3,
+  body:'<p>Before I added the gym blocks, office hours landed on Wednesday at 7:00 AM. Here\'s the plan without Wednesday.</p>',
+  q:'Add these gym blocks?',rows:[['Gym','Mon, Fri 7:00 – 8:00 AM · iCloud · Personal',1],['Gym','Thu 7:30 – 8:30 AM · iCloud · Personal',1]]},
+ {id:'thu',day:'Today',kind:'pitch',t:'Thursday\'s class canceled',time:'1:52 PM',st:'open',
+  body:'<p>Your Thursday 9:30 MATH 2554 lecture is canceled. The professor posted it on Blackboard at 1:48 PM. That frees 9:30 to 10:45, before your 11:00 lab.</p><p>I\'d move your lab report study block into that gap, so Thursday afternoon stays open before Friday\'s quiz.</p>',
+  q:'Apply these to Thursday?',rows:[['Mark MATH 2554 lecture canceled','Thu 9:30 – 10:45 · University calendar',1],['Move "Study: lab report methods"','Thu 3:00 – 4:15 → 9:30 – 10:45 · iCloud · Study',1]]},
+];
+let THREADS={
+ thu:[],
+ gym:[['me','Can we skip Wednesdays? I have office hours some weeks.'],['bt','Sure. I moved Thursday to 7:30 so it clears your 9:30 class.'],['bt','Office hours were just added for Wednesday at 7:00, so the original plan wouldn\'t fit anyway. The revised plan is above.']],
+ review:[['me','Why Tariff Ninja?'],['bt','You started the tariff-ninja repo on Saturday and finished interview 6. Building means you\'re making the thing, not just exploring the idea.']],
+ research:[['me','Can you add the importer list from the last call?'],['bt','Added 14 importers to the notes in Tariff Ninja.']],
+ n1:[],n2:[],codex:[],cleanup:[],eve:[],morning:[],gym0:[]};
+const FILTERS=[['all','All'],['pitch','Pitches'],['approval','Approvals'],['brief','Briefings'],['resolved','Resolved']];
+let S={f:'all',q:'',open:null,mode:null};
+const set=p=>{S={...S,...p};render()};
+const matchF=(it,f)=>f==='all'?true:(it.kind==='me'||it.kind==='typing'||it.kind==='note')?false:f==='resolved'?it.st==='resolved':f==='pitch'?(it.kind==='pitch'||it.kind==='review'):it.kind===f;
+const inF=it=>matchF(it,S.f);
+/* counts show what still needs you, except Resolved */
+const countF=k=>ITEMS.filter(it=>matchF(it,k)&&(k==='resolved'||it.st==='open')).length;
+const TYPE={brief:'Briefing',pitch:'Pitch',approval:'Approval',review:'Review',note:'Note'};
+/* ---------- feed ---------- */
+const checks=(it,rows,base='')=>rows.map(([t,s,on],k)=>`<div class="row"><button class="cb" role="checkbox" aria-checked="${!!on}" data-ck="${it.id}:${base}${k}" aria-label="${t}">${IC.ck}</button><div>${t}<small>${s}</small></div></div>`).join('');
+const allRows=it=>it.rows?it.rows:it.groups.flatMap(g=>g[1]);
+const cardFoot=it=>{const r=allRows(it),n=r.filter(x=>x[2]).length;return `<div class="cfoot"><span class="n">${n} of ${r.length} selected</span><button class="btn flat" data-act="decline:${it.id}">Decline</button><button class="btn flat" data-reply="${it.id}">Ask questions</button><button class="btn p" data-act="accept:${it.id}"${n?'':' disabled'}>Accept ${n} change${n===1?'':'s'}</button></div>`};
+const log=it=>(it.log||[]).map(([me,[ic,txt]],k,a)=>`<div class="mine"><span>${me}</span></div><div class="bub res">${IC[ic]}<span>${txt}</span>${k<a.length-1?'':it.retry?`<button class="ghost" data-act="retry:${it.id}">Retry the failed one</button>`:it.undo?`<button class="ghost" data-act="undo:${it.id}">${IC.undo}Undo</button>`:''}</div>`).join('');
+const card=it=>{
+ if(it.kind==='brief')return `<div class="bp" data-brief="${it.id}" role="button" tabindex="0">${it.stats.map(([k,v,u])=>`<div><div class="k">${k}</div><div class="v">${v}${u?`<small>${u}</small>`:''}</div></div>`).join('')}<button class="btn">${IC.doc} Read briefing</button></div>`;
+ if(it.st==='resolved')return '';
+ if(it.kind==='approval')return `<div class="card"><div class="ch"><small>Permission</small><h3>Allow this command?</h3></div><div class="rows"><div class="row" style="grid-template-columns:1fr"><div><code style="font-family:ui-monospace,Menlo,monospace;font-size:13px">make test SUITE=server</code><small>Runs in ~/Documents/bt-assistant/server · reads files, no network</small></div></div></div>
+   <div class="cfoot"><span class="n">Codex is waiting</span><button class="btn flat" data-act="deny:${it.id}">Deny</button><button class="btn flat" data-act="always:${it.id}">Always allow in this project</button><button class="btn p" data-act="allow:${it.id}">Allow once</button></div></div>`;
+ if(it.groups){let k=0;return `<div class="card"><div class="ch"><small>Proposed changes</small><h3>Update these statuses?</h3></div><div class="rows">${it.groups.map(([h,rows])=>`<div class="grp-h">${h}</div>`+rows.map(([t,s,on])=>{const i=k++;return `<div class="row"><button class="cb" role="checkbox" aria-checked="${!!on}" data-ck="${it.id}:${i}" aria-label="${t}">${IC.ck}</button><div>${t}<small>${s}</small></div></div>`}).join('')).join('')}</div>${cardFoot(it)}</div>`}
+ return `<div class="card"><div class="ch"><small>Proposed changes</small><h3>${it.q}</h3></div><div class="rows">${checks(it,it.rows)}</div>${cardFoot(it)}</div>`};
+const esc=t=>t.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const item=it=>{
+ if(it.kind==='me')return `<div class="it"><div class="mine"><span>${esc(it.text)}</span></div></div>`;
+ if(it.kind==='typing')return `<div class="it"><div class="bub typing" aria-label="BT is typing"><i></i><i></i><i></i></div></div>`;
+ const c=card(it);
+ return `<article class="it ${S.open===it.id?'sel':''}" id="it-${it.id}" aria-label="${esc(it.t)}">
+ <div class="brow"><div class="bub ${c?'wide':''}">${it.body}${c}</div><button class="ghost hr" data-reply="${it.id}" aria-label="Reply to this message" title="Reply">${IC.reply}</button></div>${log(it)}
+ ${it.replies?`<div class="if"><button class="ghost rep" data-reply="${it.id}">${IC.reply}${it.replies} ${it.replies===1?'reply':'replies'}</button></div>`:''}</article>`};
+/* a time separator only after a 30-minute gap, like Messages */
+const mins=t=>{const [,h,m,ap]=t.match(/(\d+):(\d+) (AM|PM)/);return (h%12+(ap==='PM'?12:0))*60+ +m};
+const feed=()=>{const q=S.q.toLowerCase();let prev=null;
+ return ITEMS.filter(it=>inF(it)&&(!q||((it.t||'')+(it.body||it.text||'')).toLowerCase().includes(q))).map(it=>{if(!it.time)return item(it);const k=[it.day,mins(it.time)],gap=!prev||prev[0]!==k[0]||k[1]-prev[1]>=30;prev=k;return (gap?`<div class="sep">${it.day} <b>${it.time}</b></div>`:'')+item(it)}).join('')
+  ||`<p style="color:var(--muted);padding:40px 0;text-align:center">Nothing here.</p>`};
+/* ---------- side panel: thread or briefing ---------- */
+const SCHED=[['9:30 AM','MATH 2554 lecture','Kimpel 214','cls',9.5,10.75],['11:00 AM','CHEM 1123 lab','Chem 113','cls',11,13],['2:00 PM','Focus: lab report methods','Suggested by BT','fx',14,15.5],['5:30 PM','Club meeting','Union 507','',17.5,18.5]];
+const briefDoc=it=>{const x=h=>((h-8)/12*100).toFixed(2)+'%',w=(a,b)=>((b-a)/12*100).toFixed(2)+'%';
+ return `<div class="doc">
+  <h1>${it.id==='eve'?'Good evening.':'Good morning.'}</h1><div class="dt">Monday, December 21 · generated on Firefly at 7:00 AM</div>
+  <p class="lede">A full day: two classes, a lab and the club meeting at 5:30. The lab report is due Wednesday, so I left one focus block for it at 2:00.</p>
+  <div class="glance"><div><div class="k">Events</div><div class="v">4</div></div><div><div class="k">Due this week</div><div class="v">3</div></div><div><div class="k">Free time</div><div class="v">2:50<small>h</small></div></div><div><div class="k">Inbox</div><div class="v">3</div></div></div>
+  <h3>Today</h3>
+  <div class="day-strip" role="img" aria-label="Today from 8 AM to 8 PM">${SCHED.map(s=>`<i class="${s[3]}" style="left:${x(s[4])};width:${w(s[4],s[5])}"></i>`).join('')}<i class="free" style="left:${x(15.5)};width:${w(15.5,17.5)}"></i><span class="now" style="left:${x(14.1)}"></span><div class="hrs"><span>8</span><span>10</span><span>12</span><span>2</span><span>4</span><span>6</span><span>8</span></div></div>
+  <div class="legend"><span style="--c:#8C897F"><i></i>Class</span><span style="--c:var(--ink)"><i></i>Focus</span><span style="--c:#3A3833"><i></i>Event</span><span><i style="background:repeating-linear-gradient(135deg,#1E1D1A 0 3px,#3A3833 3px 6px)"></i>Free</span></div>
+  <div style="margin-top:10px">${SCHED.map(s=>`<div class="ev"><span class="t">${s[0]}</span><span>${s[1]}<br><small>${s[2]}</small></span><span></span></div>`).join('')}</div>
+  <h3>Deadlines</h3>
+  <div class="ev"><span class="t">CHEM 1123</span><span>Lab report<br><small>2 of 5 sections drafted</small></span><span class="due-chip soon">Wed 11:59 PM</span></div>
+  <div class="ev"><span class="t">MATH 2554</span><span>Problem set 6<br><small>3 of 8 problems done</small></span><span class="due-chip">Tue 9:00 AM</span></div>
+  <div class="ev"><span class="t">CHEM 1123</span><span>Quiz 9<br><small>Chapters 14–15</small></span><span class="due-chip">Fri</span></div>
+  <h3>Waiting on you</h3>
+  <div class="ev"><span class="t">Approval</span><span>Codex wants to run a command<br><small>bt-assistant · since 11:48 AM yesterday</small></span><span></span></div>
+  <div class="ev"><span class="t">Review</span><span>Weekly review: 3 project statuses</span><span></span></div>
+  <h3>News</h3>
+  <div class="news"><span>Senate committee advances de minimis import changes</span><small>Relevant to Tariff Ninja: small importers lose the duty-free threshold next year.</small><span class="src">Reuters</span></div>
+  <div class="news"><span>University extends spring registration to Jan 9</span><small>Your MATH 2564 hold clears after the final grade posts.</small><span class="src">UARK News</span></div>
+  <div class="news"><span>Swift 6.2 ships with faster incremental builds</span><small>Worth trying on the Mac 11 app target.</small><span class="src">Swift.org</span></div>
+  <h3>Weather</h3>
+  <div class="wx"><span class="v">38°</span><span>Clear, high of 47°<small>Rain after 9 PM. Bring a jacket for the club meeting.</small></span><span class="hourly" aria-label="Hourly temperature">${[30,34,38,42,45,47,46,43,40,38].map(t=>`<i style="height:${(t-26)*1.6}px"></i>`).join('')}</span></div></div>`};
+const mailDoc=()=>`<div class="mail"><h1>WayPave pilot follow-up</h1><div class="hd"><span>To</span><b>Dana Ruiz, Fayetteville Transportation</b><span>Subject</span><b>WayPave pilot: results and next step</b></div>
+ <p>Hi Dana,</p><p>Thanks again for letting us run the WayPave pilot on Dickson Street. Over four weeks, 61 residents filed 214 road reports, and three potholes were fixed within a week of being flagged.</p>
+ <p>The three reports that drew the most confirmations are attached, with photos and locations.</p><p>Could we have 20 minutes next week to talk about extending the pilot to the Square? Tuesday or Thursday afternoon works for me.</p><p>Best,<br>Cameron</p></div>`;
+const notesDoc=()=>`<div class="notes"><h1>Importer research</h1><div class="dt">Tariff Ninja · ran on Firefly, Dec 21 at 2:00 AM</div>
+ <p>Four interviews are left. These importers match the profile from the first six: under 20 employees, 10+ shipments a year, and at least one HTS code that changed this year.</p>
+ <h3>Best fits</h3><ol><li><b>Ozark Imports</b>, Springdale. Kitchenware from Vietnam; already booked for Thursday.</li><li><b>Northfork Outdoor</b>, Bentonville. Camping gear, 3 HTS changes this year.</li><li><b>Lark &amp; Loom</b>, Fayetteville. Textiles; owner posts about duty costs on LinkedIn.</li><li><b>Red Dirt Coffee Supply</b>, Rogers. Equipment imports, switched brokers in March.</li></ol>
+ <h3>Questions to add</h3><ol><li>Who checks the HTS code before a shipment books?</li><li>What did the last surprise duty bill cost you?</li></ol></div>`;
+const DOCS={morning:['Morning briefing · Dec 21',briefDoc],eve:['Evening briefing · Dec 20',briefDoc],n2:['WayPave pilot follow-up (draft)',mailDoc],research:['Importer research',notesDoc]};
+const sheet=it=>{const doc=DOCS[it.id],m=THREADS[it.id]||[],open=it.st==='open';
+ const chat=`<div class="cpane"><div class="cmsgs" id="cmsgs"><div class="sep" style="align-self:center;margin:4px 0 6px">${it.day} <b>${it.time}</b></div>
+  <div class="bub">${it.body}${it.kind==='brief'?'':card(it)}${doc?`<span class="dchip">${IC.doc}${doc[0]}</span>`:''}</div>${log(it)}
+  ${m.map(([w,t])=>w==='me'?`<div class="mine"><span>${esc(t)}</span></div>`:`<div class="bub">${t}</div>`).join('')}
+  ${m.length?'':`<p class="note">Your first reply adds this conversation to Chat.</p>`}</div>
+  <div class="sc"><form class="cmp" id="tf" data-id="${it.id}"><button type="button" class="x" aria-label="Attach"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button><input id="tmsg" placeholder="Reply to BT" aria-label="Reply to BT" autocomplete="off"><button class="send" id="tsend" aria-label="Send" disabled>${IC.send}</button></form></div></div>`;
+ return `<div class="sheet ${doc?'':'solo'}" role="dialog" aria-modal="true" aria-label="${esc(it.t)}"><div class="sh"><h2>${esc(it.t)}</h2><span class="stt ${open?'wait':'done'}">${open?'Waiting on you':it.kind==='brief'?(it.read||'Briefing'):'Done'}</span><span class="sp"></span><a href="../nav/shell.html#chat">Open in Chat</a><button class="x" id="close" aria-label="Close">${IC.x}</button></div>
+  <div class="sbody">${doc?`<div class="dpane"><div class="dh">${IC.doc}${doc[0]}<a href="#">Open</a></div><div class="dbody">${doc[1](it)}</div></div>`:''}${chat}</div></div>`};
+/* ---------- render + events ---------- */
+const render=()=>{
+ $('chips').innerHTML=FILTERS.map(([k,l])=>`<button role="tab" data-f="${k}" class="${S.f===k?'on':''}">${l}${countF(k)?`<span class="c">${countF(k)}</span>`:''}</button>`).join('');
+ $('col').innerHTML=feed();
+ const it=ITEMS.find(x=>x.id===S.open);
+ const ov=$('ov');ov.hidden=!it;ov.innerHTML=it?sheet(it):'';
+ if(it){const c=$('cmsgs');c.scrollTop=c.scrollHeight}
+};
+document.addEventListener('click',e=>{const t=e.target;
+ const f=t.closest('[data-f]');if(f)return set({f:f.dataset.f});
+ const r=t.closest('[data-reply]');if(r){e.preventDefault();return set({open:r.dataset.reply,mode:'thread'})}
+ const b=t.closest('[data-brief]');if(b)return set({open:b.dataset.brief,mode:'brief'});
+ if(t.closest('#close')||t.id==='ov')return set({open:null});
+ const ck=t.closest('[data-ck]');if(ck){const [id,k]=ck.dataset.ck.split(':');ITEMS=ITEMS.map(it=>{if(it.id!==id)return it;
+   if(it.rows)return {...it,rows:it.rows.map((x,i)=>i===+k?[x[0],x[1],x[2]?0:1]:x)};let n=0;return {...it,groups:it.groups.map(([h,rows])=>[h,rows.map(x=>n++===+k?[x[0],x[1],x[2]?0:1]:x)])}});return render()}
+ const a=t.closest('[data-act]');if(a){const [act,id]=a.dataset.act.split(':'),it=ITEMS.find(x=>x.id===id);
+  const n=it.rows||it.groups?allRows(it).filter(x=>x[2]).length:0,m=it.rows||it.groups?allRows(it).length:0;
+  const R={accept:[n===m?`Accept ${n===1?'':'all '}${n===1?'1 change':n+' changes'}`:`Accept ${n} of ${m}`,['ok',n===m?'Done. All changes applied.':`Done. ${n} of ${m} applied; I left the rest alone.`]],
+   decline:['Decline',['ok','Okay, nothing changed.']],allow:['Allow once',['ok','Tests passed: 212 in 41s. Codex is continuing.']],
+   always:['Always allow in this project',['ok','Saved. Tests passed: 212 in 41s.']],deny:['Deny',['ok','Codex was told no and stopped.']],
+   retry:['Retry the failed one',['ok','"Gym" was already gone, so there was nothing left to do. All 4 are done.']],undo:['Undo',['ok','Undone. I removed the research notes from Tariff Ninja.']]}[act];
+  ITEMS=ITEMS.map(x=>x.id===id?{...x,st:'resolved',log:[...(x.log||[]),R],retry:0,undo:act==='accept'}:x);render();
+  document.getElementById('it-'+id)?.scrollIntoView({block:'nearest'});return}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.open)set({open:null});
+ const b=e.target.closest('[data-brief]');if(b&&(e.key==='Enter'||e.key===' ')){e.preventDefault();set({open:b.dataset.brief,mode:'brief'})}});
+$('q').addEventListener('input',e=>set({q:e.target.value}));
+document.addEventListener('input',e=>{if(e.target.id==='tmsg')$('tsend').disabled=!e.target.value.trim()});
+document.addEventListener('submit',e=>{if(e.target.id!=='tf')return;e.preventDefault();const id=e.target.dataset.id,v=$('tmsg').value.trim();if(!v)return;
+ const add=msg=>{THREADS={...THREADS,[id]:[...(THREADS[id]||[]),msg]};ITEMS=ITEMS.map(x=>x.id===id?{...x,replies:(THREADS[id]||[]).length}:x);render();$('tmsg')?.focus()};
+ add(['me',v]);setTimeout(()=>add(['bt','Got it. I\'ll take that into account.']),900)});
+const toBottom=()=>{const fd=$('feed');fd.scrollTop=fd.scrollHeight};
+$('msg').addEventListener('input',e=>{$('sendB').disabled=!e.target.value.trim()});
+$('cf').addEventListener('submit',e=>{e.preventDefault();const v=$('msg').value.trim();if(!v)return;
+ $('msg').value='';$('sendB').disabled=true;
+ ITEMS=[...ITEMS,{id:'u'+ITEMS.length,kind:'me',day:'Today',time:'2:06 PM',st:'resolved',text:v},{id:'typing',kind:'typing'}];
+ S={...S,f:'all',q:''};$('q').value='';render();toBottom();
+ setTimeout(()=>{ITEMS=[...ITEMS.filter(x=>x.kind!=='typing'),{id:'n'+ITEMS.length,kind:'note',t:v,day:'Today',time:'2:06 PM',st:'resolved',
+  body:'<p>On it. I\'ll message you here when I have something. This conversation is in Chat too, if you want to keep going there.</p>'}];render();toBottom()},1100)});
+const u=new URLSearchParams(location.search);
+if(u.get('t'))S={...S,open:u.get('t'),mode:'thread'};if(u.get('b'))S={...S,open:u.get('b'),mode:'brief'};if(u.get('f'))S={...S,f:u.get('f')};
+render();
+if(u.get('act'))document.querySelector(`[data-act="${u.get('act')}"]`)?.click();
+const fd=$('feed');fd.scrollTop=fd.scrollHeight;/* newest at the bottom, like a chat */
+if(S.open)document.getElementById('it-'+S.open)?.scrollIntoView({block:'center'});
+if(u.get('act'))document.getElementById('it-'+u.get('act').split(':')[1])?.scrollIntoView({block:'center'});
+</script>
+</body></html>

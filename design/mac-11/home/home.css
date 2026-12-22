@@ -1,0 +1,62 @@
+/* BT Mac 11 · shared mockup styles · disposable prototype */
+@import url("../system/tokens.css");
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&display=swap");
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--faint:var(--strong)} /* colors come from ../system/tokens.css */
+html,body{width:1440px;height:900px;overflow:hidden;background:var(--ground);color:var(--ink);
+  font-family:"Bricolage Grotesque",sans-serif;font-variant-numeric:tabular-nums}
+::selection{background:var(--act);color:#fff}
+button{font:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* top bar (kept from "Now playing") */
+header{height:56px;display:flex;align-items:center;gap:28px;padding:0 28px;background:var(--bar);border-bottom:1px solid var(--line)}
+.mark{font-weight:800;font-size:18px;letter-spacing:.01em;margin-right:8px}
+.tabs{display:flex;gap:4px}
+.tabs a{font-size:14px;font-weight:600;color:var(--muted);padding:7px 13px;border-radius:8px;text-decoration:none;display:flex;gap:6px;align-items:center}
+.tabs a:hover{color:var(--ink)}
+.tabs a.on{background:var(--raise);color:var(--ink)}
+.tabs .n{font-size:11px;font-weight:700;color:var(--ink);background:var(--line);border-radius:8px;padding:1px 6px}
+.status{margin-left:auto;display:flex;align-items:center;gap:20px;font-size:13px;color:var(--muted)}
+.status .warn{color:var(--warn);display:flex;gap:7px;align-items:center}
+.status .ok{display:flex;gap:7px;align-items:center}
+.status .ok i{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.focus-pill{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:999px;padding:5px 12px 5px 10px}
+.focus-pill b{font-weight:700}
+
+main{padding:0 72px;height:844px;display:flex;flex-direction:column}
+
+/* lead row */
+.lead{display:grid;grid-template-columns:480px 1fr;gap:72px;padding:72px 0 56px;border-bottom:1px solid var(--line)}
+.big{display:flex;align-items:flex-end;gap:14px}
+.big .num{font-size:172px;font-weight:700;line-height:.78;letter-spacing:-.015em;font-variation-settings:"wdth" 75,"opsz" 96}
+.big .unit{font-size:44px;font-weight:600;color:var(--muted);font-variation-settings:"wdth" 80;line-height:1;padding-bottom:4px}
+.means{font-size:24px;font-weight:500;line-height:1.25;margin-top:20px;letter-spacing:-.01em}
+.means span{display:block;color:var(--muted)}
+.sections{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:22px}
+.sections div{font-size:12px;color:var(--muted)}
+.sections div::before{content:"";display:block;height:6px;border-radius:2px;background:var(--line);margin-bottom:8px}
+.sections div.done{color:var(--ink)}
+.sections div.done::before{background:var(--ink)}
+.sections div.next::before{background:repeating-linear-gradient(90deg,var(--ink) 0 3px,transparent 3px 6px)}
+.sections div.next{color:var(--ink)}
+
+.steps h2{font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1.15}
+.steps h2 span{color:var(--muted);font-weight:500}
+.step{display:grid;grid-template-columns:22px 1fr auto;gap:16px;align-items:center;padding:16px 0;border-bottom:1px solid var(--line)}
+.steps ol{list-style:none;margin-top:22px;border-top:1px solid var(--line)}
+.check{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--faint)}
+.check.live{border-color:var(--ink);background:conic-gradient(var(--ink) 0 80%,transparent 80%)}
+.step b{display:block;font-size:18px;font-weight:600}
+.step span{font-size:14px;color:var(--muted)}
+.btn{font-size:14px;font-weight:600;border-radius:9px;padding:9px 16px;border:1px solid var(--line);background:transparent;color:var(--ink);white-space:nowrap}
+.btn:hover{background:var(--raise)}
+.btn.p{background:var(--act-fill);border-color:var(--act-fill);color:#fff}
+.btn.p:hover{background:var(--act-hover)}
+.tag{font-size:13px;color:var(--muted)}
+
+/* composer */
+.compose{margin:auto 0 24px;display:flex;align-items:center;gap:14px;border:1px solid var(--line);border-radius:14px;padding:13px 16px;color:var(--muted);font-size:16px;background:#121211}
+.compose .model{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 10px}
+.compose .model i{width:14px;height:14px;border-radius:4px;background:#D97757;display:block}

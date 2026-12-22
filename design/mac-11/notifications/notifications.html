@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>BT · Notifications</title>
+<link rel="stylesheet" href="../home/home.css">
+<style>
+html,body{width:100%;height:100vh;min-width:1100px}
+body{display:grid;grid-template-columns:400px minmax(0,1fr)}
+/* left: the catalogue */
+.cat{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--ground)}
+.cat h1{font-size:22px;font-weight:700;padding:24px 24px 4px}
+.cat .lede{font-size:13.5px;color:var(--muted);padding:0 24px 16px;line-height:1.45}
+.list{flex:1;min-height:0;overflow:auto;padding:0 12px 16px}
+.ty{width:100%;text-align:left;font:inherit;color:var(--ink);background:none;border:1px solid transparent;border-radius:10px;padding:11px 12px;display:block}
+.ty+.ty{margin-top:2px}
+.ty:hover{background:#151514}
+.ty.on{background:var(--raise);border-color:#33312C}
+.ty b{display:block;font-size:14.5px;font-weight:700}
+.ty .w{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+.ty .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tag{font-size:11.5px;font-weight:600;border:1px solid #33312C;border-radius:6px;padding:2px 7px;color:var(--muted);white-space:nowrap}
+.tag.lvl{color:var(--warn);border-color:#4A3A1F}
+.tag.btn{color:var(--ink)}
+.cat .ft{border-top:1px solid var(--line);padding:12px 24px 16px;font-size:12.5px;color:var(--muted);line-height:1.45}
+/* right: a macOS desktop */
+.desk{position:relative;overflow:hidden;background:#1B2230}
+.mb{position:relative;z-index:2;height:26px;display:flex;align-items:center;gap:18px;padding:0 14px;background:rgba(20,20,22,.55);backdrop-filter:blur(20px);font-size:13px;font-weight:600;color:#EDEDED}
+.mb .r{margin-left:auto;display:flex;gap:16px;align-items:center;font-weight:500}
+.mb .bt{font-weight:800;font-size:11px;border:1.5px solid #EDEDED;border-radius:4px;padding:0 3px;line-height:14px}
+.mb .clk{cursor:default;padding:1px 6px;border-radius:5px}
+.mb .clk.on{background:rgba(255,255,255,.18)}
+/* banner, styled after macOS */
+.stack{position:absolute;z-index:3;top:38px;right:14px;width:356px;display:flex;flex-direction:column;gap:8px}
+.ban{position:relative;display:flex;gap:10px;padding:11px 12px;border-radius:18px;background:rgba(48,48,52,.72);backdrop-filter:blur(30px) saturate(1.4);border:1px solid rgba(255,255,255,.08);box-shadow:0 10px 30px rgba(0,0,0,.35);color:#F2F2F2;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;animation:in .28s ease}
+@keyframes in{from{transform:translateX(30px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.ban{animation:none}}
+.ban .ico{width:34px;height:34px;border-radius:8px;background:#F2EFE8;color:#0F0F0E;display:grid;place-items:center;font-family:"Bricolage Grotesque",system-ui;font-weight:800;font-size:13px;flex:none}
+.ban .tx{flex:1;min-width:0}
+.ban .top{display:flex;gap:8px;font-size:13px;font-weight:600}
+.ban .top .tm{margin-left:auto;font-weight:400;color:rgba(242,242,242,.6);font-size:12px}
+.ban .top .ts{font-size:11px;font-weight:600;color:#FFB340;letter-spacing:0}
+.ban .bd{font-size:13px;line-height:1.35;color:rgba(242,242,242,.88);margin-top:1px}
+.ban .acts{display:none;flex-direction:column;gap:1px;margin:-11px -12px -11px 6px;border-left:1px solid rgba(255,255,255,.1);width:112px;flex:none}
+.ban .acts button{flex:1;font:inherit;font-size:12.5px;font-weight:500;color:#F2F2F2;background:none;border:0;padding:0 10px}
+.ban .acts button+button{border-top:1px solid rgba(255,255,255,.1)}
+.ban .acts button:hover{background:rgba(255,255,255,.08)}
+.ban:hover .acts,.ban.hov .acts{display:flex}
+.ban .x{position:absolute;top:-6px;left:-6px;width:18px;height:18px;border-radius:50%;border:0;background:#5A5A5E;color:#fff;font-size:11px;display:none;place-items:center;padding:0}
+.ban:hover .x,.ban.hov .x{display:grid}
+.hint{position:absolute;z-index:3;right:14px;top:auto;font-size:12px;color:rgba(242,242,242,.55);width:356px;text-align:center}
+/* notification center */
+.nc{position:absolute;z-index:3;top:38px;right:14px;width:356px;display:flex;flex-direction:column;gap:10px}
+.nc h2{font-family:-apple-system,system-ui,sans-serif;font-size:13px;font-weight:600;color:rgba(242,242,242,.8);padding:0 6px}
+.grp{position:relative}
+.grp .ban{animation:none}
+.grp .under{height:8px;margin:0 10px;border-radius:0 0 14px 14px;background:rgba(48,48,52,.5)}
+.grp .lbl{font-family:-apple-system,system-ui,sans-serif;font-size:11.5px;color:rgba(242,242,242,.6);padding:4px 8px 0}
+/* bt in-app result */
+.res{position:absolute;z-index:3;left:50%;bottom:24px;transform:translateX(-50%);font-size:13px;background:#1A1917;border:1px solid #33312C;border-radius:10px;padding:8px 14px;color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+</style></head>
+<body>
+<aside class="cat">
+ <h1>Notifications</h1>
+ <p class="lede">Standard macOS banners. Hover a banner for its buttons; clicking the banner opens its subject in BT.</p>
+ <div class="list" id="list"></div>
+ <p class="ft">Routine banners wait during a focus session and arrive as one summary at the break. Priority banners come through quiet hours. Each type follows its setting in Settings › Notifications.</p>
+</aside>
+<section class="desk" id="desk">
+ <div class="mb"><span style="font-size:15px"></span><span>Finder</span><span style="font-weight:500">File</span><span style="font-weight:500">Edit</span><span style="font-weight:500">View</span>
+  <span class="r"><span class="bt">BT</span><span>38°</span><span class="clk" id="clk" role="button" tabindex="0" title="Notification Center">Mon Dec 21 2:06 PM</span></span></div>
+ <div id="stage"></div>
+</section>
+<script>
+const $=id=>document.getElementById(id);
+/* type: title, body, buttons, opens, when, level, group */
+const T=[
+ {k:'approval',name:'Approval',when:'An agent is waiting on you. Default: notification.',t:'Codex wants to run a command',b:'make test SUITE=server in bt-assistant',acts:['Allow once','Deny'],opens:'Inbox, on the approval',lvl:'Time sensitive',g:'Approvals',
+  res:{'Allow once':'Allowed. Codex is running the tests.','Deny':'Denied. Codex was told no and stopped.'}},
+ {k:'deadline',name:'Deadline',when:'Due within 24 hours. Default: priority.',t:'Lab report due tonight at 11:59 PM',b:'CHEM 1123 · 2 of 5 sections drafted',acts:['Remind me in 1 hour'],opens:'Calendar Day, on the deadline',lvl:'Time sensitive',g:'Deadlines',
+  res:{'Remind me in 1 hour':'BT will remind you at 3:06 PM.'}},
+ {k:'pitch',name:'Pitch',when:'Only if pitches are set to Notification. Default: badge only.',t:'Thursday\'s class canceled',b:'BT has a plan for the free time. 2 changes to review.',acts:[],opens:'Inbox, on the pitch',g:'Inbox'},
+ {k:'change',name:'Priority change',when:'Something today moved, within a few hours. Comes through quiet hours.',t:'MATH 2554 moved to Kimpel 102',b:'Starts in 40 minutes. Posted on Blackboard at 8:46 AM.',acts:[],opens:'Calendar Day, on the event',lvl:'Time sensitive',g:'Calendar'},
+ {k:'focus',name:'After focus',when:'One summary at the break instead of a burst.',t:'3 things came in while you focused',b:'An approval, a pitch and a reply from BT.',acts:[],opens:'Inbox, scrolled to the first one',g:'Inbox'},
+ {k:'source',name:'Source problem',when:'A source stopped syncing, so BT can\'t vouch for your schedule.',t:'University Outlook disconnected',b:'BT can\'t see class changes until you reconnect.',acts:['Reconnect…'],opens:'Settings › Integrations',g:'BT'},
+];
+let S={k:'approval',nc:false,res:null,gone:false};
+const set=p=>{S={...S,...p};render()};
+const ban=(x,o={})=>`<div class="ban ${o.hov?'hov':''}" data-open="${x.k}" role="button" tabindex="0" aria-label="${x.t}. Opens ${x.opens}">${o.nc?'':`<button class="x" data-x aria-label="Dismiss">✕</button>`}
+ <span class="ico">BT</span><div class="tx"><div class="top"><span>BT</span>${x.lvl?`<span class="ts">Time Sensitive</span>`:''}<span class="tm">${o.tm||'now'}</span></div><div style="font-size:13px;font-weight:600;margin-top:1px">${x.t}</div><div class="bd">${x.b}</div></div>
+ ${x.acts.length&&!o.nc?`<div class="acts">${x.acts.map(a=>`<button data-act="${x.k}|${a}">${a}</button>`).join('')}</div>`:''}</div>`;
+const NC=[['Approvals and deadlines',[['approval','2 min ago'],['deadline','12 min ago']]],['Inbox',[['focus','40 min ago'],['pitch','1 hr ago']]],['Briefings (delivered quietly)',[[{k:'brief',t:'Morning briefing is ready',b:'4 events, 3 things due this week.',acts:[],opens:'Inbox',g:'Briefings'},'7:00 AM']]]];
+const render=()=>{
+ $('list').innerHTML=T.map(x=>`<button class="ty ${S.k===x.k&&!S.nc?'on':''}" data-k="${x.k}"><b>${x.name}</b><span class="w">${x.when}</span><span class="tags">${x.lvl?`<span class="tag lvl">${x.lvl}</span>`:''}${x.acts.map(a=>`<span class="tag btn">${a}</span>`).join('')||'<span class="tag">No buttons</span>'}<span class="tag">Opens ${x.opens}</span></span></button>`).join('');
+ $('clk').classList.toggle('on',S.nc);
+ const x=T.find(y=>y.k===S.k);
+ $('stage').innerHTML=S.nc?`<div class="nc"><h2>Notification Center</h2>${NC.map(([h,items])=>`<div class="grp"><div class="lbl">${h}</div>${items.map(([k,tm],i)=>ban(typeof k==='string'?T.find(y=>y.k===k):k,{nc:1,tm})).slice(0,1).join('')}${items.length>1?`<div class="under"></div><div class="lbl">${items.length-1} more</div>`:''}</div>`).join('')}</div>`
+  :`${S.gone?'':`<div class="stack">${ban(x,{hov:new URLSearchParams(location.search).has('hover')})}</div>`}${S.res?`<div class="res">${S.res}</div>`:''}`;
+};
+document.addEventListener('click',e=>{const t=e.target;
+ const k=t.closest('[data-k]');if(k)return set({k:k.dataset.k,nc:false,res:null,gone:false});
+ if(t.closest('#clk'))return set({nc:!S.nc,res:null});
+ if(t.closest('[data-x]'))return set({gone:true,res:'Dismissed. It stays in Notification Center and Inbox.'});
+ const a=t.closest('[data-act]');if(a){const [kk,act]=a.dataset.act.split('|');const x=T.find(y=>y.k===kk);return set({gone:true,res:x.res?.[act]||'Opening Settings › Integrations…'})}
+ const o=t.closest('[data-open]');if(o){const x=T.find(y=>y.k===o.dataset.open)||{opens:'Inbox'};return set({gone:true,nc:false,res:`Opens BT: ${x.opens}`})}
+});
+document.addEventListener('keydown',e=>{const o=e.target.closest('[data-open],#clk');if(o&&(e.key==='Enter'||e.key===' ')){e.preventDefault();o.click()}});
+const u=new URLSearchParams(location.search);if(u.get('k'))S={...S,k:u.get('k')};if(u.has('nc'))S={...S,nc:true};
+render();
+</script>
+</body></html>

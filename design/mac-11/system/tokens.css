@@ -1,0 +1,54 @@
+/* BT Mac 11 design tokens. Source of truth for the SwiftUI build; mockups before stage 4 predate this file. */
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&display=swap");
+:root{
+  /* surfaces, back to front */
+  --bar:#0B0B0A;      /* title bar, menu bar extra */
+  --ground:#0F0F0E;   /* window background */
+  --panel:#141413;    /* grouped lists, cards, sheets, side panels */
+  --raise:#1A1917;    /* inputs, menus, selected rows, cards inside bubbles */
+  --bubble:#262522;   /* BT message bubble, hover on raise */
+  /* lines */
+  --line:#252420;     /* hairlines between rows and sections */
+  --edge:#33312C;     /* borders of controls, cards, composer */
+  --strong:#57554F;   /* unchecked checkbox, switch track off, neutral selection ring */
+  /* text */
+  --ink:#F2EFE8;      /* primary text, owner's bubble */
+  --muted:#8C897F;    /* secondary text, timestamps, meta (5.5:1 on ground, 5.3:1 on panel) */
+  --muted-b:#95928A;  /* secondary text inside a BT bubble (4.9:1; plain muted is 4.4:1 there) */
+  /* meaning */
+  --act:#3D6BFF;      /* pressable only: switch on, focus ring, selection, icons. Never small text on dark (4.3:1) */
+  --act-fill:#3866F7; /* primary button fill; white label 4.8:1 */
+  --act-hover:#2E5AE8;
+  --warn:#E9A53B;     /* needs attention, stale, time sensitive */
+  --ok:#5FBF7F;       /* ready, done, connected */
+  --suggest:#7D7A73;  /* BT proposal: dashed stroke over a hatch */
+
+  /* type: Bricolage Grotesque */
+  --t-hero:96px;   /* focus timer */
+  --t-display:56px;/* Home lead numerals */
+  --t-stat:34px;   /* stat numerals (wdth 75, opsz 96) */
+  --t-large:26px;  /* project name on detail */
+  --t-title:22px;  /* page and window titles */
+  --t-head:17px;   /* list item names, card titles */
+  --t-read:15px;   /* chat, bubbles, briefing, long reading */
+  --t-body:14px;   /* rows, forms, controls */
+  --t-meta:13px;   /* secondary lines, buttons, chips */
+  --t-small:12px;  /* timestamps, footnotes, tags */
+  --t-axis:11px;   /* chart and calendar axis labels only */
+
+  /* spacing: 4pt grid */
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;--s12:48px;
+
+  /* radii */
+  --r-s:6px;   /* tags, checkboxes, inline code */
+  --r-m:8px;   /* buttons, inputs, menus, tabs */
+  --r-l:12px;  /* grouped lists, cards, popovers, sheets */
+  --r-xl:20px; /* bubbles, composer */
+  --r-full:999px;
+
+  /* motion */
+  --m-fast:150ms; /* controls */
+  --m-panel:200ms;/* popovers, sheets */
+  --shadow-pop:0 16px 40px rgba(0,0,0,.5);
+}
+@media (prefers-reduced-motion:reduce){:root{--m-fast:0ms;--m-panel:0ms}}

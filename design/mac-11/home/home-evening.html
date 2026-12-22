@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>BT · Home · Evening</title>
+<link rel="stylesheet" href="home.css"><style>
+.band{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:28px -28px 0;flex:1;max-height:268px}
+.item{display:flex;flex-direction:column;justify-content:space-between;padding:22px 28px 24px;border-radius:14px;color:inherit;text-decoration:none;position:relative;transition:background .15s ease-out}
+.item+.item::before{content:"";position:absolute;left:0;top:22px;bottom:24px;width:1px;background:var(--line)}
+.item:hover{background:var(--raise)}
+.item:hover::before,.item:hover+.item::before{opacity:0}
+.item:focus-visible{outline:2px solid var(--act);outline-offset:-2px}
+.item .v{font-size:96px;font-weight:700;line-height:.82;letter-spacing:-.02em;font-variation-settings:"wdth" 75,"opsz" 96}
+.item .v small{font-size:24px;font-weight:600;color:var(--muted);letter-spacing:0;margin-left:8px;font-variation-settings:"wdth" 85}
+.item b{display:block;font-size:19px;font-weight:600;margin-top:14px}
+.go{position:absolute;right:24px;top:24px;color:var(--faint);transition:color .15s,transform .15s}
+.item:hover .go{color:var(--ink);transform:translate(2px,-2px)}
+/* focused */
+.item.focus{flex-direction:row;align-items:flex-start}
+.ring{width:196px;height:196px;margin:-6px -6px 0 auto;align-self:center;fill:none;stroke-width:20;stroke-linecap:butt}
+.ring .on{stroke:var(--ink)}.ring .off{stroke:var(--line)}
+.ring .live{stroke:var(--ink);animation:pulse 2s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.ring .live{animation:none}}
+.bars{display:grid;grid-template-columns:repeat(18,1fr);gap:4px;align-items:end;height:56px}
+.bars i{height:100%;border-radius:3px;background:var(--ink)}
+.bars i.o{background:var(--line)}
+.bars i.live{background:linear-gradient(to top,var(--ink) 60%,var(--line) 60%);animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.bars i.live{animation:none}}
+.scale{display:flex;justify-content:space-between;font-size:12px;color:var(--faint);margin-top:8px}
+/* inbox */
+.rows{border-top:1px solid var(--line)}
+.rows p{display:flex;gap:12px;align-items:center;font-size:15px;padding:10px 0;border-bottom:1px solid var(--line)}
+.rows svg{color:var(--muted)}
+/* latest */
+.latest{display:none}
+body.s-chat .latest.chat,body.s-job .latest.job,body.s-changes .latest.changes{display:flex}
+.quote{display:flex;gap:10px;align-items:center;font-size:15px;color:var(--muted);padding:10px 0;border-top:1px solid var(--line);white-space:nowrap;overflow:hidden}
+.quote span{overflow:hidden;text-overflow:ellipsis}
+.quote i{width:14px;height:14px;border-radius:4px;background:#D97757;flex:none}
+.jobbar{display:grid;grid-template-columns:repeat(15,1fr);gap:4px;height:28px}
+.jobbar i{border-radius:3px;background:var(--ink)}.jobbar i.o{background:var(--line)}
+.meta{font-size:13px;color:var(--faint);margin-top:8px}
+.proto{position:fixed;right:16px;top:66px;display:flex;gap:4px;background:#1A1917;border:1px dashed #57554F;border-radius:8px;padding:4px;font-size:12px}
+.proto button{background:none;border:0;color:var(--muted);padding:4px 8px;border-radius:5px}
+.proto button.on{background:var(--line);color:var(--ink)}
+
+.latest{display:flex}
+.daystrip{position:relative;height:30px;margin-top:24px;border-radius:4px;background:#161614}
+.daystrip i{position:absolute;top:0;bottom:0;border-radius:4px;background:#3A3833}
+.daystrip i.prop{background:repeating-linear-gradient(45deg,#4A4843 0 2px,transparent 2px 6px);outline:1px dashed #6A675F;outline-offset:-1px}
+.daystrip u{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--ink);border-radius:1px}
+.hours{position:relative;height:16px;margin-top:8px;font-size:12px;color:var(--faint)}
+.hours span{position:absolute;transform:translateX(-50%)}
+.hours span:first-child{transform:none}.hours span:last-child{transform:translateX(-100%)}
+.legend{display:flex;gap:18px;margin-top:10px;font-size:12px;color:var(--muted)}
+.legend em{font-style:normal;display:inline-flex;align-items:center;gap:6px}
+.legend em::before{content:"";width:10px;height:10px;border-radius:2px;background:#3A3833}
+.legend em.p::before{background:repeating-linear-gradient(45deg,#6A675F 0 2px,transparent 2px 5px)}
+.bseg{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.bseg div{font-size:12px;color:var(--muted)}
+.bseg div::before{content:"";display:block;height:28px;border-radius:3px;border:1.5px solid var(--line);margin-bottom:8px}
+.qrows p{font-size:15px;padding:9px 0;border-top:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+</style></head><body>
+<header>
+ <div class="mark">BT</div>
+ <nav class="tabs"><a href="../home/home.html" class="on">Home</a><a href="../inbox/inbox.html">Inbox <span class="n">1</span></a><a href="../nav/shell.html#chat">Chat</a><a href="../calendar/calendar.html">Calendar</a><a href="../focus/focus.html">Focus</a><a href="../projects/projects.html">Projects</a></nav>
+ <div class="status"><span class="warn"><svg class="i" viewBox="0 0 16 16"><path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.6v.1"/></svg>University Outlook not connected</span><span>Mon 8:40 PM · 29°</span><span class="ok"><i></i>Firefly</span></div>
+</header>
+<main>
+ <section class="lead">
+  <div>
+   <div class="big"><span class="num">12</span><span class="unit">hours</span></div>
+   <p class="means">until Problem set 6 is due <span>Tomorrow, 9:00 AM · MATH 2554</span></p>
+   <div class="sections" style="grid-template-columns:repeat(6,1fr)"><div class="done">P1</div><div class="done">P2</div><div class="done">P3</div><div class="done">P4</div><div class="next">P5</div><div>P6</div></div>
+  </div>
+  <div class="steps">
+   <h2>You have two free hours tonight. <span>Here's what's worth them.</span></h2>
+   <ol>
+    <li class="step"><span class="check"></span><div><b>Finish problems 5 and 6</b><span>MATH 2554 · about 50 min · due before your first class</span></div><button class="btn p">Start focus</button></li>
+    <li class="step"><span class="check"></span><div><b>Verify the Firefly HDD 2 backup</b><span>Blocks the Mac 11 cutover · project quiet for 6 days</span></div><button class="btn">Start focus</button></li>
+    <li class="step"><span class="check"></span><div><b>Read the interview research</b><span>Startup · BT drafted 9 questions this afternoon</span></div><button class="btn">Open</button></li>
+   </ol>
+  </div>
+ </section>
+ <section class="band">
+  <a class="item focus" href="#focus"><svg class="i go" viewBox="0 0 16 16"><path d="M5 11l6-6M6 5h5v5"/></svg><div><div class="v">3:20<small>of 3h</small></div><b>Focused</b></div><svg class="ring" viewBox="0 0 160 160" role="img" aria-label="3 hours 20 minutes, focus goal of 3 hours met"><path class="on" d="M81.08 18.01A62 62 0 0 1 100.19 21.38"/><path class="on" d="M102.22 22.12A62 62 0 0 1 119.02 31.82"/><path class="on" d="M120.68 33.21A62 62 0 0 1 133.14 48.07"/><path class="on" d="M134.23 49.94A62 62 0 0 1 140.86 68.17"/><path class="on" d="M141.24 70.30A62 62 0 0 1 141.24 89.70"/><path class="on" d="M140.86 91.83A62 62 0 0 1 134.23 110.06"/><path class="on" d="M133.14 111.93A62 62 0 0 1 120.68 126.79"/><path class="on" d="M119.02 128.18A62 62 0 0 1 102.22 137.88"/><path class="on" d="M100.19 138.62A62 62 0 0 1 81.08 141.99"/><path class="on" d="M78.92 141.99A62 62 0 0 1 59.81 138.62"/><path class="on" d="M57.78 137.88A62 62 0 0 1 40.98 128.18"/><path class="on" d="M39.32 126.79A62 62 0 0 1 26.86 111.93"/><path class="on" d="M25.77 110.06A62 62 0 0 1 19.14 91.83"/><path class="on" d="M18.76 89.70A62 62 0 0 1 18.76 70.30"/><path class="on" d="M19.14 68.17A62 62 0 0 1 25.77 49.94"/><path class="on" d="M26.86 48.07A62 62 0 0 1 39.32 33.21"/><path class="on" d="M40.98 31.82A62 62 0 0 1 57.78 22.12"/><path class="on" d="M59.81 21.38A62 62 0 0 1 78.92 18.01"/></svg></a>
+  <a class="item latest" href="#job"><svg class="i go" viewBox="0 0 16 16"><path d="M5 11l6-6M6 5h5v5"/></svg><div><div class="v">9<small>questions</small></div><b>Interview research finished</b></div>
+   <div class="qrows"><p>What did you try before you looked for a tool like this?</p><p>How do you track tariff changes for your products today?</p></div></a>
+  <a class="item" href="#inbox"><svg class="i go" viewBox="0 0 16 16"><path d="M5 11l6-6M6 5h5v5"/></svg><div><div class="v">1</div><b>Waiting in Inbox</b></div>
+   <div class="rows"><p><svg class="i" viewBox="0 0 16 16"><path d="M3 4.5l1.2 1.2L6.5 3.4M8.5 4.5h5M3 10.5l1.2 1.2 2.3-2.3M8.5 10.5h5"/></svg>Weekly review · 3 project status changes</p></div></a>
+ </section>
+ <div class="compose"><svg class="i" viewBox="0 0 16 16"><path d="M11 5l-5 5a1.4 1.4 0 002 2l5.5-5.5a3 3 0 00-4.2-4.2L3.8 7.8a4.5 4.5 0 006.4 6.4L14 10.4"/></svg>Ask BT, or tell it what you're starting…<span class="model"><i></i>Claude Opus · High</span></div>
+</main>
+</body></html>

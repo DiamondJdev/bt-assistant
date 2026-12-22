@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>BT · Settings</title>
+<link rel="stylesheet" href="../home/home.css">
+<style>
+html,body{width:100%;height:100vh;min-width:900px}
+body{display:grid;place-items:center;background:#070707}
+.win{width:min(960px,calc(100vw - 48px));height:min(700px,calc(100vh - 48px));display:grid;grid-template-columns:232px minmax(0,1fr);border:1px solid #33312C;border-radius:12px;overflow:hidden;background:var(--ground);box-shadow:0 30px 80px rgba(0,0,0,.7)}
+/* sidebar */
+.sb{background:#141413;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.tl{display:flex;gap:8px;padding:16px 16px 14px}.tl i{width:12px;height:12px;border-radius:50%}
+.tl i:nth-child(1){background:#FF5F57}.tl i:nth-child(2){background:#FEBC2E}.tl i:nth-child(3){background:#28C840}
+.find{margin:0 12px 10px;display:flex;align-items:center;gap:7px;height:30px;border-radius:8px;background:#1E1D1A;padding:0 9px;color:var(--muted)}
+.find input{flex:1;min-width:0;font:inherit;font-size:13px;color:var(--ink);background:none;border:0;outline:none}
+.find input::placeholder{color:var(--muted)}
+.nav{flex:1;min-height:0;overflow:auto;padding:0 8px 12px}
+.nav button{width:100%;display:flex;align-items:center;gap:10px;font:inherit;font-size:13.5px;font-weight:500;color:var(--ink);background:none;border:0;border-radius:7px;padding:6px 8px;text-align:left}
+.nav button:hover{background:#1E1D1A}
+.nav button.on{background:var(--raise);font-weight:600}
+.nav .ic{width:24px;height:24px;border-radius:6px;background:#2A2925;display:grid;place-items:center;flex:none}
+.nav .ic svg{width:14px;height:14px}
+.nav .dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.nav hr{border:0;border-top:1px solid var(--line);margin:8px 8px}
+/* content */
+.pane{min-height:0;overflow:auto;padding:22px 32px 40px}
+.pane h1{font-size:22px;font-weight:700;margin-bottom:18px}
+.grp{margin-bottom:22px}
+.gh{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;font-size:13px;font-weight:600;color:var(--muted);padding:0 4px 7px}
+.gh .cols{display:grid;grid-template-columns:repeat(3,62px);text-align:center;margin-right:10px}
+.box{border:1px solid var(--line);border-radius:10px;background:#121211}
+.row{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 14px;font-size:14px}
+.row+.row{border-top:1px solid var(--line)}
+.row .t{flex:1;min-width:0}
+.row small{display:block;font-size:12.5px;color:var(--muted);margin-top:1px;line-height:1.35}
+.row .v{color:var(--muted);font-size:13.5px;white-space:nowrap}
+.row .warn{color:var(--warn)}.row .ok{color:var(--ok)}
+.foot{font-size:12.5px;color:var(--muted);padding:7px 4px 0;line-height:1.45}
+.svc{width:26px;height:26px;border-radius:7px;background:#2A2925;display:grid;place-items:center;flex:none;font-size:11px;font-weight:800}
+.cols3{display:grid;grid-template-columns:repeat(3,62px);justify-items:center}
+/* controls */
+.sw{width:36px;height:21px;border-radius:999px;border:0;background:#3A3833;position:relative;flex:none;padding:0}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:17px;height:17px;border-radius:50%;background:#F2EFE8;transition:left .15s}
+.sw[aria-checked=true]{background:var(--act)}
+.sw[aria-checked=true]::after{left:17px}
+.sw:disabled{opacity:.35}
+.sw.lock{background:#57554F}
+@media (prefers-reduced-motion:reduce){.sw::after{transition:none}}
+.mn{font:inherit;font-size:13.5px;color:var(--ink);background:#1E1D1A;border:1px solid #33312C;border-radius:7px;padding:4px 26px 4px 10px;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5l3-3 3 3M5 9.5l3 3 3-3' fill='none' stroke='%238C897F' stroke-width='1.4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 7px center;background-size:12px}
+.btn{padding:5px 12px;font-size:13px}
+.lk{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.lk svg{width:12px;height:12px}
+.chip{font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:6px;padding:2px 7px;color:var(--muted);white-space:nowrap}
+.more{width:28px;height:28px;border:0;border-radius:7px;background:none;color:var(--muted);display:grid;place-items:center}
+.more:hover{background:var(--raise);color:var(--ink)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600}
+.pill i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.mem{font-size:14px}
+</style></head>
+<body>
+<div class="win" role="dialog" aria-label="Settings">
+ <aside class="sb"><div class="tl" aria-hidden="true"><i></i><i></i><i></i></div>
+  <label class="find"><svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input id="q" placeholder="Search" aria-label="Search settings"></label>
+  <nav class="nav" id="nav" aria-label="Settings sections"></nav></aside>
+ <main class="pane" id="pane"></main>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const P=d=>`<svg class="i" viewBox="0 0 16 16">${d}</svg>`;
+const ICO={general:P('<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4"/>'),
+ home:P('<path d="M2.5 7.5L8 3l5.5 4.5V13h-11z"/>'),providers:P('<path d="M3 4h10v6H3zM6 13h4M8 10v3"/>'),
+ integrations:P('<path d="M6 3.5v3M10 3.5v3M4.5 6.5h7v2a3.5 3.5 0 01-7 0zM8 12v2"/>'),permissions:P('<path d="M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/>'),
+ notifications:P('<path d="M4 11V7a4 4 0 018 0v4l1 1.5H3zM6.5 14h3"/>'),automations:P('<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.3"/>'),
+ memory:P('<path d="M5 3.5a2.5 2.5 0 015 0 2.5 2.5 0 012 4.5 2.5 2.5 0 01-2 4.5 2.5 2.5 0 01-5 0A2.5 2.5 0 013 8a2.5 2.5 0 012-4.5zM8 3v10"/>'),
+ skills:P('<path d="M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 11h4M11 9v4"/>'),backup:P('<path d="M3 5h10v8H3zM3 5l1.5-2h7L13 5M6.5 9h3"/>'),
+ developer:P('<path d="M5.5 5L2.5 8l3 3M10.5 5l3 3-3 3"/>')};
+const LOCK=P('<rect x="4" y="7" width="8" height="6" rx="1"/><path d="M6 7V5.5a2 2 0 014 0V7"/>');
+const MORE=P('<circle cx="4" cy="8" r=".8"/><circle cx="8" cy="8" r=".8"/><circle cx="12" cy="8" r=".8"/>');
+/* row helpers */
+let ON={};
+const sw=(k,def,o={})=>{const v=k in ON?ON[k]:def;return `<button class="sw ${o.lock?'lock':''}" role="switch" aria-checked="${v}" ${o.lock||o.off?'disabled':''} data-sw="${k}" aria-label="${o.label||k}" ${o.tip?`title="${o.tip}"`:''}></button>`};
+const mn=(opts,sel)=>`<select class="mn">${opts.map(o=>`<option ${o===sel?'selected':''}>${o}</option>`).join('')}</select>`;
+const row=(t,sub,ctl)=>`<div class="row"><div class="t">${t}${sub?`<small>${sub}</small>`:''}</div>${ctl||''}</div>`;
+const grp=(h,rows,foot,extra='')=>`<section class="grp">${h?`<div class="gh"><span>${h}</span>${extra}</div>`:''}<div class="box">${rows.join('')}</div>${foot?`<p class="foot">${foot}</p>`:''}</section>`;
+const locked=t=>`<span class="lk">${LOCK}${t}</span>`;
+/* sections */
+const S={
+ general:['General',()=>[
+  grp('',[row('Launch BT at login','Opens silently; BT keeps working in the menu bar.',sw('login',true)),
+   row('Show BT in the menu bar','',sw('menubar',true)),
+   row('Clicking the Dock icon opens',null,mn(['Home','Inbox','Chat'],'Home'))]),
+  grp('About you',[row('What BT calls you',null,'<span class="v">Cameron</span>'),
+   row('Time zone','Set automatically from your Mac',`<span class="v">Central (Fayetteville)</span>`)])]],
+ home:['Home schedule',()=>[
+  grp('When Home changes',[row('Morning','Briefing, schedule and projects',mn(['4:00 AM','5:00 AM','6:00 AM'],'5:00 AM')),
+   row('Afternoon','Remaining timeline and free time',mn(['11:00 AM','12:00 PM','1:00 PM'],'12:00 PM')),
+   row('Evening','Projects, time spent and tomorrow',mn(['4:00 PM','5:00 PM','6:00 PM'],'5:00 PM'))],'Home switches on time even if you haven\'t read the briefing.'),
+  grp('Briefings',[row('Morning briefing','Made on Firefly, even if your Mac is asleep',mn(['6:00 AM','6:30 AM','7:00 AM','7:30 AM'],'7:00 AM')),
+   row('Evening briefing',null,`${mn(['8:00 PM','9:00 PM','10:00 PM'],'9:00 PM')}${sw('evebrief',true,{label:'Evening briefing'})}`)])]],
+ providers:['Providers',()=>[
+  grp('Subscriptions',[row('<b>Claude</b>','Claude Max · signed in on Firefly',`<span class="pill ok"><i></i>Ready</span>`),
+   row('<b>ChatGPT</b>','Codex · signed out since Dec 18',`<button class="btn">Sign in…</button>`),
+   row('<b>Local model</b>','Qwen3 8B on Ollama · used for voice',`<span class="pill ok"><i></i>Ready</span>`)],'BT uses your subscriptions, never API keys.'),
+  grp('New conversations',[row('Default provider',null,mn(['Claude','ChatGPT'],'Claude')),
+   row('Default model',null,mn(['Claude Opus','Claude Sonnet'],'Claude Opus')),
+   row('Reasoning effort',null,mn(['Low','Medium','High'],'High')),
+   row('Fall back to the other provider','Only before any reply has started',sw('fallback',true))])]],
+ integrations:['Integrations',()=>{const C=['Read','Change','Watch'];
+  const svc=(ab,n,st,r,c,w,act)=>`<div class="row"><span class="svc">${ab}</span><div class="t">${n}<small>${st}</small></div>${act||`<div class="cols3">${[r,c,w].map((x,i)=>x===null?`<span class="lk" title="Not available">–</span>`:sw(n+C[i],x,{label:`${C[i]} ${n}`,lock:x==='lock'})).join('')}</div>`}</div>`;
+  return [grp('Services',[svc('iC','iCloud Calendar','3 calendars · synced 2 min ago',true,true,true),
+   svc('UO','University Outlook','<span class="warn">Not connected. BT can\'t see class changes from Outlook.</span>',0,0,0,`<button class="btn p">Connect…</button>`),
+   svc('G','Gmail','cameron@… · synced 4 min ago',true,null,true),
+   svc('Bb','Blackboard','4 courses · checked 15 min ago',true,null,true),
+   svc('Ob','Obsidian vault','~/Documents/Obsidian Vault',true,false,true),
+   svc('GH','GitHub','3 repositories',true,false,true)],'Calendar changes always wait for your approval, even with Change on. Gmail actions like sending and archiving aren\'t available yet.',`<span class="cols">${C.map(c=>`<span>${c}</span>`).join('')}</span>`)]}],
+ permissions:['Permissions',()=>[
+  grp('Always on',[row('Calendar changes need your approval','',locked('Required')),row('Temporary chats stay isolated','Nothing is remembered or shared with other chats',locked('Required')),
+   row('Skills and automations can\'t add permissions','',locked('Required'))]),
+  grp('Coding agents',[row('When Codex or Claude Code wants to run a command',null,mn(['Ask every time','Ask unless always allowed'],'Ask unless always allowed')),
+   row('<code style="font-family:ui-monospace,Menlo,monospace;font-size:13px">make test</code>','Always allowed in bt-assistant',`<button class="btn">Remove</button>`),
+   row('<code style="font-family:ui-monospace,Menlo,monospace;font-size:13px">npm run build</code>','Always allowed in portfolio-site',`<button class="btn">Remove</button>`)]),
+  grp('Folders BT can read',[row('~/Documents/bt-assistant','',`<button class="more" aria-label="More">${MORE}</button>`),row('~/Documents/Obsidian Vault','',`<button class="more" aria-label="More">${MORE}</button>`),
+   row('<span style="color:var(--muted)">Add folder…</span>','',`<button class="btn">Add…</button>`)])]],
+ notifications:['Notifications',()=>[
+  grp('Quiet hours',[row('Quiet hours',null,`<span class="v">11:00 PM – 7:00 AM</span>${sw('quiet',true,{label:'Quiet hours'})}`),
+   row('Let priority alerts through','A class canceled within the hour, an exam moved',sw('prio',true)),
+   row('Hold routine alerts during a focus session','They arrive together at your next break',sw('hold',true))],'BT never changes macOS Focus or other apps.'),
+  grp('How BT tells you',[row('Pitches',null,mn(['Silent','Badge','Notification'],'Badge')),row('Approvals',null,mn(['Badge','Notification','Priority'],'Notification')),
+   row('Briefings',null,mn(['Silent','Badge','Notification'],'Silent')),row('Deadlines within 24 hours',null,mn(['Notification','Priority'],'Priority')),row('Source problems','A calendar or class source stopped syncing',mn(['Badge','Notification'],'Notification'))])]],
+ automations:['Automations',()=>{const a=(n,when,where,on,last)=>row(`<b>${n}</b>`,`${when} · ${where} · ${last}`,`${sw('a'+n,on,{label:n})}<button class="more" aria-label="More for ${n}">${MORE}</button>`);
+  return [grp('',[a('Morning briefing','Daily at 7:00 AM','Firefly',true,'last ran today'),a('Email and calendar review','Nightly at 2:00 AM','Firefly',true,'last ran today'),
+   a('Weekly review','Sundays at 6:00 PM','Mac',true,'last ran yesterday'),a('Importer research','Weeknights at 1:00 AM','Firefly',false,'paused Dec 19')],'To add or change an automation, ask BT in Chat. Automations run with your current permissions.')]}],
+ memory:['Memory',()=>{const m=(t,src)=>row(`<span class="mem">${t}</span>`,src,`<button class="more" aria-label="Edit or delete">${MORE}</button>`);
+  return [grp('',[row('Save memories automatically','From regular chats, never temporary ones',sw('mem',true)),row('Memories saved',null,'<span class="v">214</span>')]),
+   grp('Recent',[m('Prefers 30-minute study blocks; longer ones get abandoned','From Chat · Dec 19'),m('Has office hours some Wednesdays at 7:00 AM','From Inbox · today'),
+    m('Tariff Ninja targets importers with under 20 employees','From Chat · Dec 16'),m('Doesn\'t want reminders about the gym on weekends','From Chat · Dec 12')],'Deleting a conversation keeps its memories. Delete a memory here to remove it.')]}],
+ skills:['Skills',()=>{const k=(n,d,on)=>row(`<b>${n}</b>`,d,sw('k'+n,on,{label:n}));
+  return [grp('',[row('Skills folder',null,'<span class="v">~/Library/BT/Skills</span><button class="btn">Change…</button>')]),
+   grp('Installed',[k('chem-lab-report','Formats CHEM 1123 lab reports from your notes',true),k('tariff-lookup','Finds HTS codes and duty rates',true),
+    k('obsidian-vault','Follows the vault\'s folder and Dataview rules',true),k('resume-tailor','Tailors your resume to a posting',false)],'BT picks skills by their description. Scripts in a skill run in a sandbox. To write a new skill, ask BT in Chat.')]}],
+ backup:['Backup and updates',()=>[
+  grp('Backup',[row('Last backup','<span class="warn">3 days ago. HDD 2 on Firefly was unavailable on Dec 19 and 20.</span>',`<button class="btn p">Back up now</button>`),
+   row('Back up nightly to',null,mn(['HDD 2 on Firefly','iCloud Drive'],'HDD 2 on Firefly')),row('Export all data…','Conversations, memories, tasks and settings',`<button class="btn">Export…</button>`)]),
+  grp('Updates',[row('BT for Mac','Version 11.0.2 · up to date','<button class="btn">Check now</button>'),row('BT on Firefly','Version 11.0.2 · updated Dec 17','<span class="pill ok"><i></i>Running</span>'),
+   row('Install updates automatically',null,sw('upd',true))])]],
+};
+const ORDER=['general','home','providers','integrations','permissions','notifications','automations','memory','skills','backup'];
+const WARN={integrations:1,backup:1};
+let cur=new URLSearchParams(location.search).get('s')||'general';
+const render=()=>{const q=$('q').value.trim().toLowerCase();
+ const show=ORDER.filter(k=>!q||S[k][0].toLowerCase().includes(q)||S[k][1]().join('').toLowerCase().replace(/<[^>]+>/g,'').includes(q));
+ $('nav').innerHTML=show.map(k=>`<button data-k="${k}" class="${k===cur?'on':''}" ${k===cur?'aria-current="page"':''}><span class="ic">${ICO[k]}</span>${S[k][0]}${WARN[k]?'<span class="dot" title="Needs attention"></span>':''}</button>`).join('')
+  +(q?'':`<hr><button data-k="developer" class="${cur==='developer'?'on':''}"><span class="ic">${ICO.developer}</span>Developer</button>`);
+ $('pane').innerHTML=cur==='developer'?`<h1>Developer</h1>${grp('',[row('Diagnostics','Timings and counts only, never message text',`<button class="btn">Open…</button>`),row('Server address',null,'<span class="v">firefly-pi.local:8765</span>')],'Only in BT Dev builds.')}`
+  :`<h1>${S[cur][0]}</h1>${S[cur][1]().join('')}`;
+};
+document.addEventListener('click',e=>{const n=e.target.closest('[data-k]');if(n){cur=n.dataset.k;render();$('pane').scrollTop=0;return}
+ const s=e.target.closest('[data-sw]');if(s&&!s.disabled){ON={...ON,[s.dataset.sw]:s.getAttribute('aria-checked')!=='true'};render()}});
+$('q').addEventListener('input',render);
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='f'){e.preventDefault();$('q').focus()}});
+render();
+</script>
+</body></html>

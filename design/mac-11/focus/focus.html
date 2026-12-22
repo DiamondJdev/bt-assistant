@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>BT · Focus</title>
+<link rel="stylesheet" href="../home/home.css">
+<style>
+html,body{width:100%;height:100vh;min-width:1000px}
+body{display:flex;flex-direction:column}
+header{padding-left:16px;flex:none}
+.lights{display:flex;gap:8px;margin-right:12px}.lights i{width:12px;height:12px;border-radius:50%}
+.lights i:nth-child(1){background:#FF5F57}.lights i:nth-child(2){background:#FEBC2E}.lights i:nth-child(3){background:#28C840}
+body:not(.s-running):not(.s-break) .focus-pill{display:none}
+.wrap{flex:1;min-height:0;display:flex}
+/* stage */
+.stage{flex:1;min-width:0;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 40px 72px;--R:min(54vh,40vw,540px)}
+.corner{position:absolute;top:18px;right:20px;display:flex;gap:6px}
+.icon{width:32px;height:32px;border:1px solid var(--line);border-radius:8px;display:grid;place-items:center;color:var(--muted);background:none}
+.icon:hover{background:var(--raise);color:var(--ink)}
+.dial{position:relative;width:var(--R);height:var(--R)}
+.dial svg{width:100%;height:100%;stroke-width:1.15;stroke-linecap:round;overflow:visible}
+.dial .on{stroke:var(--ink);stroke-opacity:.82}.dial .off{stroke:#34322E}
+.s-break .dial .on{stroke:var(--muted)}
+.lbl.pz{color:var(--ink)}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.dial .live{animation:none}}
+.face{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.num{font-size:calc(var(--R)*.25);font-weight:700;line-height:.9;font-variation-settings:"wdth" 75,"opsz" 96;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.s-break .num{color:var(--muted)}
+.lbl{font-size:15px;color:var(--muted);margin-top:10px}
+.pips{display:flex;gap:6px;margin-top:14px}
+.pips i{width:22px;height:4px;border-radius:2px;background:#2C2B27}
+.pips i.done{background:var(--ink)}.pips i.now{background:repeating-linear-gradient(90deg,var(--ink) 0 3px,transparent 3px 6px)}
+.under{text-align:center;margin-top:30px;max-width:640px}
+.task{font-size:30px;font-weight:700;line-height:1.15}
+.meta{font-size:15px;color:var(--muted);margin-top:8px}
+.ctrls{display:flex;gap:8px;justify-content:center;margin-top:24px}
+.ctrls .btn{min-width:96px}
+.held{margin-top:22px;display:inline-flex;gap:10px;align-items:center;font-size:14px;color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:8px 10px 8px 14px}
+.held b{color:var(--ink);font-weight:600}
+.held .btn{padding:5px 12px;font-size:13px}
+/* setup (idle) */
+.setup{width:min(560px,100%)}
+.setup h1{font-size:34px;font-weight:700;margin-bottom:6px}
+.setup .sub{font-size:15px;color:var(--muted);margin-bottom:28px}
+.row{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:16px;padding:14px 0;border-top:1px solid var(--line);font-size:15px}
+.row>span{color:var(--muted)}
+.row select{font:inherit;font-size:15px;font-weight:600;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:7px 10px;color-scheme:dark;width:100%}
+.steppers{display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:28px}
+.stp{flex-wrap:wrap}
+.stp small{flex-basis:100%;text-align:center}
+.stp{display:flex;align-items:center;gap:8px}
+.stp button{width:28px;height:28px;border-radius:7px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-size:16px;line-height:1}
+.stp button:hover{background:var(--raise)}
+.stp output{font-weight:700;font-size:18px;min-width:26px;text-align:center;font-variant-numeric:tabular-nums}
+.stp small{font-size:13px;color:var(--muted)}
+.ends{font-size:14px;color:var(--muted)}
+.go{display:flex;justify-content:space-between;align-items:center;padding-top:22px;border-top:1px solid var(--line)}
+.go .btn{min-width:120px}
+/* summary */
+.sum{text-align:center}
+.sum .big{display:flex;align-items:flex-end;justify-content:center;gap:10px}
+.sum .n{font-size:150px;font-weight:700;line-height:.85;font-variation-settings:"wdth" 75,"opsz" 96}
+.sum .u{font-size:44px;font-weight:600;color:var(--muted);font-variation-settings:"wdth" 80;padding-bottom:6px}
+.sum .line1{font-size:18px;margin-top:20px}
+.facts{display:flex;gap:44px;justify-content:center;margin-top:30px;padding-top:24px;border-top:1px solid var(--line)}
+.facts div{font-size:13px;color:var(--muted)}
+.facts b{display:block;font-size:26px;color:var(--ink);font-weight:700;font-variation-settings:"wdth" 85;margin-bottom:2px}
+.sum .ctrls{margin-top:30px}
+/* checklist column */
+.list{width:340px;flex:none;border-left:1px solid var(--line);display:flex;flex-direction:column;padding:22px 20px 20px;transition:opacity .2s}
+.list.hide{display:none}
+.lh{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.lh h2{font-size:17px;font-weight:700;flex:1}
+.lsub{font-size:13px;color:var(--muted);margin-bottom:14px}
+.items{list-style:none;flex:1;overflow:auto;border-top:1px solid var(--line)}
+.it{display:grid;grid-template-columns:22px 1fr auto;gap:12px;align-items:start;padding:12px 4px;border-bottom:1px solid var(--line);font-size:14.5px;line-height:1.35}
+.it .cb{width:19px;height:19px;border-radius:50%;border:1.5px solid #57554F;background:none;display:grid;place-items:center;color:transparent;margin-top:1px;padding:0}
+.it .cb svg{width:11px;height:11px}
+.it.done .cb{background:var(--ink);border-color:var(--ink);color:var(--ground)}
+.it.done .t{color:var(--muted);text-decoration:line-through}
+.it.cur .t{font-weight:700}
+.it.cur .cb{border-color:var(--ink)}
+.it small{display:block;font-size:12px;color:var(--muted);margin-top:2px;text-decoration:none}
+.it.sug{border:1px dashed #7D7A73;border-radius:9px;margin:8px 0;padding:10px 8px;background:repeating-linear-gradient(135deg,#141412 0 6px,#191816 6px 12px)}
+.it.sug .cb{border-style:dashed}
+.it .acts{display:flex;gap:4px}
+.mini{font:inherit;font-size:12px;font-weight:600;color:var(--ink);background:none;border:1px solid var(--line);border-radius:6px;padding:3px 8px}
+.mini:hover{background:var(--raise)}
+.add{display:flex;gap:8px;align-items:center;margin-top:12px;border:1px solid var(--line);border-radius:9px;padding:8px 10px;color:var(--muted)}
+.add input{flex:1;font:inherit;font-size:14px;color:var(--ink);background:none;border:0;outline:none}
+.add input::placeholder{color:var(--muted)}
+.kept{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.4}
+/* full screen (second display) */
+body.fs header,body.fs .proto{display:none}
+body.fs .stage{--R:min(64vh,46vw,720px)}
+body.fs .list{opacity:.45}body.fs .list:hover,body.fs .list:focus-within{opacity:1}
+body.fs .task{font-size:40px}
+/* states */
+.st{display:none}
+body.s-idle .st.idle,body.s-prepared .st.prepared,body.s-running .st.running,body.s-break .st.break,body.s-summary .st.summary{display:contents}
+body.s-idle .timer,body.s-summary .timer{display:none}
+.timer{display:flex;flex-direction:column;align-items:center}
+/* prototype switch */
+.proto{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;display:flex;align-items:center;gap:4px;background:#1A1917;border:1px dashed #57554F;border-radius:9px;padding:4px 4px 4px 10px;font-size:12px;color:var(--muted);z-index:9}
+.proto button{background:none;border:0;color:var(--muted);padding:5px 10px;border-radius:6px;font:inherit}
+.proto button.on{background:var(--line);color:var(--ink)}
+
+/* left column: hard stop and today's focus */
+.side{width:300px;flex:none;border-right:1px solid var(--line);display:flex;flex-direction:column;transition:opacity .2s}
+.side section{padding:22px 22px 24px}
+.side section+section{border-top:1px solid var(--line);margin-top:auto}
+.sh{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+.sh h2{font-size:15px;font-weight:700;flex:1}
+.sh-m{font-size:13px;color:var(--muted)}
+.sh-a{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--muted)}
+.sh-a:hover{background:var(--raise);color:var(--ink)}
+.hs-t{font-size:64px;font-weight:700;line-height:.9;font-variation-settings:"wdth" 75,"opsz" 96}
+.hs-t span{font-size:24px;color:var(--muted);font-variation-settings:"wdth" 85}
+.hs-w{font-size:15px;font-weight:600;margin-top:12px}
+.hs-in{font-size:14px;color:var(--muted);margin-top:3px}
+.hs-fit{font-size:13px;color:var(--muted);margin-top:14px;padding-top:12px;border-top:1px solid var(--line);line-height:1.45}
+.hs.late .hs-fit{color:var(--warn)}
+.ft-n{font-size:56px;font-weight:700;line-height:.9;font-variation-settings:"wdth" 75,"opsz" 96;margin-bottom:16px}
+.ft-bar{display:grid;grid-template-columns:repeat(18,1fr);gap:3px}
+.ft-bar i{height:18px;border-radius:2px;background:#2C2B27}
+.ft-bar i.on{background:var(--ink)}
+body.fs .side{opacity:.45}body.fs .side:hover{opacity:1}
+@media (max-width:1240px){.side{width:250px}.hs-t{font-size:52px}.ft-n{font-size:44px}}
+</style></head>
+<body class="s-running">
+<header>
+ <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+ <div class="mark">BT</div>
+ <nav class="tabs"><a href="../home/home.html">Home</a><a href="../inbox/inbox.html">Inbox <span class="n">3</span></a><a href="../nav/shell.html#chat">Chat</a><a href="../calendar/calendar.html">Calendar</a><a href="../focus/focus.html" class="on">Focus</a><a href="../projects/projects.html">Projects</a></nav>
+ <div class="status">
+  <span>Mon 2:06 PM · 38°</span><span class="ok"><i></i>Firefly</span>
+  <span class="focus-pill"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="9" r="5.5"/><path d="M8 6.5V9l1.6 1.4M6.5 1.8h3"/></svg><span id="pillLbl">Focus</span> <b id="pill">18:42</b></span>
+ </div>
+</header>
+<div class="wrap">
+ <aside class="side" id="side" aria-label="Today">
+  <section class="hs" id="hs">
+   <div class="sh"><h2>Hard stop</h2><a class="sh-a" title="Open in Calendar" aria-label="Open in Calendar"><svg class="i" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></svg></a></div>
+   <div class="hs-t">5:30 <span>PM</span></div>
+   <div class="hs-w">Club meeting · Union 507</div>
+   <div class="hs-in" id="hsIn">3h 24m from now</div>
+   <div class="hs-fit" id="hsFit">This session ends at 3:25 PM, 2h 5m before.</div>
+  </section>
+  <section class="ft">
+   <div class="sh"><h2>Focused today</h2><span class="sh-m">Goal 3h</span></div>
+   <div class="ft-n" id="ftN">1h 21m</div>
+   <div class="ft-bar" id="ftBar" role="img"></div>
+  </section>
+ </aside>
+ <main class="stage" id="stage">
+  <div class="corner">
+   <button class="icon" id="fsBtn" title="Full screen (⌃⌘F)" aria-label="Full screen"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+   <button class="icon" id="listBtn" title="Hide checklist" aria-label="Hide checklist"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 3h11v10h-11zM10 3v10"/></svg></button>
+  </div>
+
+  <!-- idle: set up a session -->
+  <div class="st idle"><div class="setup">
+   <h1>Start a focus session</h1>
+   <p class="sub">You've focused 50 minutes today. Pick what this one is for.</p>
+   <div class="row"><span>Project</span><select id="proj"><option>CHEM 1123 · Lab report</option><option>MATH 2554 · Problem set 6</option><option>BT</option><option>Startup</option></select></div>
+   <div class="row"><span>Timing</span><div class="steppers">
+    <div class="stp"><button data-s="w" data-d="-5" aria-label="Shorter work">−</button><output id="w">25</output><button data-s="w" data-d="5" aria-label="Longer work">+</button><small>min work</small></div>
+    <div class="stp"><button data-s="b" data-d="-1" aria-label="Shorter break">−</button><output id="b">5</output><button data-s="b" data-d="1" aria-label="Longer break">+</button><small>min break</small></div>
+    <div class="stp"><button data-s="n" data-d="-1" aria-label="Fewer intervals">−</button><output id="n">4</output><button data-s="n" data-d="1" aria-label="More intervals">+</button><small>intervals</small></div>
+   </div></div>
+   <div class="go"><span class="ends" id="ends">1h 40m of focus · ends around 4:01 PM</span><button class="btn p" data-to="running">Start</button></div>
+  </div></div>
+
+  <!-- prepared / running / break share the dial -->
+  <div class="timer">
+   <div class="dial"><svg viewBox="0 0 400 400" id="ring" role="img" aria-label=""></svg>
+    <div class="face"><div class="num" id="num">18:42</div><div class="lbl" id="lbl">of 25:00 · interval 2 of 4</div><div class="pips" id="pips"></div></div></div>
+   <div class="under">
+    <div class="st prepared"><div class="task">Write the methods section</div><div class="meta">Ready · prepared from chat at 1:40 PM · 4 × 25 min, 5 min breaks · ends around 4:01 PM</div>
+     <div class="ctrls"><button class="btn" data-to="idle">Edit</button><button class="btn p" data-to="running">Start</button></div></div>
+    <div class="st running"><div class="task" id="curTask">Write the methods section</div><div class="meta" id="runMeta">CHEM 1123 · break at 2:25 PM</div>
+     <div class="ctrls"><button class="btn" id="pause">Pause</button><button class="btn" data-plus title="Add 5 minutes to this interval">+5 min</button><button class="btn" data-to="summary">End session</button></div></div>
+    <div class="st break"><div class="task">Break</div><div class="meta">Next: <span id="nextTask">Describe the titration setup</span> · interval 3 starts at 2:30 PM</div>
+     <div class="held"><span>Held while you focused: <b>1 pitch, 1 message</b></span><button class="btn">Review</button></div>
+     <div class="ctrls"><button class="btn" data-to="running">Skip break</button><button class="btn" data-plus title="Add 5 minutes to this break">+5 min</button><button class="btn" data-to="summary">End session</button></div></div>
+   </div>
+  </div>
+
+  <!-- summary -->
+  <div class="st summary"><div class="sum">
+   <div class="big"><span class="n">1:40</span><span class="u">focused</span></div>
+   <div class="line1">4 of 4 intervals on CHEM 1123 · Lab report</div>
+   <div class="facts"><div><b id="doneN">2 of 5</b>tasks done</div><div><b>1:30 – 3:25 PM</b>session</div></div>
+   <div class="ctrls"><button class="btn" data-to="idle">Done</button><button class="btn" data-to="running">Another round</button><button class="btn">Ask BT to schedule the rest</button></div>
+  </div></div>
+ </main>
+
+ <aside class="list" id="list" aria-label="Checklist">
+  <div class="lh"><h2>CHEM 1123 · Lab report</h2></div>
+  <p class="lsub" id="lsub">2 of 5 done</p>
+  <ul class="items" id="items"></ul>
+  <label class="add"><svg class="i" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg><input id="newItem" placeholder="Add a task"></label>
+  <p class="kept">Unfinished tasks stay with this project until tonight.</p>
+ </aside>
+</div>
+<div class="proto" aria-label="Prototype only">State
+ <button data-s="idle">Idle</button><button data-s="prepared">Prepared</button><button data-s="running" class="on">Running</button><button data-s="break">Break</button><button data-s="summary">Summary</button><button id="fsProto">Full screen</button></div>
+<script>
+const body=document.body,$=id=>document.getElementById(id);
+const CK='<svg class="i" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+let ITEMS=[
+ {t:'Outline the methods section',done:1},
+ {t:'Write the methods section'},
+ {t:'Describe the titration setup'},
+ {t:'Make Table 1 from the trial data',done:1},
+ {t:'Check significant figures in Table 1',sug:1,why:'From chat: the rubric takes points off for sig figs'},
+];
+let left=18*60+42,total=25*60,paused=false;
+/* line ring: thin twisted strokes around a slowly turning, slightly uneven loop.
+   Bright strokes are the time left, so the ring drains with the number. */
+const N=150,TW=.42;let phase=0;
+const ringLines=frac=>{let h='';const lit=Math.round(N*frac);
+ for(let k=0;k<N;k++){const a=k/N*2*Math.PI,f=1+.045*Math.sin(3*a+phase)+.02*Math.sin(2*a-phase*.6),r1=142*f,r2=190*f;
+  const x1=200+r1*Math.sin(a),y1=200-r1*Math.cos(a),x2=200+r2*Math.sin(a+TW),y2=200-r2*Math.cos(a+TW);
+  h+=`<line class="${k<N-lit?'off':'on'}" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`}
+ $('ring').innerHTML=h};
+const REDUCE=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const mmss=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+const pips=(n,done,now)=>$('pips').innerHTML=Array.from({length:n},(_,k)=>`<i class="${k<done?'done':k===now?'now':''}"></i>`).join('');
+let brk=3*60+12,brkTot=5*60,done=50*60+25*60;const NOW=14*60+6;let STOP=17*60+30;
+const clock=m=>{m=Math.round(m);const h=Math.floor(m/60)%24,mm=m%60;return `${((h+11)%12)+1}:${String(mm).padStart(2,'0')} ${h>=12?'PM':'AM'}`};
+const dur=m=>{m=Math.round(m);return `${Math.floor(m/60)?Math.floor(m/60)+'h ':''}${m%60}m`};
+const side=()=>{const s=body.className.match(/s-(\w+)/)[1],el=total-left,today=(s==='running'?done+el:s==='break'?done+1500:s==='summary'?150*60:50*60)/60;
+ $('ftN').textContent=dur(today);const lit=Math.min(18,Math.round(today/180*18));$('ftBar').innerHTML=Array.from({length:18},(_,k)=>`<i class="${k<lit?'on':''}"></i>`).join('');$('ftBar').setAttribute('aria-label',`${dur(today)} of a 3 hour goal`);
+ const sessEnd=s==='idle'||s==='prepared'?NOW+115:NOW+(s==='break'?brk/60+25+5+25:left/60+5+25+5+25),gap=STOP-sessEnd;
+ $('hsIn').textContent=`${dur(STOP-NOW)} from now`;
+ $('hsFit').hidden=s==='summary';$('hsFit').textContent=gap>=0?`This session ends at ${clock(sessEnd)}, ${dur(gap)} before.`:`This session runs ${dur(-gap)} past it. End by ${clock(STOP-15)} to make it.`;
+ $('hs').classList.toggle('late',gap<0);
+ $('runMeta').textContent=`CHEM 1123 · break at ${clock(NOW+left/60)}`};
+const paint=()=>{const s=body.className.match(/s-(\w+)/)[1];
+ if(s==='prepared'){ringLines(1);$('num').textContent='25:00';$('lbl').textContent='4 intervals · 5 min breaks';pips(4,0,-1)}
+ if(s==='running'){ringLines(left/total);$('num').textContent=mmss(left);$('lbl').textContent=`${paused?'Paused · ':''}of ${mmss(total)} · interval 2 of 4`;$('lbl').classList.toggle('pz',paused);pips(4,1,1);$('pill').textContent=mmss(left);$('pillLbl').textContent='Focus'}
+ if(s==='break'){ringLines(brk/brkTot);$('num').textContent=mmss(brk);$('lbl').textContent=`of ${mmss(brkTot)} · break`;pips(4,2,-1);$('pill').textContent=mmss(brk);$('pillLbl').textContent='Break'}
+ $('ring').setAttribute('aria-label',$('num').textContent+' '+$('lbl').textContent);side()};
+document.addEventListener('click',e=>{if(!e.target.closest('[data-plus]'))return;if(body.classList.contains('s-break')){brk+=300;brkTot+=300}else{left+=300;total+=300}paint()});
+const items=()=>{const cur=ITEMS.findIndex(x=>!x.done&&!x.sug);
+ $('items').innerHTML=ITEMS.map((x,i)=>x.gone?'':`<li class="it ${x.done?'done':''} ${i===cur?'cur':''} ${x.sug?'sug':''}"><button class="cb" data-i="${i}" aria-label="${x.done?'Mark not done':'Mark done'}: ${x.t}"${x.sug?' disabled':''}>${CK}</button><span class="t">${x.t}${x.sug?`<small>Suggested by BT · ${x.why}</small>`:i===cur&&body.classList.contains('s-running')?'<small>Working on this now</small>':''}</span>${x.sug?`<span class="acts"><button class="mini" data-add="${i}">Add</button><button class="mini" data-no="${i}" aria-label="Dismiss suggestion">✕</button></span>`:'<span></span>'}</li>`).join('');
+ const real=ITEMS.filter(x=>!x.sug&&!x.gone),d=real.filter(x=>x.done).length;$('lsub').textContent=`${d} of ${real.length} done`;$('doneN').textContent=`${d} of ${real.length}`;
+ if(cur>=0)$('curTask').textContent=ITEMS[cur].t;const nx=ITEMS.findIndex((x,i)=>i>cur&&!x.done&&!x.sug);$('nextTask').textContent=nx>=0?ITEMS[nx].t:'wrap up'};
+$('items').addEventListener('click',e=>{const c=e.target.closest('[data-i]'),a=e.target.closest('[data-add]'),n=e.target.closest('[data-no]');
+ if(c){const i=+c.dataset.i;ITEMS=ITEMS.map((x,k)=>k===i?{...x,done:x.done?0:1}:x)}
+ if(a){const i=+a.dataset.add;ITEMS=ITEMS.map((x,k)=>k===i?{t:x.t}:x)}
+ if(n){const i=+n.dataset.no;ITEMS=ITEMS.map((x,k)=>k===i?{...x,gone:1}:x)}
+ items()});
+$('newItem').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim()){ITEMS=[...ITEMS.filter(x=>!x.sug),{t:e.target.value.trim()},...ITEMS.filter(x=>x.sug)];e.target.value='';items()}};
+const state=s=>{body.className=body.className.replace(/s-\w+/,'s-'+s);document.querySelectorAll('.proto [data-s]').forEach(b=>b.classList.toggle('on',b.dataset.s===s));paused=false;$('pause').textContent='Pause';paint();items()};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-to]');if(t)state(t.dataset.to);const p=e.target.closest('.proto [data-s]');if(p)state(p.dataset.s)});
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause';paint()};
+const fs=()=>body.classList.toggle('fs');$('fsBtn').onclick=fs;$('fsProto').onclick=fs;
+document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.metaKey&&e.key.toLowerCase()==='f'){e.preventDefault();fs()}if(e.key==='Escape')body.classList.remove('fs')});
+$('listBtn').onclick=()=>{const h=$('list').classList.toggle('hide');$('listBtn').setAttribute('aria-label',h?'Show checklist':'Hide checklist');$('listBtn').title=h?'Show checklist':'Hide checklist'};
+/* setup steppers */
+const S={w:25,b:5,n:4},LIM={w:[5,90],b:[1,30],n:[1,8]};
+document.querySelectorAll('.stp button').forEach(b=>b.onclick=()=>{const k=b.dataset.s;S[k]=Math.min(LIM[k][1],Math.max(LIM[k][0],S[k]+ +b.dataset.d));$(k).textContent=S[k];
+ const focus=S.w*S.n,end=14*60+6+focus+S.b*(S.n-1),h=Math.floor(end/60),m=end%60;$('ends').textContent=`${Math.floor(focus/60)?Math.floor(focus/60)+'h ':''}${focus%60?focus%60+'m':''} of focus · ends around ${((h+11)%12)+1}:${String(m).padStart(2,'0')} ${h>=12?'PM':'AM'}`});
+setInterval(()=>{if(!REDUCE)phase+=.004;if(body.classList.contains('s-running')&&!paused&&left>0)left--;if(body.classList.contains('s-break')&&brk>0)brk--;paint()},1000);
+const q=new URLSearchParams(location.search);state(q.get('s')||'running');if(q.has('late')){STOP=15*60+15;document.querySelector('.hs-t').innerHTML='3:15 <span>PM</span>';document.querySelector('.hs-w').textContent='MATH 2554 office hours · Kimpel 214';paint()}if(q.has('fs'))fs();
+</script>
+</body></html>
