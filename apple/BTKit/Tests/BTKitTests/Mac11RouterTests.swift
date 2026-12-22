@@ -115,13 +115,15 @@ import Testing
         #expect(Mac11StatusFacts(store: store, calendar: .failed("Calendar couldn’t save")).warning == "Calendar couldn’t save")
     }
 
-    @Test func hubStateFollowsTheServer() async {
+    @Test func hubStateFollowsTheServer() async throws {
         let api = FlakyAPI()
         let chat = ChatModel(makeAPI: { _ in api })
         let store = AppStore(clock: { [now] in now }, chat: chat, liveDataOnly: true)
         #expect(Mac11StatusFacts(store: store, calendar: .available).hub == .none)
         chat.serverAddress = "http://127.0.0.1:8081"
         #expect(Mac11StatusFacts(store: store, calendar: .available).hub == .checking(name: "Test hub"))
+        // Setting the address started a load; its late answer mustn't land on the checks below.
+        try await eventually { chat.isReachable == true }
         api.isUp = false
         await chat.checkConnection()
         #expect(Mac11StatusFacts(store: store, calendar: .available).hub == .offline(name: "Test hub"))
@@ -133,13 +135,14 @@ import Testing
     }
 
     /// A server that starts after BT must fill Chat, not only turn the status green.
-    @Test func chatReloadsWhenTheServerComesBack() async {
+    @Test func chatReloadsWhenTheServerComesBack() async throws {
         let api = FlakyAPI()
         api.isUp = false
         let chat = ChatModel(makeAPI: { _ in api })
         chat.serverAddress = "http://127.0.0.1:8081"
-        await chat.loadSessions()
-        #expect(chat.isReachable == false && chat.errorMessage != nil)
+        // Setting the address started a load. Let it fail before the server comes back.
+        try await eventually { chat.isReachable == false }
+        #expect(chat.errorMessage != nil)
         api.isUp = true
         await chat.checkConnection()
         #expect(chat.isReachable == true)
@@ -148,11 +151,13 @@ import Testing
     }
 
     /// The old server's late failure says nothing about the new one.
-    @Test func lateAnswerFromTheOldServerIsIgnored() async {
+    @Test func lateAnswerFromTheOldServerIsIgnored() async throws {
         let old = FlakyAPI(), new = FlakyAPI()
         old.isUp = false
         let chat = ChatModel(makeAPI: { $0.sessionsURL.port == 1 ? old : new })
         chat.serverAddress = "http://127.0.0.1:1"
+        // Let the load this started finish, so only the one below meets the hook.
+        try await eventually { chat.isReachable == false }
         old.beforeAnswer = { @MainActor in
             old.beforeAnswer = nil
             chat.serverAddress = "http://127.0.0.1:2"
