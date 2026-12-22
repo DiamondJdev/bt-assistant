@@ -62,7 +62,8 @@ final class DirectChannel {
             drop(socket)
         }
         switch try await exchange(.hello(profileID: profileID), on: socket) {
-        case .ready(profileID): isReady = true
+        // The connection may have gone since the answer came.
+        case .ready(profileID) where self.socket === socket: isReady = true
         case .error(let refusal):
             drop(socket)
             throw refusal

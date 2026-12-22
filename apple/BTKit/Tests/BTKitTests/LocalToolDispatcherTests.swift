@@ -60,8 +60,9 @@ import Testing
         let dispatcher = dispatcher()
         _ = dispatcher.begin(turnID: "t1")
         let call = Task { try await dispatcher.call(turnID: "t1", callID: "c1", name: Self.read, arguments: Self.range) }
-        await Task.yield()
-        dispatcher.granted = []
+        // Already waiting for the main actor when the call queues its tool behind it. A `Task.yield()` here
+        // would leave the main actor, and could come back after the tool ran.
+        Task { dispatcher.granted = [] }
         await #expect(throws: ToolError.self) { try await call.value }
         #expect(module.callCount == 0)
     }
