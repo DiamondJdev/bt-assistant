@@ -5,7 +5,9 @@ import Observation
 @Observable
 public final class CalendarModule: ToolModule {
     public let id = "calendar"
-    public let tools: [ToolDefinition] = [
+    public let tools: [ToolDefinition]
+
+    private static let allTools: [ToolDefinition] = [
         ToolDefinition(
             name: "calendar_list_events",
             description: "List events in a date range. Each result has its id, occurrence start, title, times, calendar, location, whether it repeats and whether it can be edited.",
@@ -80,6 +82,8 @@ public final class CalendarModule: ToolModule {
 
     public init(store: CalendarStore = CalendarStore(), now: @escaping @Sendable () -> Date = Date.init) {
         self.store = store
+        // Every calendar write needs approval, so this leaves a read-only store with just the reads.
+        tools = store.readOnly ? Self.allTools.filter { !$0.needsApproval } : Self.allTools
         self.now = now
     }
 

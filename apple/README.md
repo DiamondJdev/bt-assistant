@@ -13,7 +13,7 @@ From the repository root, build and launch with:
 ```sh
 xcodebuild -project apple/BT.xcodeproj -scheme BTMac -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath /tmp/bt-macos-build build
-open /tmp/bt-macos-build/Build/Products/Debug/BT.app
+open "/tmp/bt-macos-build/Build/Products/Debug/BT Dev.app"
 ```
 
 The app is sandboxed. BT asks for full calendar access the first time it launches. Pomodoro asks for permission to send notifications the first time a phase starts. It also asks to control Music (Automation) the first time it reads the playing track. The `com.apple.security.scripting-targets` entitlement limits it to Music's playback and library-read access groups. It requests outgoing network access to reach the BT server, and no microphone access yet.

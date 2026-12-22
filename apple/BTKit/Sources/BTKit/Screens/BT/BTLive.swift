@@ -176,10 +176,13 @@ struct BTOfflineNotice: View {
 struct BTServerAddressSync: ViewModifier {
     let chat: ChatModel?
     @AppStorage("serverAddress") private var serverAddress = ""
+    @AppStorage(RuntimeProfile.remoteHubKey) private var allowRemoteHub = false
 
     func body(content: Content) -> some View {
-        content.task(id: serverAddress) {
+        content.task(id: "\(allowRemoteHub) \(serverAddress)") {
             guard let chat else { return }
+            // BT Dev just lost permission for this server, so drop its open socket too.
+            if chat.serverAddress == serverAddress, chat.endpoints == nil { chat.startNewConversation() }
             if chat.serverAddress == serverAddress {
                 await chat.loadSessions()
                 return

@@ -292,12 +292,18 @@ public struct ChatTurn: Decodable, Identifiable, Equatable, Sendable {
 public struct ChatEndpoints: Equatable, Sendable {
     private let base: URLComponents
 
-    /// Nil unless the address is an `http` or `https` URL with a host.
+    /// Nil unless the address is an `http` or `https` URL with a host. BT Dev also refuses
+    /// servers that aren't on this Mac until the owner allows them in Settings.
     public init?(serverAddress: String) {
+        self.init(serverAddress: serverAddress, loopbackOnly: RuntimeProfile.loopbackOnly)
+    }
+
+    init?(serverAddress: String, loopbackOnly: Bool) {
         let trimmed = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var parts = URLComponents(string: trimmed),
               let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = parts.host, !host.isEmpty
+              let host = parts.host, !host.isEmpty,
+              !loopbackOnly || ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host.lowercased())
         else { return nil }
         parts.scheme = scheme
         while parts.path.hasSuffix("/") { parts.path.removeLast() }

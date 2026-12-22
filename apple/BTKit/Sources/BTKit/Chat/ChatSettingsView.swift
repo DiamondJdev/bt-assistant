@@ -4,18 +4,27 @@ import SwiftUI
 /// The BT server address, shared with the chat pane through `@AppStorage`.
 public struct ChatSettingsView: View {
     @AppStorage("serverAddress") private var serverAddress = ""
+    @AppStorage(RuntimeProfile.remoteHubKey) private var allowRemoteHub = false
+    private let isDev: Bool
 
-    public init() {}
+    public init(isDev: Bool = false) {
+        self.isDev = isDev
+    }
 
     public var body: some View {
         Form {
             TextField("Server address", text: $serverAddress, prompt: Text("https://bt.example.ts.net"))
                 .autocorrectionDisabled()
+            if isDev {
+                Toggle("Allow a server that isn't on this Mac", isOn: $allowRemoteHub)
+            }
             if let endpoints = ChatEndpoints(serverAddress: serverAddress) {
                 CodexSignInSection(api: URLSessionChatAPI(endpoints: endpoints))
                     .id(serverAddress)
             } else {
-                Text("Enter a full address starting with https://")
+                Text(isDev && !allowRemoteHub
+                    ? "BT Dev only connects to this Mac. Use an address like http://127.0.0.1:8081, or allow other servers above."
+                    : "Enter a full address starting with https://")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

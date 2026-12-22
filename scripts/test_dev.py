@@ -76,6 +76,47 @@ class DeveloperCommandsTests(unittest.TestCase):
                 diagnostics = [arg for arg in command if "-DBT_DIAGNOSTICS" in arg]
                 self.assertEqual(bool(diagnostics), mode == "profile")
 
+    def test_profiles_cannot_relaunch_production(self):
+        for mode in ("debug", "profile"):
+            self.assertEqual(self.wrapper.identity(mode), ("com.diamondjdev.bt.dev", "BT Dev.app"))
+        self.assertEqual(self.wrapper.identity("release"), ("com.diamondjdev.bt", "BT.app"))
+        # Production (11) and Dev (22) run at once: each mode sees and quits only its own app.
+        running = {"com.diamondjdev.bt": [11], "com.diamondjdev.bt.dev": [22]}
+        for mode in dev.MODES:
+            with self.subTest(mode=mode):
+                app = self.build_fixture(mode)
+                bundle_id = self.wrapper.identity(mode)[0]
+                pids = {key: list(value) for key, value in running.items()}
+                def fake_osascript(command, **kwargs):
+                    self.commands.append((command, kwargs))
+                    if command[0] != "osascript":
+                        return ""
+                    queried = [key for key in pids if f'"{key}"' in command[-1]]
+                    self.assertEqual(queried, [bundle_id])
+                    if ".terminate)" in command[-1]:
+                        pids[bundle_id] = []
+                    return dev.json.dumps(pids[bundle_id])
+                with patch.object(self.wrapper, "build", return_value=app), patch.object(self.wrapper, "mac_tools"), patch.object(self.wrapper, "run", side_effect=fake_osascript):
+                    self.wrapper.launch(mode, True)
+                self.assertEqual({key for key in pids if not pids[key]}, {bundle_id})
+
+    def test_every_build_sets_its_own_identity(self):
+        with patch.object(self.wrapper, "mac_tools"), patch.object(self.wrapper, "run", side_effect=self.fake_run):
+            for mode in dev.MODES:
+                self.wrapper.build(mode)
+                command = self.commands[-1][0]
+                bundle_id, filename = self.wrapper.identity(mode)
+                self.assertIn(f"BT_BUNDLE_ID={bundle_id}", command)
+                self.assertIn(f"BT_PRODUCT_NAME={Path(filename).stem}", command)
+                self.assertEqual(self.wrapper.app_path(mode).name, filename)
+                # PRODUCT_NAME on the command line would rename the BTKit package targets too.
+                self.assertFalse(any(arg.startswith("PRODUCT_") for arg in command))
+
+    def test_logs_cover_both_apps(self):
+        with patch.object(self.wrapper, "mac_tools"), patch.object(self.wrapper, "run", side_effect=self.fake_run):
+            self.wrapper.logs("")
+        self.assertIn('process == "BT Dev"', self.commands[-1][0][-1])
+
     def test_profile_and_release_never_share_build_products(self):
         self.assertNotEqual(self.wrapper.app_path("profile"), self.wrapper.app_path("release"))
 
