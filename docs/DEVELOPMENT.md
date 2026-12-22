@@ -51,7 +51,19 @@ macOS asks for Calendar access again after each rebuild that changes the app, be
 
 ## Companion runtime
 
-The Mac app will run Claude and Codex turns through its own copy of BT's Python code, without this repository or an installed Python. `make companion` builds that copy: a pinned arm64 CPython 3.14, the packages locked in `server/companion/uv.lock`, and `server/bt`. It leaves out the voice and local-model packages. The app doesn't include or start it yet.
+The Mac app will run Claude and Codex turns through its own copy of BT's Python code, without this repository or an installed Python. `make companion` builds that copy: a pinned arm64 CPython 3.14, the packages locked in `server/companion/uv.lock`, and `server/bt`. It leaves out the voice and local-model packages.
+
+Debug and profile builds copy the last `make companion` result into BT Dev and sign it there. Without one, BT Dev still builds, but it has no runtime. Release builds never include it. After you edit Python code that the runtime uses, run `make companion` again before `make run`, or BT Dev keeps the old copy.
+
+`CompanionProcess` in BTKit starts the runtime and always stops it, along with any process it started. The two exchange one JSON object per line; `server/tests/fixtures/companion/v1.json` has examples, and both test suites read it. Chat doesn't use the runtime yet, so a started turn ends as `unavailable`.
+
+To check it inside the app's sandbox, open Developer → Diagnostics… in BT Dev and press **Test runtime**. To run the Swift tests against the packaged copy too, run:
+
+```sh
+BT_COMPANION_DIR="$(make help | sed -n 's/^Artifacts: //p')/companion" make test FILTER=CompanionProcessTests
+```
+
+The sandbox stops the runtime from running CLIs installed outside the app, such as Homebrew's `claude`, and from listening on a port.
 
 The first run downloads Python (24 MB) and any packages uv hasn't cached. Python's checksum is checked on every run. `manifest.json` in the result records where Python came from, the lock's hash and the installed size.
 

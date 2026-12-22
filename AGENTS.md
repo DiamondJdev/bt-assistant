@@ -16,7 +16,7 @@ Paths below are relative to `server/`.
 | --- | --- |
 | `bt/main.py`, `bt/dev_entry.py`, `bt/config.py` | Startup and environment configuration |
 | `bt/gateway/` | HTTP API and route mounting |
-| `bt/companion/`, `companion/` | Entry point and locked packages of the Mac app's bundled text-only runtime; `scripts/package_companion.py` builds it |
+| `bt/companion/`, `companion/` | Entry point, pipe protocol (`wire.py`) and locked packages of the Mac app's bundled text-only runtime; `scripts/package_companion.py` builds it, BTKit's `Runtime/CompanionProcess.swift` runs it |
 | `bt/llm/provider.py` | Provider, session and event types |
 | `bt/llm/turns.py` | One chat turn: `prepare_turn`, `run_turn`, `answer_turn` |
 | `bt/llm/claude.py`, `bt/llm/ollama.py` | `ClaudeProvider` (Agent SDK) and `OllamaProvider` |
@@ -51,6 +51,8 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - BT Dev loses Calendar access after every rebuild that changes its signature, and macOS asks the owner again. Batch edits before relaunching.
 - EventKit gives an occurrence a new `calendarItemIdentifier` when it's edited alone (`.thisEvent`) and gives later occurrences a new one after a `.futureEvents` split. Find events again by identifier plus occurrence date after every save; never keep identifiers across edits.
 - The companion runtime has no Pipecat or `openai`. Anything `bt/llm/claude.py` or `bt/llm/codex.py` imports must not load them at import time; `python3 -B -m unittest scripts.test_package_companion` checks (`make test` doesn't run it).
+- BT Dev embeds whatever `make companion` last staged. Run it again after editing Python the runtime uses, or BT Dev runs the old copy.
+- BT's sandbox passes to the companion: it can't run Homebrew's `claude` or listen on a port, and with the hardened runtime its libraries load only if everything is signed by one Team ID.
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
 - `answer_turn` stores the reply and moves the provider's marker; callers must not add the `bt` turn again.
 - A direct turn stays open after its socket closes and after a restart, and web chat and voice see that conversation as busy until the same `profile_id` finishes or cancels it. Its `native_ref` stays in `direct_turns`, never `provider_refs`, or Firefly would try to resume a session that lives on the Mac.

@@ -69,6 +69,7 @@
 			buildPhases = (
 				B1000000000000000000000B /* Sources */,
 				B10000000000000000000005 /* Frameworks */,
+				B1000000000000000000001B /* Embed Companion */,
 			);
 			buildRules = (
 			);
@@ -111,6 +112,26 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		B1000000000000000000001B /* Embed Companion */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(BT_COMPANION_DIR)",
+			);
+			name = "Embed Companion";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/companion",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\ncompanion=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/companion\"\nrm -rf \"$companion\"\n# `make build` names the runtime. Release and plain Xcode builds have none.\n[ -n \"${BT_COMPANION_DIR:-}\" ] || exit 0\nmkdir -p \"$(dirname \"$companion\")\"\ncp -Rc \"$BT_COMPANION_DIR\" \"$companion\"\n# Xcode signs only the app itself, and only after this: nested code comes first.\nfind \"$companion\" -type f \\( -name \"*.so\" -o -name \"*.dylib\" -o -path \"*/bin/python3*\" \\) -print0 |\n  xargs -0 codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --timestamp=none\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		B1000000000000000000000B /* Sources */ = {

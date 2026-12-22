@@ -1,0 +1,16 @@
+{
+  "about": "Frames between the Mac app and its Python companion, one JSON object per line. The server and Swift tests both read this file. It is separate from direct/v1.json, which is the network contract with Firefly.",
+  "exchanges": [
+    {"name": "ready", "send": null, "receive": [{"v": 1, "type": "ready", "id": "", "body": {}}]},
+    {"name": "idle status", "send": {"v": 1, "type": "status", "id": "s1", "body": {}}, "receive": [{"v": 1, "type": "status", "id": "s1", "body": {"active": []}}]},
+    {"name": "start", "send": {"v": 1, "type": "start", "id": "t1", "body": {}}, "receive": [{"v": 1, "type": "ended", "id": "t1", "body": {"status": "failed", "code": "unavailable"}}]},
+    {"name": "interrupt after the end", "send": {"v": 1, "type": "interrupt", "id": "t1", "body": {}}, "receive": []},
+    {"name": "sign-in", "send": {"v": 1, "type": "auth", "id": "a1", "body": {}}, "receive": [{"v": 1, "type": "error", "id": "a1", "body": {"code": "unsupported"}}]},
+    {"name": "tool result", "send": {"v": 1, "type": "tool_result", "id": "c1", "body": {"content": "[]"}}, "receive": [{"v": 1, "type": "error", "id": "c1", "body": {"code": "unsupported"}}]},
+    {"name": "shutdown", "send": {"v": 1, "type": "shutdown", "id": "x", "body": {}}, "receive": []}
+  ],
+  "later": [
+    {"v": 1, "type": "delta", "id": "t1", "body": {"text": "Olá"}},
+    {"v": 1, "type": "tool_request", "id": "c1", "body": {"turn": "t1", "name": "calendar_list_events", "arguments": {}}}
+  ]
+}
