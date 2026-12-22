@@ -33,6 +33,14 @@ Each mode builds into its own derived-data folder, so switching modes never over
 
 Running from Xcode's Run button uses Debug, so it opens BT Dev with diagnostics. Xcode's Profile action uses plain Release; for Instruments, build with `make build MODE=profile` and choose that app as the target.
 
+### Release eligibility
+
+Run `scripts/check_mac_release.py` with a local `vMAJOR.MINOR.PATCH` tag on trusted production main history. The [release check](research/mac-11/phase-1-inventory.md#local-release-check) lists the arguments. It reads the built app and verifies signatures without launching it.
+
+The Task 8 dry run used an isolated `v0.1.0` tag at `d2c154c` and local builds stamped with that SHA. Debug contained Diagnostics symbols and used the BT Dev bundle ID. Release used the production bundle ID and sandbox entitlement and omitted Diagnostics. Both bundles passed strict signature verification with ad hoc signatures. The tagged Release check exited 1 because `Contents/Resources/companion` was missing. The branch check rejected the ref, and the tagged Debug check rejected its bundle ID and mode.
+
+Release uses an ad hoc hardened signature with no Team ID. A strict signature check can pass on that local build. R12 still needs distribution signing, a release companion with matching Team IDs on its native code, and an installed runtime check under the production sandbox. Use a clean build of the tagged commit for release eligibility.
+
 ## BT Dev
 
 Debug and profile builds are a separate app, BT Dev (`com.diamondjdev.bt.dev`), which can run beside the installed BT:
@@ -50,6 +58,14 @@ The app stops at launch if its bundle ID and build mode disagree.
 `make server` starts a hub with its own state in `~/.bt-dev` (database, memory, and Claude and Codex working folders). It reads `server/.env.dev` and never `server/.env`; copy over the settings you want, but not `BT_DB_PATH`, which would move the database out of `~/.bt-dev`. The Claude CLI still uses your normal sign-in and home folder.
 
 macOS asks for Calendar access again after each rebuild that changes the app, because the build's signature changes. Until you answer, BT Dev says the calendar isn't connected.
+
+### Launch at login
+
+Enable **Launch BT at login** in BT's Settings. macOS owns the login item. If you revoke approval in System Settings, BT shows the approval state the next time Settings opens or becomes active. Use **Remove Login Item** to unregister it or **Open Login Items** to manage approval.
+
+For a disposable BT Dev login trial, launch the test bundle with `-BTLoginTrial YES` and enable the toggle. Remove the login item before discarding that bundle. At login, BT leaves its window closed and keeps the menu bar available. The Dock and **Open BT** open the main window. Companion construction is idle at startup, and the Calendar permission request and Music Automation probe run when the main window opens. The Task 8 tests drive a synthetic login event and fake Service Management status. A signed installation and logout/login are pending under Task 9.
+
+Settings can use `LoginLaunch().start(register: false)` to read the current state, `start(register: true)` on explicit enable and `stop()` on disable. The app's Dock and menu entry points share `LoginWindowLaunch.openMainWindow()`.
 
 ## Companion runtime
 

@@ -94,9 +94,17 @@ struct BTMacApp: App {
     }
 
     var body: some Scene {
-        Window("BT", id: "main") {
+        MenuBarExtra {
+            PomodoroMenu(pomodoro: pomodoro, windowLaunch: appDelegate.windowLaunch)
+        } label: {
+            PomodoroMenuBarLabel(pomodoro: pomodoro, clock: clock, store: store,
+                                 hotkey: profile.isDev ? nil : hotkey, windowLaunch: appDelegate.windowLaunch)
+        }
+
+        openOnRequest(Window("BT", id: "main") {
             root
                 .task {
+                    (store.nowPlaying as? MusicController)?.startObserving()
                     (store.calendarSource as? CalendarStore)?.refreshAccess()
                     if let calendar = store.calendarSource as? CalendarStore, calendar.access == .notDetermined {
                         await calendar.requestAccess()
@@ -107,7 +115,7 @@ struct BTMacApp: App {
                     (store.calendarSource as? CalendarStore)?.refreshAccess()
                     store.tick()
                 }
-        }
+        })
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1440, height: 900)
         .commands {
@@ -118,31 +126,101 @@ struct BTMacApp: App {
         }
 
         #if BT_DIAGNOSTICS
-        Window("BT Diagnostics", id: DiagnosticsView.windowID) {
+        openOnRequest(Window("BT Diagnostics", id: DiagnosticsView.windowID) {
             DiagnosticsView(serverAddress: store.chat?.serverAddress ?? "")
-        }
+        })
         .defaultSize(width: 900, height: 700)
         #endif
 
-        MenuBarExtra {
-            PomodoroMenu(pomodoro: pomodoro)
-        } label: {
-            PomodoroMenuBarLabel(pomodoro: pomodoro, clock: clock, store: store, hotkey: profile.isDev ? nil : hotkey)
-        }
+        openOnRequest(Settings {
+            VStack(alignment: .leading, spacing: 0) {
+                if !profile.isDev || UserDefaults.standard.bool(forKey: "BTLoginTrial") {
+                    LoginItemSettings()
+                        .padding([.horizontal, .top])
+                }
+                ChatSettingsView(isDev: profile.isDev, local: companion)
+            }
+        })
+    }
 
-        Settings {
-            ChatSettingsView(isDev: profile.isDev, local: companion)
+    @SceneBuilder private func openOnRequest(_ scene: some Scene) -> some Scene {
+        if #available(macOS 15, *) {
+            scene.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
+        }
+        // SceneBuilder permits availability checks without an else branch.
+        if #available(macOS 14, *), usesLegacyScenes {
+            scene
+        }
+    }
+
+    private var usesLegacyScenes: Bool {
+        if #available(macOS 15, *) { false } else { true }
+    }
+}
+
+private struct LoginItemSettings: View {
+    @State private var state: LoginState = .unavailable
+    @State private var error: String?
+    private let login = LoginLaunch()
+
+    var body: some View {
+        Toggle("Launch BT at login", isOn: Binding(get: { state == .enabled }, set: setEnabled))
+            .disabled(state == .unavailable || state == .requiresApproval)
+            .onAppear(perform: refresh)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                refresh()
+            }
+        if state == .requiresApproval {
+            HStack {
+                Button("Open Login Items") { LoginLaunch.openSystemSettings() }
+                Button("Remove Login Item") { setEnabled(false) }
+            }
+        }
+        if let error {
+            Text(error).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func refresh() {
+        state = (try? login.start(register: false)) ?? .unavailable
+    }
+
+    private func setEnabled(_ enabled: Bool) {
+        error = nil
+        do {
+            state = try enabled ? login.start(register: true) : login.stop()
+        } catch {
+            refresh()
+            self.error = error.localizedDescription
         }
     }
 }
 
 /// Shows phase-end notifications while BT is the active app too.
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        UNUserNotificationCenter.current().delegate = self
+    let windowLaunch = LoginWindowLaunch()
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        windowLaunch.observeLaunchEvent(NSAppleEventManager.shared().currentAppleEvent)
     }
 
-    func userNotificationCenter(
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
+        windowLaunch.finishLaunching(event: NSAppleEventManager.shared().currentAppleEvent)
+    }
+
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        windowLaunch.observeLaunchEvent(NSAppleEventManager.shared().currentAppleEvent)
+        return false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        windowLaunch.openMainWindow()
+        return false
+    }
+
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {

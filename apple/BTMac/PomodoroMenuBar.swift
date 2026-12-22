@@ -30,6 +30,7 @@ struct PomodoroMenuBarLabel: View {
     let store: AppStore
     /// Nil in BT Dev, so the installed BT keeps ⌃⌥Space.
     let hotkey: GlobalHotkey?
+    let windowLaunch: LoginWindowLaunch
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -41,7 +42,13 @@ struct PomodoroMenuBarLabel: View {
                 Image(systemName: "timer")
             }
         }
-        .onAppear { hotkey?.install(toggle) }
+        .task {
+            windowLaunch.connect { [openWindow] in
+                openWindow(id: "main")
+                NSApp.activate()
+            }
+            hotkey?.install(toggle)
+        }
     }
 
     private func toggle() {
@@ -54,15 +61,14 @@ struct PomodoroMenuBarLabel: View {
             NSApp.hide(nil)
         } else {
             store.route = .calendar
-            openWindow(id: "main")
-            NSApp.activate()
+            windowLaunch.openMainWindow()
         }
     }
 }
 
 struct PomodoroMenu: View {
     let pomodoro: PomodoroModule
-    @Environment(\.openWindow) private var openWindow
+    let windowLaunch: LoginWindowLaunch
 
     var body: some View {
         if pomodoro.state.isRunning {
@@ -75,9 +81,6 @@ struct PomodoroMenu: View {
         Button("Stop") { pomodoro.stop() }
             .disabled(!pomodoro.state.isRunning && !pomodoro.state.isPaused)
         Divider()
-        Button("Open BT") {
-            openWindow(id: "main")
-            NSApp.activate()
-        }
+        Button("Open BT", action: windowLaunch.openMainWindow)
     }
 }

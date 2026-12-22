@@ -9,13 +9,16 @@ import os
 @Observable
 final class MusicController: NowPlayingSource {
     private(set) var status: NowPlayingStatus = .notRunning
+    private var isObserving = false
 
     private nonisolated static let bundleID = "com.apple.Music"
     private nonisolated static let notPermitted = -1743
     private nonisolated static let logger = Logger(subsystem: "BTMac", category: "Music")
 
     // ponytail: observers live for the app's lifetime, so they're never removed.
-    init() {
+    func startObserving() {
+        guard !isObserving else { return }
+        isObserving = true
         DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("com.apple.Music.playerInfo"), object: nil, queue: .main
         ) { [weak self] _ in
