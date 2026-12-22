@@ -714,3 +714,13 @@ def test_status_change_is_pushed_to_open_sockets(client):
 def test_codex_limit_message_names_codex():
     failure = Failure('usage_limit', 'limit', True, None)
     assert chat_ws.failure_reply(TurnFailed(failure, True, 'codex')) == ("Codex's usage limit was reached.", {})
+
+
+def test_an_oversized_frame_closes_the_socket(client):
+    with client.websocket_connect('/chat/ws') as ws:
+        ws.receive_json()
+        ws.send_json({'type': 'tool_result', 'id': 'x', 'ok': True, 'content': 'x' * 64_000})
+        ws.send_json({'type': 'nonsense'})  # answered with an error if the socket is still open
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+    assert closed.value.code == 1009

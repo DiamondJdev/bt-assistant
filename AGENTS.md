@@ -32,6 +32,7 @@ Paths below are relative to `server/`.
 | `bt/gateway/mcp.py` | The `/mcp` endpoint (official `mcp` package, stateless) |
 | `bt/tools/`, `bt/library.py` | The `@tool` registry and built-in tools; memory and skills kept as Markdown files |
 | `bt/transcript/`, `bt/backup.py` | SQLite sessions and conversation history; consistent database backups |
+| `bt/transcript/direct.py`, `bt/gateway/direct.py` | Turns the Mac app runs itself: one reservation and one receipt each, over `/runtime/v1/ws` (frames in `tests/fixtures/direct/v1.json`, shared with the Swift tests) |
 | `bt/voice/` | Streaming voice pipeline, WebSocket audio, and transcript persistence |
 | `bt/stt/`, `bt/tts/` | Direct speech recognition and playback helpers |
 | `bt/client/`, `bt/devui/` | Browser client and developer dashboard |
@@ -52,6 +53,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - The companion runtime has no Pipecat or `openai`. Anything `bt/llm/claude.py` or `bt/llm/codex.py` imports must not load them at import time; `python3 -B -m unittest scripts.test_package_companion` checks (`make test` doesn't run it).
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
 - `answer_turn` stores the reply and moves the provider's marker; callers must not add the `bt` turn again.
+- A direct turn stays open after its socket closes and after a restart, and web chat and voice see that conversation as busy until the same `profile_id` finishes or cancels it. Its `native_ref` stays in `direct_turns`, never `provider_refs`, or Firefly would try to resume a session that lives on the Mac.
 - `BT_PROVIDER` is only the default for new conversations; the stored `sessions.provider` wins (see README for switching and fallback).
 - Claude sessions must keep `setting_sources=[]` and `tools=[]`, or the owner's own Claude Code settings and built-in tools load into BT.
 - Codex's app-server runs with `CODEX_HOME=<state dir>/codex-home`; sign in there through BT, never with the owner's `~/.codex`. Tests block the real `codex` through `BT_CODEX_BIN` and replay `tests/fixtures/codex/` through `tests/fakes/codex`.

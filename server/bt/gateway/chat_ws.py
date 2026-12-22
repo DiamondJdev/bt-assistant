@@ -31,6 +31,7 @@ store = get_store()
 CLIENT_TOOL_TIMEOUT_SECS = 120.0
 CLIENT_TOOL_EXECUTION_TIMEOUT_SECS = 120.0
 MAX_CONTEXT_CHARS = 4000
+MAX_FRAME_BYTES = 64_000  # the server allows more, for the Mac app's replies on /runtime/v1/ws
 TOOL_NAME = re.compile(r"^[a-zA-Z0-9_-]+$")
 
 BUSY = "Conversation is busy. Disconnect voice or wait for the current reply."
@@ -396,7 +397,11 @@ async def chat_socket(websocket: WebSocket, session_id: str | None = Query(defau
 			event = await websocket.receive()
 			if event["type"] == "websocket.disconnect":
 				break
-			await conn.on_frame(event.get("text"))
+			raw = event.get("text")
+			if raw is not None and len(raw.encode()) > MAX_FRAME_BYTES:
+				await websocket.close(code=1009, reason="Message is too big.")
+				break
+			await conn.on_frame(raw)
 	finally:
 		stop_listening()
 		stop_status()

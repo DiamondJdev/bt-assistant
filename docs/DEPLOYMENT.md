@@ -232,7 +232,7 @@ Two BT servers would split the transcripts, so only one runs at a time.
 
 ## Limits
 
-- One process, one replica. Conversation leases live in that process. A busy conversation returns HTTP 409 rather than mixing two devices' turns.
+- One process, one replica. Conversation leases live in that process. A turn the Mac app has open is kept in the database instead, so its conversation stays busy across a restart. A busy conversation returns HTTP 409 rather than mixing two devices' turns.
 - `firefly-pi` is a single point of failure. If the Pi or HDD 1 goes down, BT is down. k3s waits for `/mnt/hdd`, so after a reboot BT is back only once the drive mounts. Firefly's `hdd-rescan` unit handles the drive's slow cold-boot spin-up; if BT stays down after a reboot, check `findmnt /mnt/hdd` and `journalctl -b -u hdd-rescan` on the Pi.
 - The registry runs on `firefly-pi` and is reachable only on the tailnet. If k3s garbage-collects BT's image, it pulls it from the registry again.
 - Every device on the tailnet that can reach `firefly-pi` sees every conversation. Use tailnet grants to limit which devices can reach it, and remove a device's tailnet access to revoke it.
