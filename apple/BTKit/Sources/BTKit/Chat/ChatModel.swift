@@ -29,11 +29,15 @@ public final class ChatModel {
             selectedSessionID = nil
             sessions = []
             memories = []
+            isReachable = nil
             Task { await loadSessions() }
         }
     }
 
     public var endpoints: ChatEndpoints? { ChatEndpoints(serverAddress: serverAddress) }
+
+    /// Whether the server answered last time. Nil until it has been asked.
+    public private(set) var isReachable: Bool?
 
     public private(set) var sessions: [ChatSessionSummary] = []
     /// The server's memory index, for "BT remembers".
@@ -116,12 +120,16 @@ public final class ChatModel {
     }
 
     public func loadSessions() async {
-        guard let endpoints else { return }
+        guard let asked = endpoints else { return }
         // Frames that arrive while this loads are newer than the request list it fetches.
         let seen = requestFrames
         do {
-            let api = makeAPI(endpoints)
-            sessions = try await api.sessions()
+            let api = makeAPI(asked)
+            let fetched = try await api.sessions()
+            // The address may have changed while this waited; the old server's answer is no use then.
+            guard endpoints == asked else { return }
+            sessions = fetched
+            isReachable = true
             errorMessage = nil
             // A server older than /memories answers 404; keep the list empty rather than show an error.
             memories = (try? await api.memories()) ?? []
@@ -130,8 +138,20 @@ public final class ChatModel {
             // Agents queue requests while no socket is open; an older server has no /requests.
             if let requests = try? await api.requests(), requestFrames == seen { serverRequests = requests }
         } catch {
+            guard endpoints == asked, !Task.isCancelled else { return }
+            isReachable = false
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Asks whether the server answers, and reloads everything when it has just come back.
+    func checkConnection() async {
+        guard let asked = endpoints else { return isReachable = nil }
+        let answered = (try? await makeAPI(asked).sessions()) != nil
+        // The address may have changed while this waited.
+        guard endpoints == asked else { return }
+        if answered, isReachable == false { return await loadSessions() }
+        isReachable = answered
     }
 
     public func select(_ id: String?) async {

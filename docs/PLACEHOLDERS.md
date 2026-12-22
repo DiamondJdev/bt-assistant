@@ -14,6 +14,8 @@ The Sand Grid screens read everything from `AppStore` (`apple/BTKit/Sources/BTKi
 
 Tests and previews build `AppStore` without sources, so `SampleData` stays as their fixture.
 
+BT Dev sets `liveDataOnly`, so it starts without `SampleData` and hides the sample music, BT note, look-ahead drafts, "Plan with BT" and the ledger. Fixed goals and labels, such as the 2-hour focus goal and the "UARK classes" layer, still show.
+
 ## How the real sources behave
 
 Edits on the Calendar, Today and Code screens are written to EventKit. BT's own fields (kind, focus plan, linked project and a stable id) are stored in the event's URL as `bt://event?...`. An event that already has a URL, such as a meeting link, keeps it, so BT's fields on that event don't survive a reload. Events from other calendars get the kind `work` when the calendar title contains "work" and `classSession` otherwise.

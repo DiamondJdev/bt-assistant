@@ -12,9 +12,12 @@ public struct BTScreen: View {
                 .gridCell(0, 0)
             BTConversation(store: store)
                 .dashedEdges(bottom: false)
-                .gridCell(1, 0, columns: 2)
-            BTLedgerColumn(store: store)
-                .gridCell(3, 0)
+                .gridCell(1, 0, columns: store.liveDataOnly ? 3 : 2)
+            // Nothing records live changes yet, and an empty ledger would claim BT changed nothing.
+            if !store.liveDataOnly {
+                BTLedgerColumn(store: store)
+                    .gridCell(3, 0)
+            }
         }
     }
 }

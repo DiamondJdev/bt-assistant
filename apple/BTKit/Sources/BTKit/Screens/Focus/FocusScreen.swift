@@ -16,11 +16,14 @@ public struct FocusScreen: View {
             FocusedTodayCell(summary: summary)
                 .gridCell(0, 2)
             FocusRingStage(store: store, summary: summary)
-                .gridCell(1, 0, columns: 2, rows: 3)
-            NowPlayingCell(store: store)
-                .gridCell(3, 0, rows: 2)
-            BTNoteCell(note: summary.btNote) { store.open(.bt()) }
-                .gridCell(3, 2)
+                .gridCell(1, 0, columns: store.liveDataOnly ? 3 : 2, rows: 3)
+            // The track position and BT's note are made up, so BT Dev leaves them out.
+            if !store.liveDataOnly {
+                NowPlayingCell(store: store)
+                    .gridCell(3, 0, rows: 2)
+                BTNoteCell(note: summary.btNote) { store.open(.bt()) }
+                    .gridCell(3, 2)
+            }
         }
     }
 }

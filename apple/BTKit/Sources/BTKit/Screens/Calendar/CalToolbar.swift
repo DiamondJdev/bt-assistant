@@ -28,10 +28,13 @@ struct CalToolbar: View {
                     .font(.inter(13))
                 Spacer()
                 if store.calendarMode == .day {
-                    Button(store.calendarScreen.dayPanel == .composer ? "Close BT planner" : "Plan with BT") {
-                        store.calendarScreen.dayPanel = store.calendarScreen.dayPanel == .composer ? nil : .composer
+                    // The planner is a local parser posing as BT.
+                    if !store.liveDataOnly {
+                        Button(store.calendarScreen.dayPanel == .composer ? "Close BT planner" : "Plan with BT") {
+                            store.calendarScreen.dayPanel = store.calendarScreen.dayPanel == .composer ? nil : .composer
+                        }
+                        .buttonStyle(.pill(.secondary, size: .small))
                     }
-                    .buttonStyle(.pill(.secondary, size: .small))
                     Button(store.calendarScreen.dayPanel == .summary ? "Close summary" : "Day summary") {
                         store.calendarScreen.dayPanel = store.calendarScreen.dayPanel == .summary ? nil : .summary
                     }

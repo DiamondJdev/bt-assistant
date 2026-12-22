@@ -13,6 +13,8 @@ struct BTMacApp: App {
     @State private var pomodoro: PomodoroModule
     @State private var clock: PomodoroClock
     @State private var store: AppStore
+    /// Mac 11 navigation. Nil in the installed BT, which keeps the Sand Grid window until cutover.
+    @State private var router: Mac11Router?
     @State private var hotkey = GlobalHotkey()
 
     init() {
@@ -54,15 +56,24 @@ struct BTMacApp: App {
         chat.modules = [pomodoro, calendar, coding]
         let store = AppStore(
             nowPlaying: music, chat: chat, calendarSource: calendar.store, pomodoro: pomodoro, codeSource: coding,
-            savedPlans: .standard
+            savedPlans: .standard, liveDataOnly: profile.isDev
         )
         chat.modules.append(RoadmapModule(store: store))
         _store = State(initialValue: store)
+        _router = State(initialValue: profile.isDev ? Mac11Router(store: store) : nil)
+    }
+
+    @ViewBuilder private var root: some View {
+        if let router {
+            Mac11Shell(store: store, router: router)
+        } else {
+            BTAppView(store: store)
+        }
     }
 
     var body: some Scene {
         Window("BT", id: "main") {
-            BTAppView(store: store)
+            root
                 .task {
                     (store.calendarSource as? CalendarStore)?.refreshAccess()
                     if let calendar = store.calendarSource as? CalendarStore, calendar.access == .notDetermined {
@@ -77,9 +88,12 @@ struct BTMacApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1440, height: 900)
-        #if BT_DIAGNOSTICS
-        .commands { DiagnosticsCommands() }
-        #endif
+        .commands {
+            Mac11Commands(router: router)
+            #if BT_DIAGNOSTICS
+            DiagnosticsCommands()
+            #endif
+        }
 
         #if BT_DIAGNOSTICS
         Window("BT Diagnostics", id: DiagnosticsView.windowID) {

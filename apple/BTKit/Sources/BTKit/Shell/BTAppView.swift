@@ -20,17 +20,7 @@ public struct BTAppView: View {
         .foregroundStyle(Color.btInk)
         .font(.inter(14))
         .tint(.btAccent)
-        // Here, not on Focus, so a break that starts on another screen still pauses music.
-        .onChange(of: store.focus.mode) { _, mode in
-            if mode == .break { store.pauseMusicForBreak() }
-        }
-        .modifier(BTServerAddressSync(chat: store.chat))
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                store.tick()
-            }
-        }
+        .modifier(AppLifecycle(store: store))
     }
 
     @ViewBuilder private var screen: some View {
@@ -41,6 +31,26 @@ public struct BTAppView: View {
         case .calendar: CalendarScreen(store: store)
         case .bt: BTScreen(store: store)
         }
+    }
+}
+
+/// What the window keeps running whichever tab or shell is showing.
+struct AppLifecycle: ViewModifier {
+    let store: AppStore
+
+    func body(content: Content) -> some View {
+        content
+            // Here, not on Focus, so a break that starts on another screen still pauses music.
+            .onChange(of: store.focus.mode) { _, mode in
+                if mode == .break { store.pauseMusicForBreak() }
+            }
+            .modifier(BTServerAddressSync(chat: store.chat))
+            .task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    store.tick()
+                }
+            }
     }
 }
 

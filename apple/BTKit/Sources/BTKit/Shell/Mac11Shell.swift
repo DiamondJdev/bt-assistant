@@ -1,0 +1,176 @@
+import SwiftUI
+
+/// The Mac 11 window: one title bar with six tabs over the selected screen. BT Dev only until cutover.
+public struct Mac11Shell: View {
+    static let compactWidth: CGFloat = 1200
+
+    private let store: AppStore
+    private let router: Mac11Router
+    @State private var width: CGFloat = 1440
+    @State private var titleBarInset: CGFloat = 52
+    @Environment(\.openSettings) private var openSettings
+
+    public init(store: AppStore, router: Mac11Router) {
+        BTFont.register()
+        self.store = store
+        self.router = router
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            titleBar
+            screen.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        // An empty toolbar makes macOS center the traffic lights in a bar this tall.
+        .toolbar { spacerItem }
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        // macOS adds the title bar's inset to the window's minimum, though the shell draws under it.
+        .frame(minWidth: 1000, minHeight: 680 - titleBarInset)
+        .background(.mac11(.ground))
+        .foregroundStyle(.mac11(.ink))
+        .mac11(.body)
+        .tint(.mac11(.act))
+        .preferredColorScheme(.dark)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+        .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.top) { titleBarInset = $0 }
+        .modifier(AppLifecycle(store: store))
+        .task {
+            // ponytail: polls every 30s; the direct channel's persistent connection (T7) replaces it.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                await store.chat?.checkConnection()
+            }
+        }
+        .onChange(of: router.settingsRequests) { openSettings() }
+    }
+
+    @ToolbarContentBuilder private var spacerItem: some ToolbarContent {
+        let item = ToolbarItem { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+        if #available(macOS 26, *) {
+            item.sharedBackgroundVisibility(.hidden)  // or its glass shows as a sliver over the bar
+        } else {
+            item
+        }
+    }
+
+    private var titleBar: some View {
+        HStack(spacing: 24) {
+            // The window's own traffic lights sit here, on every tab.
+            Color.clear.frame(width: 56, height: 12).accessibilityHidden(true)
+            Text("BT").mac11(.head).accessibilityHidden(true)
+            HStack(spacing: 4) {
+                ForEach(Mac11Tab.allCases, id: \.self) { tab in
+                    let selected = router.selected == tab
+                    Button(tab.title) { router.select(tab) }
+                        .buttonStyle(Mac11PillStyle(selected: selected))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .fixedSize()
+            Spacer(minLength: 0)
+            Mac11StatusBar(store: store, router: router, compact: width < Self.compactWidth)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 24)
+        .frame(height: 56)
+        .background(.mac11(.bar))
+        .overlay(alignment: .bottom) { Rectangle().fill(.mac11(.line)).frame(height: 1) }
+    }
+
+    @ViewBuilder private var screen: some View {
+        switch router.selected {
+        case .home:
+            Mac11Notice(title: "Home isn't ready yet", message: "Your briefing, today's timeline and projects will open here.")
+        case .inbox:
+            Mac11Notice(title: "Inbox isn't ready yet", message: "BT's pitches, approvals and briefings will arrive here. This doesn't mean there is nothing waiting.")
+        case .chat:
+            if store.btIsLive {
+                // Its columns flex, so the composer stays on screen at the smallest window.
+                LegacyScreen(minWidth: 1000, minHeight: 600) { BTScreen(store: store) }
+            } else {
+                Mac11Notice(
+                    title: "BT has no server to talk to",
+                    message: "Set the server address in Settings. BT Dev uses http://127.0.0.1:8081, which make server starts.",
+                    action: ("Open Settings…", { router.open(.settings(.general)) })
+                )
+            }
+        case .calendar: calendar
+        case .focus:
+            LegacyScreen { FocusScreen(store: store) }
+        case .projects:
+            if store.projects.isEmpty {
+                Mac11Notice(title: "No projects yet", message: "BT Dev keeps its own coding history, so projects from the installed BT don't show here.")
+            } else {
+                LegacyScreen { CodeScreen(store: store) }
+            }
+        }
+    }
+
+    /// An empty grid would look like a free day, so a calendar BT can't read says so instead.
+    @ViewBuilder private var calendar: some View {
+        let availability = store.calendarAvailability
+        if availability.isReadable {
+            LegacyScreen { CalendarScreen(store: store) }
+        } else {
+            Mac11Notice(
+                title: availability.problem ?? "",
+                message: "BT can't see your events, so it can't tell whether you're free. Turn on Full Access for BT Dev in System Settings › Privacy & Security › Calendars.",
+                action: ("Open System Settings…", {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                        NSWorkspace.shared.open(url)
+                    }
+                })
+            )
+        }
+    }
+}
+
+/// Why a destination has nothing to show, with the way to fix it when there is one.
+struct Mac11Notice: View {
+    let title: String
+    let message: String
+    var action: (label: String, run: () -> Void)?
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(title).mac11(.title)
+            Text(message)
+                .mac11(.read)
+                .foregroundStyle(.mac11(.muted))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 460)
+            if let action {
+                Button(action.label, action: action.run).buttonStyle(.mac11(.primary)).padding(.top, 12)
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Hosts a Sand Grid screen until its Mac 11 replacement lands: its own light colors and type, and
+/// scrolling when the window is smaller than the 1100 × 700 it was drawn for.
+private struct LegacyScreen<Content: View>: View {
+    var minWidth = BTMetrics.minContentWidth
+    var minHeight: CGFloat = 700
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        GeometryReader { window in
+            ScrollView([.horizontal, .vertical]) {
+                content
+                    .frame(
+                        width: max(window.size.width, minWidth),
+                        height: max(window.size.height, minHeight)
+                    )
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
+        }
+        .background(Color.btGround)
+        .foregroundStyle(Color.btInk)
+        .font(.inter(14))
+        .tint(.btAccent)
+        .environment(\.colorScheme, .light)
+    }
+}
