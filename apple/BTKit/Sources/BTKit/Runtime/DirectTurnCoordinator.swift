@@ -456,9 +456,10 @@ public final class DirectTurnCoordinator {
     }
 
     private func settle() async throws -> DirectReceipt? {
-        guard !ownsRecord else { return nil }
         let task = settling ?? Task {
             defer { settling = nil }
+            // Checked as it runs: a send can take the record while this waits for the main actor.
+            guard !ownsRecord else { return nil }
             return try await settleRecord()
         }
         settling = task

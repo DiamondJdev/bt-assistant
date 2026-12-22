@@ -59,6 +59,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - A Mac turn's record (`PendingTurn`) is saved before each step it describes: before begin, before the model starts, before finish. Keep that order. Recovery after a restart never starts a model.
 - A conversation's revision is its full turn count. Ask the server for it; `/history` stops at 200 turns.
 - EventKit returns no events, not an error, once Calendar access is off. Check access before saying a day is free.
+- A `Task {}` body runs later, so check state inside it, not before it. `await Task.yield()` and `await task.value` leave the main actor, so in tests they don't fix the order of main-actor work.
 - `bt/gateway/mcp.py` also runs in the companion, so it imports `bt.llm.turns` only inside the function that needs it.
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
 - `answer_turn` stores the reply and moves the provider's marker; callers must not add the `bt` turn again.

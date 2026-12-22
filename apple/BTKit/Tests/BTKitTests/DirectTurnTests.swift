@@ -16,6 +16,7 @@ final class FakeHub {
     /// Acts on the next request of this type, then loses the connection instead of answering.
     var dropReplyTo: String?
     /// Acts on the next request of this type, but its answer comes only after BT has given up and asked again.
+    /// BT gives up because the send fails here, which ends the connection just as the timeout does.
     var delayReplyTo: String?
     private var late: (() -> Void)?
     /// Loses the connection before acting on the next request of this type.
@@ -55,6 +56,7 @@ final class FakeHub {
         delayReplyTo = nil
         socket.lingers = true
         late = { socket.push(data) }
+        throw DirectChannel.Lost()
     }
 
     private func error(_ code: String) -> [String: JSONValue] {
@@ -135,7 +137,8 @@ final class FakeSocket: DirectSocket {
     /// Can still deliver after BT closes it.
     nonisolated(unsafe) var lingers = false
 
-    init(hub: FakeHub) {
+    /// Without a hub, nothing sent is ever answered.
+    init(hub: FakeHub?) {
         self.hub = hub
         let (stream, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
         iterator = stream.makeAsyncIterator()
@@ -203,6 +206,10 @@ final class FakeRuntime: DirectRuntime {
     func finish(_ frame: RuntimeFrame) { open?.yield(frame); open?.finish(); open = nil }
 }
 
+/// Ends a wait that would never end. Other tests can keep the main actor busy for seconds, so no healthy
+/// step may race a shorter limit.
+private let hangGuard = Duration.seconds(60)
+
 @MainActor
 final class DirectSetup {
     let hub = FakeHub()
@@ -222,7 +229,7 @@ final class DirectSetup {
         let made = DirectTurnCoordinator(
             runtime: provider, dispatcher: LocalToolDispatcher(modules: [module]),
             profile: try RuntimeProfile.resolve(bundleID: "com.diamondjdev.bt.dev", support: root),
-            channel: DirectChannel(timeout: .milliseconds(500)) { hub.connect($0) }, backoff: [.milliseconds(20)]
+            channel: DirectChannel(timeout: hangGuard) { hub.connect($0) }, backoff: [.milliseconds(20)]
         )
         made.onSettled = { [weak self] in self?.settled.append($0) }
         return made
@@ -247,7 +254,7 @@ final class DirectReadModule: ToolModule {
 
 @MainActor
 func eventually(_ condition: @MainActor () -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(3)
+    let deadline = ContinuousClock.now + hangGuard
     while !condition() {
         guard ContinuousClock.now < deadline else { throw DirectChannel.Lost() }
         try await Task.sleep(for: .milliseconds(5))
@@ -364,6 +371,50 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         // The answers still line up with the questions.
         let next = try await turns.send(sessionID: "s-1", revision: 2, choice: setup.claude, text: "More")
         #expect(next.revision == 4 && provider.starts == 2)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aServerThatNeverAnswersIsGivenUp() async throws {
+        let socket = FakeSocket(hub: nil)
+        let channel = DirectChannel(timeout: .milliseconds(10)) { _ in socket }
+        await #expect(throws: DirectChannel.Lost.self) { try await channel.connect(to: setup.url, profileID: "p") }
+        try await eventually { !socket.isOpen }
+        #expect(!channel.isReady)
+    }
+
+    /// A reconnect that looked just before a send began must not settle, and so cancel, the turn being sent.
+    @Test func aReconnectLeavesATurnThatJustStarted() async throws {
+        let turns = try await setup.connected()
+        let sending = Task { try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi") }
+        // The second hop puts this after the send's own look for a leftover turn. Holding the main actor then
+        // queues the send's next step first, so the reconnect looks before it and acts after it.
+        let reconnecting = Task {
+            await Task { usleep(100_000); try? await turns.reconnect() }.value
+        }
+        #expect(try await sending.value.revision == 2)
+        await reconnecting.value
+        #expect(hub.rows["turn-1"]?.state == "completed" && hub.count("cancel") == 0 && hub.count("status") == 0)
+    }
+
+    /// Firefly answered hello, but the connection went before `connect` could act on the answer.
+    @Test func aConnectionThatWentWithItsHelloIsNotReady() async throws {
+        @MainActor final class Socket: DirectSocket {
+            var onHello: (() -> Void)?
+            func send(_ text: String) async throws {}
+            func receive() async throws -> Data {
+                guard let onHello else { throw DirectChannel.Lost() }
+                self.onHello = nil
+                onHello()
+                return Data(#"{"v":1,"type":"ready","profile_id":"p","providers":[]}"#.utf8)
+            }
+            nonisolated func close() {}
+        }
+        let socket = Socket()
+        let channel = DirectChannel(timeout: hangGuard) { _ in socket }
+        // Holding the main actor queues the answer first, so the close lands between it and `connect`.
+        socket.onHello = { Task { usleep(100_000); Task { channel.close() } } }
+        await #expect(throws: DirectChannel.Lost.self) { try await channel.connect(to: setup.url, profileID: "p") }
+        #expect(!channel.isReady)
     }
 
     @Test func aBeginThatNeverArrivedStartsNothing() async throws {
