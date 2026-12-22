@@ -43,7 +43,24 @@ These used the owner's Claude Pro sign-in and Haiku 5.5.
 | Send from Home, then switch tabs | Pass. One user row and one reply. |
 | Draft kept while Settings was open | Pass |
 
+## Chat turns with Codex
+
+These used a separate Codex sign-in on the owner's ChatGPT Plus plan and GPT-6-Luna.
+
+| Check | Result |
+| --- | --- |
+| Turn with a calendar read | Pass. One user row and one reply, in about 5 seconds. |
+| Write | Pass. Asked to add an event, Codex said its calendar tool can only list events. |
+| Stop | Pass. The turn ended as interrupted with no reply. |
+| Server killed mid-turn | Pass. The reply waited on the Mac and was saved once after the server returned. |
+| Revoked access | Pass after a relaunch. Codex said Calendar access was off. |
+| Isolated sign-out | Pass. BT has no sign-out control, so this ran `codex logout` on BT Dev's own Codex home. The owner's Codex and the Pi stayed signed in, and the Pi then completed another Codex turn. |
+
+After that sign-out, BT Dev kept showing Codex as "Ready", even after **Refresh provider status** and a failed turn. Chat said "Codex rejected the sign-in" and offered **Reload**. Settings showed Codex as signed out, with a **Sign in** button, only after a relaunch.
+
 ## Local calendar and usage limits
+
+The calendar rows here used Claude.
 
 | Check | Result |
 | --- | --- |
@@ -54,14 +71,18 @@ These used the owner's Claude Pro sign-in and Haiku 5.5.
 
 ## Mac and Firefly
 
-The Mac ran each turn with Claude, and the pod stored it. The pod reported both providers signed out while the Mac was signed in, so the two hosts hold separate sign-ins.
+For the first three checks, the Mac ran each turn with Claude and the pod stored it. The pod reported both providers signed out while the Mac was signed in. The owner then signed the pod in to each provider separately. The dispatches ran `scripts/smoke_provider.py` inside the pod. They show that each adapter works there, and don't test durable delegation.
 
 | Check | Result |
 | --- | --- |
 | Turn saved on the Pi | Pass. One user row and one reply under the Mac's profile ID. |
 | Connection cut mid-turn | Pass. The reply waited on the Mac and was saved once after reconnecting. |
 | Pod deleted mid-turn | Pass. The new pod kept the reservation on its volume and saved one reply. |
+| Claude dispatch in the pod | Pass. One reply in 2.9 seconds with Claude Code 2.1.330. |
+| Codex dispatch in the pod | Pass. One `memory_search` call and a reply in 6.4 seconds with Codex 0.175.0. |
 | Pod memory | 128 MiB with no provider running. |
+
+Afterward the pod was signed out of both providers, and the `bt-trial` namespace and its volume were deleted. The live BT pod still had no restarts. The image `firefly/bt-trial:bc86ee5` remains in the Pi's registry.
 
 ## Design checks
 
@@ -82,12 +103,11 @@ Two wording problems remain. Settings tells a signed-out Codex user to sign in f
 
 ## Pending
 
-- A completed Codex turn, its calendar read and sign-out. The usage limit resets at 5:43 PM. Claude can't be signed out separately, because BT Dev shares the owner's Claude Code sign-in.
+- An isolated Claude sign-out on the Mac. BT Dev shares the owner's Claude Code sign-in, so there is nothing separate to sign out.
 - A real logout, login and restart, and revoking the login item in System Settings.
-- A notification click, and larger text.
+- A notification click, and larger text. macOS blocked setting BT Dev's text size from a script.
 - BT Dev beside an installed production BT. None was found on this Mac, and macOS blocked a backup of its old data, so a release build was not opened.
-- One test dispatch per provider in the trial pod, which needs both sign-ins.
-- Claude account eligibility and extra-usage settings.
+- Extra-usage settings on both accounts. The CLIs reported a Pro and a Plus plan and completed turns on them, but BT can't read whether extra usage is on.
 
 ## Exit decision
 
@@ -95,7 +115,7 @@ Two wording problems remain. Settings tells a signed-out Codex user to sign in f
 | --- | --- |
 | BT Dev coexists with production and starts silently | Open. Silent start and upgrade passed. Real login, revocation and coexistence are pending. |
 | Approved shell and direct Chat work in the installed app | Open. Passed with Claude after the crash fix. The owner reported the VoiceOver and menu bar panel checks done. A notification click and larger text are pending. |
-| A regular turn runs locally with independent subscription profiles | Open. Claude passed on the Mac. A completed Codex turn and both Firefly providers are pending. |
-| Local tool execution respects the current grant | Open. An authorized read, a refused write and a revoked grant passed with Claude. Codex is pending. |
+| A regular turn runs locally with independent subscription profiles | Met for turns: both providers completed turns on the Mac and in the Pi pod. Codex sign-ins are separate on each host. On the Mac, BT Dev shares the owner's Claude sign-in. |
+| Local tool execution respects the current grant | Met. An authorized read, a refused write and a revoked grant passed with Claude and Codex. A revoked grant reached the running app only after a relaunch. |
 | One canonical reply survives a disconnect | Met, in the fixture and live against both a local hub and the Pi pod. |
 | Release and backup risks are visible | Met. See the [inventory](phase-1-inventory.md). |
