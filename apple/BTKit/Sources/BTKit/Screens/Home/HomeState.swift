@@ -3,7 +3,19 @@ import Foundation
 enum HomePeriod: Equatable, Sendable { case morning, afternoon, evening }
 
 /// The local hours at which Home changes.
-struct HomeSchedule: Equatable, Sendable {
+struct HomeSchedule: Codable, Equatable, Sendable {
+    static let defaultsKey = "mac11HomeSchedule"
+
+    var isValid: Bool {
+        morning >= 0 && morning < afternoon && afternoon < evening && evening <= 23
+    }
+
+    static func load(_ defaults: UserDefaults?) -> Self {
+        guard let data = defaults?.data(forKey: defaultsKey),
+              let schedule = try? JSONDecoder().decode(Self.self, from: data), schedule.isValid else { return Self() }
+        return schedule
+    }
+
     var morning = 5
     var afternoon = 12
     var evening = 17

@@ -46,7 +46,10 @@ public struct Mac11Shell: View {
                 await store.chat?.checkConnection()
             }
         }
-        .onChange(of: router.settingsRequests) { openSettings() }
+        .onChange(of: router.settingsRequests) {
+            if router.showSettings == nil { openSettings() }
+        }
+        .onChange(of: store.chat?.endpoints, initial: true) { router.openPendingChat() }
     }
 
     @ToolbarContentBuilder private var spacerItem: some ToolbarContent {
@@ -118,12 +121,8 @@ public struct Mac11Shell: View {
         } else {
             Mac11Notice(
                 title: availability.problem ?? "",
-                message: "BT can't see your events, so it can't tell whether you're free. Turn on Full Access for BT Dev in System Settings › Privacy & Security › Calendars.",
-                action: ("Open System Settings…", {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
-                        NSWorkspace.shared.open(url)
-                    }
-                })
+                message: "BT needs Calendar access to show your events.",
+                action: ("Open Integrations…", { router.open(.settings(.integrations)) })
             )
         }
     }

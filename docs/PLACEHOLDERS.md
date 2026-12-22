@@ -40,7 +40,7 @@ Home in BT Dev shows no sample data. Each part comes from a real source or says 
 - Projects and time spent come from BT Dev's own coding history, and the next milestone from the project's roadmap.
 - Deadlines come only from calendar events BT saved as deadlines, and Home says the list is partial. Assignments need a source before an empty list can mean nothing is due.
 - The latest conversation comes from the server. If the server stops answering, Home keeps the last one it knew and says so.
-- The morning briefing and Inbox say they aren't available yet. The hours Home changes at are fixed until Settings › Home schedule exists.
+- The morning briefing and Inbox say they aren't available yet. Change the hours Home uses under Settings › Home schedule.
 
 ## Mac 11 Chat
 

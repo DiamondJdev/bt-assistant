@@ -84,3 +84,25 @@ struct PomodoroMenu: View {
         Button("Open BT", action: windowLaunch.openMainWindow)
     }
 }
+
+struct DevMenuBarLabel: View {
+    let entry: Mac11Entry
+    let delegate: AppDelegate
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Mac11MenuBarMark()
+            .task {
+                delegate.windowLaunch.connect { [openWindow] in
+                    openWindow(id: "main")
+                    NSApp.activate()
+                }
+                entry.connect(showMain: delegate.windowLaunch.openMainWindow, showSettings: { [openSettings] in
+                    NSApp.activate()
+                    openSettings()
+                })
+                delegate.connectEntry(entry)
+            }
+    }
+}

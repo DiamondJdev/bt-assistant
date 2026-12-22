@@ -26,7 +26,9 @@ public enum Mac11Tab: CaseIterable, Sendable {
     }
 }
 
-public enum Mac11SettingsSection: Sendable { case general, homeSchedule, providers, integrations, developer }
+public enum Mac11SettingsSection: CaseIterable, Sendable {
+    case general, homeSchedule, providers, integrations, permissions, developer
+}
 
 /// Everywhere a click, notification or menu item can lead.
 public enum Mac11Target: Equatable, Sendable {
@@ -55,26 +57,38 @@ public final class Mac11Router {
     /// ⌃⌘S.
     public var showsSideList = true
 
+    private(set) var loadsProvidersOnChatEntry = true
+    @ObservationIgnored var showSettings: (() -> Void)?
+    @ObservationIgnored private var pendingChatID: String?
     @ObservationIgnored let store: AppStore
 
     public init(store: AppStore) {
         self.store = store
-        store.onRoute = { [weak self] in self?.selected = Mac11Tab($0) }
+        store.onRoute = { [weak self] in self?.selectFromStore(Mac11Tab($0)) }
     }
 
     public func open(_ target: Mac11Target) {
+        route(target, checksProviders: true)
+    }
+
+    func openFromEntry(_ target: Mac11Target) {
+        route(target, checksProviders: false)
+    }
+
+    private func route(_ target: Mac11Target, checksProviders: Bool) {
         pickerOwnsDigits = false  // whatever opens next covers or leaves the picker
         switch target {
         case .home:
             store.open(.today)
         case let .inbox(itemID):
             inboxItemID = itemID
-            selected = .inbox
+            selectFromStore(.inbox)
         case let .chat(sessionID):
             store.open(.bt())
-            // Selecting reloads the conversation, which would drop a reply that is still streaming.
-            if let sessionID, let chat = store.chat, chat.selectedSessionID != sessionID {
-                Task { await chat.select(sessionID) }
+            loadsProvidersOnChatEntry = checksProviders
+            if let sessionID {
+                pendingChatID = sessionID
+                openPendingChat()
             }
         case let .calendar(mode, date, eventID):
             store.open(.calendar(eventID == nil ? mode : .day, date: date, eventID: eventID))
@@ -85,7 +99,26 @@ public final class Mac11Router {
         case let .settings(section):
             settingsSection = section
             settingsRequests += 1
+            showSettings?()
         }
+    }
+
+    private func selectFromStore(_ tab: Mac11Tab) {
+        selected = tab
+        if tab != .chat { pendingChatID = nil }
+    }
+
+    func openPendingChat() {
+        guard let chat = store.chat, let sessionID = pendingChatID, chat.endpoints != nil else { return }
+        Task {
+            guard pendingChatID == sessionID, selected == .chat, chat.endpoints != nil else { return }
+            pendingChatID = nil
+            if chat.selectedSessionID != sessionID { await chat.select(sessionID) }
+        }
+    }
+
+    func selectSettings(_ section: Mac11SettingsSection) {
+        settingsSection = section
     }
 
     /// Switches tabs without changing what the tab shows.

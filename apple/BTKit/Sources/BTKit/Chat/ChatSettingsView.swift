@@ -40,58 +40,87 @@ public struct ChatSettingsView: View {
     }
 }
 
-/// Codex's status, and the device-code sign-in: the code to type and the page to type it on.
+/// Codex's status and device-code sign-in.
 struct CodexSignInSection: View {
+    let title: String
+    let api: any CodexSignInAPI
+
+    var body: some View {
+        Section(title) { CodexSignInControls(api: api) }
+    }
+}
+
+struct CodexSignInControls: View {
     @State private var model: CodexSignInModel
+    let mac11: Bool
+    let onSignIn: () async -> Void
 
-    private let title: String
-
-    init(title: String, api: CodexSignInAPI) {
-        self.title = title
+    init(api: any CodexSignInAPI, mac11: Bool = false, onSignIn: @escaping () async -> Void = {}) {
+        self.mac11 = mac11
+        self.onSignIn = onSignIn
         _model = State(initialValue: CodexSignInModel(api: api))
     }
 
     var body: some View {
-        Section(title) {
+        Group {
             Text(statusLine)
-                .font(.inter(13))
+                .font(mac11 ? nil : .inter(13))
                 .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(Color.btMuted)
+                .foregroundStyle(mac11 ? Color.mac11(.muted) : Color.btMuted)
+                .task { await model.refresh() }
+                .onDisappear { model.stop() }
             if let login = model.login, model.isPending {
                 Text(login.userCode)
                     .font(.mono(28, .medium))
-                    .foregroundStyle(Color.btInk)
+                    .foregroundStyle(mac11 ? Color.mac11(.ink) : Color.btInk)
                     .textSelection(.enabled)
                 HStack {
-                    Button("Copy code") {
+                    action("Copy code") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(login.userCode, forType: .string)
                     }
-                    .buttonStyle(.pill(.secondary, size: .small))
-                    Link("Open sign-in page", destination: login.verificationURL)
-                        .font(.inter(13, .medium))
-                        .foregroundStyle(Color.btAccentText)
+                    Link(destination: login.verificationURL) {
+                        Text("Open sign-in page")
+                            .font(mac11 ? nil : .inter(13, .medium))
+                            .underline(mac11)
+                            .foregroundStyle(mac11 ? Color.mac11(.ink) : Color.btAccentText)
+                    }
                     Spacer()
-                    Button("Cancel") { Task { await model.cancel() } }
-                        .buttonStyle(.pill(.secondary, size: .small))
+                    action("Cancel") { Task { await model.cancel() } }
                 }
             } else if model.codex?.status != "ready" {
-                Button("Sign in") { Task { await model.signIn() } }
-                    .buttonStyle(.pill(.cta, size: .small))
+                action("Sign in", primary: true) {
+                    Task {
+                        await model.signIn()
+                        await onSignIn()
+                    }
+                }
             }
             if let message = model.login?.state == "failed" ? model.login?.message : nil {
-                Text(message).font(.inter(12)).foregroundStyle(Color.btAccentText)
+                error(message)
             }
-            if let error = model.error {
-                Text(error).font(.inter(12)).foregroundStyle(Color.btAccentText)
+            if let message = model.error {
+                error(message)
             }
         }
-        .task { await model.refresh() }
-        .onDisappear { model.stop() }
+    }
+
+    @ViewBuilder private func action(_ label: String, primary: Bool = false, perform: @escaping () -> Void) -> some View {
+        if mac11 {
+            Button(label, action: perform).buttonStyle(.mac11(primary ? .primary : .secondary))
+        } else {
+            Button(label, action: perform).buttonStyle(.pill(primary ? .cta : .secondary, size: .small))
+        }
+    }
+
+    private func error(_ message: String) -> some View {
+        Text(message)
+            .font(mac11 ? nil : .inter(12))
+            .foregroundStyle(mac11 ? Color.mac11(.warn) : Color.btAccentText)
     }
 
     private var statusLine: String {
-        guard let codex = model.codex else { return "Checking…" }
+        guard let codex = model.codex else { return model.error == nil ? "Checking Codex…" : "Codex status unavailable" }
         if codex.status == "ready" {
             return ["Signed in", codex.accountLabel].compactMap { $0 }.joined(separator: " · ")
         }

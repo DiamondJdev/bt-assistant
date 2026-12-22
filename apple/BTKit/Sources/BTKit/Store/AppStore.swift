@@ -66,7 +66,19 @@ public final class AppStore {
     public let liveDataOnly: Bool
 
     /// When Home changes with the time of day. Says nothing about when a briefing is made.
-    var homeSchedule = HomeSchedule()
+    private(set) var homeSchedule: HomeSchedule
+
+    func setHomeHour(_ hour: Int, for period: HomePeriod) {
+        var changed = homeSchedule
+        switch period {
+        case .morning: changed.morning = hour
+        case .afternoon: changed.afternoon = hour
+        case .evening: changed.evening = hour
+        }
+        guard changed.isValid else { return }
+        homeSchedule = changed
+        savedPlans?.set(try? JSONEncoder().encode(changed), forKey: HomeSchedule.defaultsKey)
+    }
 
     // MARK: Per-screen state
 
@@ -104,6 +116,7 @@ public final class AppStore {
         self.calendar = calendar
         self.calendarDate = start
         let saved = savedPlans.flatMap(SavedPlans.load)
+        homeSchedule = HomeSchedule.load(savedPlans)
         self.savedPlans = savedPlans
         self.lastSavedPlans = saved
         self.calendarScreen = CalendarScreenState(defaults: savedPlans)
