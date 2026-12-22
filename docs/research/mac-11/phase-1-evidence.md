@@ -2,7 +2,7 @@
 
 December 22, 2026 · Installed at `ec6c597`, retested through `abd61d0` · Phase 1 stays open until the pending checks below have results · [Plan](../../superpowers/plans/2026-12-21-mac-11-phase-1.md#task-9-prove-the-installed-runtime-on-both-hosts) · [Inventory](phase-1-inventory.md)
 
-BT Dev ran from `/Applications` against a disposable hub on `127.0.0.1:8081` with its own database. The Mac runs macOS 27.0.1 (26A434) with Xcode 27.2, Claude Code 2.1.352 and Codex 0.175.0. The plan's baseline was Claude Code 2.1.330. Nothing in this trial contacted Firefly or opened the production BT.
+BT Dev ran from `/Applications` against a disposable hub on `127.0.0.1:8081` with its own database. The Mac runs macOS 27.0.1 (26A434) with Xcode 27.2, Claude Code 2.1.352 and Codex 0.175.0. The plan's baseline was Claude Code 2.1.330. The Firefly checks used a throwaway pod in its own `bt-trial` namespace, with its own volume, token and provider homes. The live BT pod kept running with no restarts, and the production Mac app was never opened.
 
 `make build` signs ad hoc, so these builds passed an Apple Development identity to `xcodebuild` directly.
 
@@ -43,6 +43,26 @@ These used the owner's Claude Pro sign-in and Haiku 5.5.
 | Send from Home, then switch tabs | Pass. One user row and one reply. |
 | Draft kept while Settings was open | Pass |
 
+## Local calendar and usage limits
+
+| Check | Result |
+| --- | --- |
+| Authorized read | Pass. Claude called the calendar tool and returned a count. |
+| Write | Pass. Asked to add an event, Claude said access was read-only. A later calendar read found no such event. |
+| Revoked access | Pass after a relaunch. BT said Calendar access was off, both in Chat and on Home. After `tccutil reset`, the app already running could still read until it quit. BT asks macOS before each read, and macOS kept giving that process the old answer. Turning access off in System Settings was not tried. |
+| Codex usage limit | Pass, live. The first Codex turn hit the plan's limit. BT showed the reset time, kept the message, made no Claude call by itself and offered **Ask Claude instead**. Clicking that ran one Claude turn. |
+
+## Mac and Firefly
+
+The Mac ran each turn with Claude, and the pod stored it. The pod reported both providers signed out while the Mac was signed in, so the two hosts hold separate sign-ins.
+
+| Check | Result |
+| --- | --- |
+| Turn saved on the Pi | Pass. One user row and one reply under the Mac's profile ID. |
+| Connection cut mid-turn | Pass. The reply waited on the Mac and was saved once after reconnecting. |
+| Pod deleted mid-turn | Pass. The new pod kept the reservation on its volume and saved one reply. |
+| Pod memory | 128 MiB with no provider running. |
+
 ## Design checks
 
 | Check | Result |
@@ -52,8 +72,9 @@ These used the owner's Claude Pro sign-in and Haiku 5.5.
 | 1199pt wide | Pass. Status condenses to icons, and the focus time stays. |
 | 1000×680 | Pass. This is the enforced minimum. Focus and Projects still use the old screens and need scrolling. |
 | Morning, afternoon and evening Home | Pass for structure, using `-BTNow`. Calendar was not connected, and Home said so without calling the day free. |
-| VoiceOver names | Pass for the main window and the Settings pages opened, read through the accessibility API. VoiceOver itself was not run. |
-| Menu commands | ⌘1 to ⌘6, ⌘N and Diagnostics are enabled. Commands for later phases are disabled and say so. |
+| VoiceOver | Pass. The main window and the Settings pages opened have names in the accessibility API. The owner reported doing the VoiceOver and menu bar panel checks and raised no problems. |
+| Keyboard | Pass. ⌘1, ⌘2, ⌘3, ⌘5, ⌘N and ⌘, were typed and opened the right place. With the model picker open, ⌘3 and ⌘5 chose models instead. Commands for later phases are disabled and say so. |
+| Reduce Motion | Checked in code only. Every Mac 11 animation turns off with the setting. |
 | Dock and repeated opening | Pass. One window each time. |
 | Launch at login | Pass with a simulated login event: no window, no companion and no network connection. Opening the app then showed one window. |
 
@@ -61,14 +82,11 @@ Two wording problems remain. Settings tells a signed-out Codex user to sign in f
 
 ## Pending
 
-- Calendar access, then a local EventKit read, a rejected write and a revoked grant.
-- Codex sign-in, one turn and sign-out. Claude can't be signed out separately, because BT Dev shares the owner's Claude Code sign-in.
+- A completed Codex turn, its calendar read and sign-out. The usage limit resets at 5:43 PM. Claude can't be signed out separately, because BT Dev shares the owner's Claude Code sign-in.
 - A real logout, login and restart, and revoking the login item in System Settings.
-- The menu bar panel and a notification click. The panel ignored scripted clicks.
-- VoiceOver, larger text, Reduce Motion and typing the shortcuts.
-- A usage limit. No live limit was reached, so only the automated tests cover it.
-- BT Dev beside an installed production BT. None was found on this Mac.
-- The Firefly half: one test dispatch per provider through an isolated adapter. No isolated deployment exists yet.
+- A notification click, and larger text.
+- BT Dev beside an installed production BT. None was found on this Mac, and macOS blocked a backup of its old data, so a release build was not opened.
+- One test dispatch per provider in the trial pod, which needs both sign-ins.
 - Claude account eligibility and extra-usage settings.
 
 ## Exit decision
@@ -76,8 +94,8 @@ Two wording problems remain. Settings tells a signed-out Codex user to sign in f
 | Required result | Status |
 | --- | --- |
 | BT Dev coexists with production and starts silently | Open. Silent start and upgrade passed. Real login, revocation and coexistence are pending. |
-| Approved shell and direct Chat work in the installed app | Open. Passed with Claude after the crash fix. The manual accessibility and menu checks are pending. |
-| A regular turn runs locally with independent subscription profiles | Open. Claude passed. Codex and Firefly are pending. |
-| Local tool execution respects the current grant | Open. An authorized focus read passed. Rejected and revoked calls are covered only by tests. |
-| One canonical reply survives a disconnect | Met on the Mac with a local hub, live and in the fixture. |
+| Approved shell and direct Chat work in the installed app | Open. Passed with Claude after the crash fix. The owner reported the VoiceOver and menu bar panel checks done. A notification click and larger text are pending. |
+| A regular turn runs locally with independent subscription profiles | Open. Claude passed on the Mac. A completed Codex turn and both Firefly providers are pending. |
+| Local tool execution respects the current grant | Open. An authorized read, a refused write and a revoked grant passed with Claude. Codex is pending. |
+| One canonical reply survives a disconnect | Met, in the fixture and live against both a local hub and the Pi pod. |
 | Release and backup risks are visible | Met. See the [inventory](phase-1-inventory.md). |
