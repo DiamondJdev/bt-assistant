@@ -81,6 +81,61 @@ struct ChatModelTests {
         #expect(model.serverRequests.isEmpty)
     }
 
+    @Test func aLateFailedLoadDoesNotUndoANewerOne() async throws {
+        let model = makeModel()
+        try await waitUntil { model.isReachable == true }
+        api.beforeSessions = { [api] in
+            api.beforeSessions = nil
+            await model.loadSessions()
+            throw SendFailed()
+        }
+        await model.loadSessions()
+        #expect(model.isReachable == true)
+        #expect(model.errorMessage == nil)
+    }
+
+    @Test func aLateFailedCheckDoesNotUndoANewerLoad() async throws {
+        let model = makeModel()
+        try await waitUntil { model.isReachable == true }
+        api.beforeSessions = { [api] in
+            api.beforeSessions = nil
+            await model.loadSessions()
+            throw SendFailed()
+        }
+        await model.checkConnection()
+        #expect(model.isReachable == true)
+    }
+
+    @Test func anOlderLoadsLateMemoriesDoNotReplaceNewerOnes() async throws {
+        let model = makeModel()
+        try await waitUntil { !model.memories.isEmpty }
+        let newer = [ServerMemory(name: "tea", description: "Likes tea", type: "user", updated: "2026-10-22T18:05:00Z")]
+        api.beforeMemories = { [api] in
+            api.beforeMemories = nil
+            let older = api.memories
+            api.memories = newer
+            await model.loadSessions()
+            api.memories = older
+        }
+        await model.loadSessions()
+        #expect(model.memories == newer)
+    }
+
+    @Test func aCancelledLoadDoesNotEmptyTheMemories() async throws {
+        let model = makeModel()
+        try await waitUntil { !model.memories.isEmpty }
+        api.beforeMemories = { [api] in
+            // The newer load is cancelled while it waits for its memories.
+            api.beforeMemories = {
+                api.beforeMemories = nil
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+            await Task { await model.loadSessions() }.value
+        }
+        await model.loadSessions()
+        #expect(model.memories == api.memories)
+    }
+
     @Test func requestLabelsNameTheAsker() {
         #expect(BTLive.requestLabel(Self.request) == "Claude asks to run Bash")
         let agent = ServerRequest(id: "r2", conversationID: nil, provider: "mcp", kind: "memory_write", summary: "", createdAt: 1)
@@ -669,14 +724,24 @@ private final class FakeChatAPI: ChatAPI, @unchecked Sendable {
     let summaries = [ChatSessionSummary(id: "s1", label: "Chemistry", updatedAt: 2)]
     let turns = [ChatTurn(id: "t1", ts: 1, role: "user", text: "Study plan", compute: nil)]
 
-    let memories = [ServerMemory(name: "lab-room", description: "Lab is in 210", type: "user", updated: "2026-10-21T18:05:00Z")]
+    /// Run before the answer, so a test can finish a newer load first.
+    var beforeSessions: (@MainActor () async throws -> Void)?
+    var beforeMemories: (@MainActor () async -> Void)?
+    var memories = [ServerMemory(name: "lab-room", description: "Lab is in 210", type: "user", updated: "2026-10-21T18:05:00Z")]
     var historyFails = false
 
-    func memories() async throws -> [ServerMemory] { memories }
+    func memories() async throws -> [ServerMemory] {
+        await beforeMemories?()
+        try Task.checkCancellation()  // as URLSession does
+        return memories
+    }
     var statuses: [ProviderStatus] = []
     func providers() async throws -> [ProviderStatus] { statuses }
 
-    func sessions() async throws -> [ChatSessionSummary] { summaries }
+    func sessions() async throws -> [ChatSessionSummary] {
+        try await beforeSessions?()
+        return summaries
+    }
     func history(sessionID: String) async throws -> [ChatTurn] {
         if historyFails { throw SendFailed() }
         return turns
