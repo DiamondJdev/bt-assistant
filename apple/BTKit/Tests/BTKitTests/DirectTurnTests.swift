@@ -1,0 +1,613 @@
+import Foundation
+import Testing
+@testable import BTKit
+
+/// Firefly's side of `/runtime/v1/ws`, with the same rules as `bt/transcript/direct.py`: a repeated begin or
+/// finish answers as the first did, and one that differs is a conflict.
+@MainActor
+final class FakeHub {
+    struct Row { var ticket: [String: JSONValue]; let profile, request, session, text: String; let revision: Int
+        var state = "running", reply: String?, ref: String?, final: Int? }
+
+    var history: [String: [(role: String, text: String)]] = [:]
+    var rows: [String: Row] = [:]
+    var received: [String] = []
+    var isUp = true
+    /// Acts on the next request of this type, then loses the connection instead of answering.
+    var dropReplyTo: String?
+    /// Acts on the next request of this type, but its answer comes only after BT has given up and asked again.
+    var delayReplyTo: String?
+    private var late: (() -> Void)?
+    /// Loses the connection before acting on the next request of this type.
+    var dropRequest: String?
+    /// Answers the next request of this type with an error of this code.
+    var refuse: (type: String, code: String)?
+    var version = 1
+    private(set) var sockets: [FakeSocket] = []
+    private(set) var urls: [URL] = []
+
+    func count(_ type: String) -> Int { received.count { $0 == type } }
+
+    func connect(_ url: URL) -> any DirectSocket {
+        let socket = FakeSocket(hub: self)
+        sockets.append(socket)
+        urls.append(url)
+        if !isUp { socket.close() }
+        return socket
+    }
+
+    var isConnected: Bool { sockets.contains { $0.isOpen } }
+    func goDown() { isUp = false; sockets.forEach { $0.close() } }
+
+    func answer(_ text: String, on socket: FakeSocket) throws {
+        guard case .object(let asked) = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) else { return }
+        func string(_ key: String) -> String { if case .string(let value)? = asked[key] { value } else { "" } }
+        let type = string("type")
+        received.append(type)
+        if type != "hello" { late?(); late = nil }
+        if dropRequest == type { dropRequest = nil; return socket.close() }
+        var reply = refuse?.type == type ? error(refuse!.code) : handle(type, string, asked, socket)
+        if refuse?.type == type { refuse = nil }
+        if dropReplyTo == type { dropReplyTo = nil; return socket.close() }
+        reply["v"] = 1
+        let data = try JSONEncoder().encode(JSONValue.object(reply))
+        guard delayReplyTo == type else { return socket.push(data) }
+        delayReplyTo = nil
+        socket.lingers = true
+        late = { socket.push(data) }
+    }
+
+    private func error(_ code: String) -> [String: JSONValue] {
+        ["type": "error", "code": .string(code), "message": .string("Refused: \(code)")]
+    }
+
+    private func handle(_ type: String, _ string: (String) -> String, _ asked: [String: JSONValue], _ socket: FakeSocket) -> [String: JSONValue] {
+        switch type {
+        case "hello":
+            if version != 1 { return error("unsupported_version") }
+            socket.profile = string("profile_id")
+            return ["type": "ready", "profile_id": .string(socket.profile), "providers": ["claude", "codex"]]
+        case "begin":
+            if let known = rows.values.first(where: { $0.profile == socket.profile && $0.request == string("request_id") }) {
+                return known.text == string("text") ? ticket(known) : error("conflict")
+            }
+            let session = string("session_id").isEmpty ? "s-\(history.count + 1)" : string("session_id")
+            if rows.values.contains(where: { $0.session == session && $0.state == "running" }) { return error("busy") }
+            guard asked["revision"] == .number(Double(history[session, default: []].count)) else { return error("conflict") }
+            history[session, default: []].append(("user", string("text")))
+            let turn = "turn-\(rows.count + 1)"
+            let earlier = rows.values.filter { $0.session == session && $0.ref != nil }.max { $0.final! < $1.final! }
+            rows[turn] = Row(ticket: [
+                "turn_id": .string(turn), "session_id": .string(session), "revision": .number(Double(history[session]!.count)),
+                "provider": .string(string("provider")),
+                "history": .array(history[session]!.map { ["role": .string($0.role), "text": .string($0.text)] }),
+                "resume_ref": earlier?.ref.map(JSONValue.string) ?? .null, "seen_revision": .number(Double(earlier?.final ?? 0)),
+            ], profile: socket.profile, request: string("request_id"), session: session, text: string("text"), revision: history[session]!.count)
+            return ticket(rows[turn]!)
+        case "finish", "cancel":
+            let id = string("turn_id")
+            guard var row = rows[id] else { return error("not_found") }
+            guard row.profile == socket.profile else { return error("conflict") }
+            var ref: String?
+            if case .string(let value)? = asked["native_ref"] { ref = value }
+            if row.state != "running" {
+                let same = type == "cancel" || (row.state, row.reply, row.ref) == (string("status"), string("text"), ref)
+                return same ? receipt(id) : error("conflict")
+            }
+            if type == "finish" {
+                guard asked["revision"] == .number(Double(row.revision)) else { return error("conflict") }
+                (row.state, row.reply, row.ref) = (string("status"), string("text"), ref)
+                if row.state == "completed" { history[row.session]!.append(("bt", row.reply!)) }
+            } else { row.state = "cancelled" }
+            row.final = history[row.session]!.count
+            rows[id] = row
+            return receipt(id)
+        case "status":
+            let byRequest = !string("request_id").isEmpty
+            let row = rows.first { $0.value.profile == socket.profile
+                && (byRequest ? $0.value.request == string("request_id") : $0.value.session == string("session_id") && $0.value.state == "running") }
+            guard let session = row?.value.session ?? (byRequest ? nil : string("session_id")), let turns = history[session] else { return error("not_found") }
+            return ["type": "status", "session_id": .string(session), "revision": .number(Double(turns.count)),
+                    "ticket": row.map { .object(ticket($0.value)) } ?? .null,
+                    "receipt": row.flatMap { $0.value.state == "running" ? nil : .object(receipt($0.key)) } ?? .null]
+        default: return error("invalid")
+        }
+    }
+
+    private func ticket(_ row: Row) -> [String: JSONValue] {
+        row.ticket.merging(["type": "ticket", "state": .string(row.state)]) { $1 }
+    }
+
+    private func receipt(_ id: String) -> [String: JSONValue] {
+        let row = rows[id]!
+        return ["type": "receipt", "turn_id": .string(id), "session_id": .string(row.session), "status": .string(row.state),
+                "revision": .number(Double(row.final!))]
+    }
+}
+
+@MainActor
+final class FakeSocket: DirectSocket {
+    private weak var hub: FakeHub?
+    var profile = ""
+    private var iterator: AsyncThrowingStream<Data, any Error>.AsyncIterator
+    private let inbox: AsyncThrowingStream<Data, any Error>.Continuation
+    private(set) var isOpen = true
+    /// Can still deliver after BT closes it.
+    nonisolated(unsafe) var lingers = false
+
+    init(hub: FakeHub) {
+        self.hub = hub
+        let (stream, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
+        iterator = stream.makeAsyncIterator()
+        inbox = continuation
+    }
+
+    func push(_ data: Data) { inbox.yield(data) }
+    func send(_ text: String) async throws {
+        guard isOpen else { throw DirectChannel.Lost() }
+        try hub?.answer(text, on: self)
+    }
+    func receive() async throws -> Data {
+        nonisolated(unsafe) var reading = iterator
+        guard let data = try await reading.next() else { throw DirectChannel.Lost() }
+        return data
+    }
+    nonisolated func close() {
+        if !lingers { inbox.finish(throwing: DirectChannel.Lost()) }
+        Task { @MainActor in isOpen = false }
+    }
+}
+
+/// The runtime on this Mac. Each start plays the next script; `hold` keeps a turn open until it's interrupted.
+@MainActor
+final class FakeRuntime: DirectRuntime {
+    var starts: Int { bodies.count }
+    var bodies: [[String: JSONValue]] = []
+    var scripts: [[RuntimeFrame]] = []
+    var hold = false, crash = false
+    var ready = true
+    var limited = false
+    var interrupts = 0
+    var answers: [String: String] = [:]
+    var onStart: (() -> Void)?
+    private var open: AsyncThrowingStream<RuntimeFrame, any Error>.Continuation?
+
+    static func ended(_ body: [String: JSONValue] = [:]) -> RuntimeFrame {
+        RuntimeFrame(.ended, id: "t", body: ["status": "completed", "text": "Hello!", "native_ref": "native-1"].merging(body) { $1 })
+    }
+    static func delta(_ text: String) -> RuntimeFrame { RuntimeFrame(.delta, id: "t", body: ["text": .string(text)]) }
+
+    func report(on provider: String) async throws -> RuntimeReport {
+        RuntimeReport(status: ProviderStatus(
+            key: provider, installed: true, version: "1", signedIn: ready, accountLabel: nil, status: !ready ? "error" : limited ? "limited" : "ready",
+            resetAt: nil, message: ready ? nil : "Claude is signed out."
+        ), defaultModel: "opus")
+    }
+
+    func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, any Error> {
+        bodies.append(body)
+        onStart?()
+        let (stream, continuation) = AsyncThrowingStream<RuntimeFrame, any Error>.makeStream()
+        for frame in scripts.isEmpty ? [Self.delta("Hel"), Self.delta("lo")] + (hold || crash ? [] : [Self.ended()]) : scripts.removeFirst() {
+            continuation.yield(frame)
+        }
+        if hold { open = continuation } else if crash { continuation.finish(throwing: DirectChannel.Lost()) } else { continuation.finish() }
+        return stream
+    }
+
+    func interrupt(id: String) async {
+        interrupts += 1
+        finish(Self.ended(["status": "interrupted", "text": "Hel"]))
+    }
+    func answerTool(id: String, ok: Bool, content: String) async { answers[id] = "\(ok) \(content)" }
+    func finish(_ frame: RuntimeFrame) { open?.yield(frame); open?.finish(); open = nil }
+}
+
+@MainActor
+final class DirectSetup {
+    let hub = FakeHub()
+    let provider = FakeRuntime()
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("BT direct \(UUID().uuidString)", isDirectory: true)
+    let url = URL(string: "ws://127.0.0.1:8081/runtime/v1/ws")!
+    let module = DirectReadModule()
+    var settled: [DirectTurnCoordinator.Settled] = []
+    let claude = ModelChoice(provider: "claude", model: "opus", effort: "high")
+    var store: PendingTurnStore { PendingTurnStore(root: root.appendingPathComponent("BT Dev")) }
+    var pending: PendingTurn? { try? store.load() }
+    var history: [(role: String, text: String)] { hub.history["s-1"] ?? [] }
+
+    /// A new one is a new launch of the app: only the files carry over.
+    func coordinator() throws -> DirectTurnCoordinator {
+        let hub = hub
+        let made = DirectTurnCoordinator(
+            runtime: provider, dispatcher: LocalToolDispatcher(modules: [module]),
+            profile: try RuntimeProfile.resolve(bundleID: "com.diamondjdev.bt.dev", support: root),
+            channel: DirectChannel(timeout: .milliseconds(500)) { hub.connect($0) }, backoff: [.milliseconds(20)]
+        )
+        made.onSettled = { [weak self] in self?.settled.append($0) }
+        return made
+    }
+
+    func connected() async throws -> DirectTurnCoordinator {
+        let made = try coordinator()
+        made.use(server: url)
+        try await eventually { made.isConnected }
+        return made
+    }
+}
+
+@MainActor
+final class DirectReadModule: ToolModule {
+    let id = "calendar"
+    let snapshot: String? = nil
+    let tools = [ToolDefinition(name: "calendar_list_events", description: "List.")]
+    var calls = 0
+    func call(_ name: String, arguments: Data) async throws -> String { calls += 1; return "Events: none." }
+}
+
+@MainActor
+func eventually(_ condition: @MainActor () -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(3)
+    while !condition() {
+        guard ContinuousClock.now < deadline else { throw DirectChannel.Lost() }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}
+
+@MainActor
+@Suite struct DirectTurnTests {
+    private let setup = DirectSetup()
+    private var hub: FakeHub { setup.hub }
+    private var provider: FakeRuntime { setup.provider }
+
+    @Test func framesMatchTheSharedFixture() throws {
+        struct Fixture: Decodable { struct Exchange: Decodable { let name: String, send: JSONValue, receive: JSONValue }; let exchanges: [Exchange] }
+        let root = URL(fileURLWithPath: #filePath).pathComponents.dropLast(5).joined(separator: "/")
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: URL(fileURLWithPath: root + "/server/tests/fixtures/direct/v1.json")))
+        let ours: [String: DirectRequest] = [
+            "hello": .hello(profileID: "mac-dev-1"),
+            "begin a new conversation": .begin(sessionID: "", requestID: "req-1", revision: 0, provider: "claude", text: "Hello"),
+            "finish": .finish(turnID: "turn-1", revision: 1, status: "completed", text: "Hi there", nativeRef: "native-1"),
+            "cancel": .cancel(turnID: "turn-2"), "status of a request": .requestStatus(requestID: "req-1"),
+            "status of a conversation": .sessionStatus(sessionID: "session-1"),
+        ]
+        var checked = 0
+        for exchange in fixture.exchanges {
+            let reply = try JSONDecoder().decode(DirectReply.self, from: JSONEncoder().encode(exchange.receive))
+            if let request = ours[exchange.name] { #expect(request.json == exchange.send); checked += 1 }
+            switch exchange.name {
+            case "hello": #expect(reply == .ready(profileID: "mac-dev-1"))
+            case "begin again, resuming":
+                guard case .ticket(let ticket) = reply else { Issue.record("not a ticket"); break }
+                #expect(ticket.resumeRef == "native-1" && ticket.seenRevision == 2 && ticket.history.count == 3)
+            case "finish", "cancel": if case .receipt = reply {} else { Issue.record("not a receipt") }
+            case "status of a request", "status of a conversation": if case .status = reply {} else { Issue.record("not a status") }
+            case "busy": #expect(reply == .error(DirectRefusal(code: "busy", message: "Another reply is still open in this conversation.")))
+            default: break
+            }
+        }
+        #expect(checked == ours.count)
+        // Finish needs the key even without a reference, and whole numbers must not gain a decimal point.
+        let sent = String(decoding: try JSONEncoder().encode(DirectRequest.finish(turnID: "t", revision: 3, status: "failed", text: "", nativeRef: nil).json), as: UTF8.self)
+        #expect(sent.contains(#""native_ref":null"#) && sent.contains(#""revision":3"#) && !sent.contains("3.0"))
+    }
+
+    @Test func aTurnIsReservedRunAndSavedOnce() async throws {
+        let turns = try await setup.connected()
+        var seen: [String] = []
+        turns.onActivity = { seen.append($0.text) }
+        var stage: PendingTurn?
+        provider.onStart = { stage = setup.pending }
+        let outcome = try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi", context: "Tuesday")
+        #expect(outcome.status == "completed" && outcome.text == "Hello!" && outcome.revision == 2 && outcome.sessionID == "s-1")
+        #expect(setup.history.map(\.role) == ["user", "bt"] && seen == ["", "Hel", "Hello"])
+        #expect(stage?.reserved?.turnID == "turn-1" && setup.pending == nil && turns.active == nil)
+        let body = try #require(provider.bodies.first)
+        #expect(body["provider"] == "claude" && body["model"] == "opus" && body["effort"] == "high" && body["context"] == "Tuesday")
+        #expect(body["session_id"] == "s-1" && body["revision"] == 1 && body["seen_revision"] == 0 && body["resume_ref"] == .null)
+        // The Python tests read the same frame.
+        #expect(try Set(body.keys) == Set(CompanionServiceTests.fixture("start").keys).union(["context"]))
+        guard case .array(let offered)? = body["tools"] else { Issue.record("no tools"); return }
+        #expect(offered == [["name": "calendar_list_events", "description": "List.", "parameters": ToolDefinition.noParameters]])
+
+        _ = try await turns.send(sessionID: "s-1", revision: 2, choice: setup.claude, text: "Again")
+        #expect(provider.bodies[1]["resume_ref"] == "native-1" && provider.bodies[1]["seen_revision"] == 2)
+    }
+
+    @Test func lostAcknowledgementAcrossRestart() async throws {
+        let first = try await setup.connected()
+        hub.dropReplyTo = "finish"
+        hub.isUp = false  // stays away once the connection drops
+        let outcome = try await first.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        #expect(outcome.text == "Hello!" && outcome.revision == nil)
+        let kept = try #require(setup.pending)
+        #expect(kept.result == .init(status: "completed", text: "Hello!", nativeRef: "native-1"))
+        first.use(server: nil)
+
+        hub.isUp = true
+        let second = try setup.coordinator()
+        second.use(server: setup.url)
+        try await eventually { setup.pending == nil }
+        #expect(provider.starts == 1)
+        #expect(setup.history.map(\.role) == ["user", "bt"])
+        #expect(setup.pending == nil)
+        #expect(setup.settled == [.saved(sessionID: "s-1")] && hub.count("finish") == 2)
+    }
+
+    @Test func offlineBeforeStart() async throws {
+        hub.isUp = false
+        let turns = try setup.coordinator()
+        turns.use(server: setup.url)
+        await #expect(throws: DirectTurnCoordinator.Failure.offline) {
+            try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        }
+        await #expect(throws: DirectTurnCoordinator.Failure.offline) { try await turns.choice(for: "claude") }
+        #expect(provider.starts == 0 && setup.pending == nil && hub.received.isEmpty)
+    }
+
+    @Test func aLostTicketIsFoundAgainAndStartedOnce() async throws {
+        let turns = try await setup.connected()
+        hub.dropReplyTo = "begin"
+        let outcome = try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        #expect(outcome.status == "completed" && provider.starts == 1 && hub.count("begin") == 1)
+        #expect(setup.history.map(\.role) == ["user", "bt"] && setup.pending == nil)
+    }
+
+    @Test(arguments: ["begin", "finish"])
+    func aLateAnswerIsNotTakenForAnother(type: String) async throws {
+        let turns = try await setup.connected()
+        hub.delayReplyTo = type
+        let outcome = try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        try await eventually { setup.pending == nil }
+        #expect(outcome.text == "Hello!" && provider.starts == 1 && setup.history.map(\.text) == ["Hi", "Hello!"])
+        #expect(hub.count("begin") == 1 && hub.count("finish") == (type == "finish" ? 2 : 1))
+        // The answers still line up with the questions.
+        let next = try await turns.send(sessionID: "s-1", revision: 2, choice: setup.claude, text: "More")
+        #expect(next.revision == 4 && provider.starts == 2)
+    }
+
+    @Test func aBeginThatNeverArrivedStartsNothing() async throws {
+        let turns = try await setup.connected()
+        hub.dropRequest = "begin"
+        await #expect(throws: DirectTurnCoordinator.Failure.offline) {
+            try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        }
+        #expect(provider.starts == 0 && setup.pending == nil && setup.history.isEmpty)
+    }
+
+    /// The reply to begin was lost and so was the app, before it could ask again.
+    @Test(arguments: [true, false])
+    func aRestartNeverStartsAReservedTurn(reserved: Bool) async throws {
+        let first = try await setup.connected()
+        if reserved { hub.dropReplyTo = "begin" } else { hub.dropRequest = "begin" }
+        hub.isUp = false
+        await #expect(throws: DirectTurnCoordinator.Failure.unsure) {
+            try await first.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        }
+        #expect(setup.pending?.reserved == nil && setup.pending != nil)
+        first.use(server: nil)
+        hub.isUp = true
+        let second = try await setup.connected()
+        try await eventually { setup.pending == nil }
+        #expect(provider.starts == 0 && hub.rows.values.allSatisfy { $0.state == "cancelled" })
+        #expect(setup.settled == [reserved ? .closed(sessionID: "s-1") : .neverSent(sessionID: "", text: "Hi")])
+        _ = second
+    }
+
+    @Test func aCrashBeforeFinishIsClosedWithoutAnotherStart() async throws {
+        let first = try await setup.connected()
+        provider.hold = true
+        let sending = Task { try await first.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi") }
+        try await eventually { first.active?.text == "Hello" }
+        first.use(server: nil)  // that process is gone; its record isn't
+        let second = try await setup.connected()
+        try await eventually { setup.pending == nil }
+        #expect(provider.starts == 1 && setup.history.map(\.role) == ["user"] && hub.rows["turn-1"]?.state == "cancelled")
+        #expect(setup.settled == [.closed(sessionID: "s-1")] && second.conflict == nil)
+        sending.cancel()
+    }
+
+    @Test func aLongOutageFinishesHereAndSavesLater() async throws {
+        let turns = try await setup.connected()
+        provider.hold = true
+        let sending = Task { try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi") }
+        try await eventually { turns.active?.text == "Hello" }
+        hub.goDown()
+        provider.finish(FakeRuntime.ended())
+        let outcome = try await sending.value
+        #expect(outcome.text == "Hello!" && outcome.revision == nil && setup.pending != nil)
+        await #expect(throws: DirectTurnCoordinator.Failure.offline) {
+            try await turns.send(sessionID: "s-1", revision: 1, choice: setup.claude, text: "More")
+        }
+        #expect(provider.starts == 1)
+        hub.isUp = true
+        try await eventually { setup.pending == nil }
+        #expect(setup.history.map(\.text) == ["Hi", "Hello!"])
+        provider.hold = false
+        #expect(try await turns.send(sessionID: "s-1", revision: 2, choice: setup.claude, text: "More").status == "completed")
+    }
+
+    @Test func repeatedCancelEndsTheTurnOnce() async throws {
+        let turns = try await setup.connected()
+        provider.hold = true
+        let sending = Task { try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi") }
+        try await eventually { turns.active?.text == "Hello" }
+        await #expect(throws: DirectTurnCoordinator.Failure.busy) {
+            try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Two")
+        }
+        async let one: Void = turns.cancel()
+        async let two: Void = turns.cancel()
+        _ = await (one, two)
+        let outcome = try await sending.value
+        await turns.cancel()
+        #expect(outcome.status == "interrupted" && provider.interrupts == 1 && provider.starts == 1)
+        #expect(hub.rows["turn-1"]?.state == "interrupted" && setup.history.map(\.role) == ["user"] && setup.pending == nil)
+    }
+
+    @Test func aRuntimeCrashIsOneFailedTurn() async throws {
+        let turns = try await setup.connected()
+        provider.crash = true
+        let outcome = try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        #expect(outcome.status == "failed" && hub.rows["turn-1"]?.reply == "Hello" && setup.history.count == 1 && setup.pending == nil)
+    }
+
+    @Test(arguments: ["usage_limit", "auth"])
+    func aFailureNeverSwitchesProviders(code: String) async throws {
+        let turns = try await setup.connected()
+        provider.scripts = [[FakeRuntime.ended(["status": "failed", "code": .string(code), "message": "No.", "text": "", "native_ref": .null, "reset_at": 1_900_000_000])]]
+        let outcome = try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        #expect(outcome.status == "failed" && outcome.code == code && outcome.message == "No." && outcome.resetAt == Date(timeIntervalSince1970: 1_900_000_000))
+        #expect(provider.starts == 1 && hub.count("begin") == 1 && setup.pending == nil)
+    }
+
+    @Test func aDeadReferenceIsRetriedOnceWithoutIt() async throws {
+        let turns = try await setup.connected()
+        _ = try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        let dead = FakeRuntime.ended(["status": "failed", "code": "resume_failed", "text": "", "native_ref": .null])
+        provider.scripts = [[dead], [FakeRuntime.ended(["native_ref": "native-2"])]]
+        #expect(try await turns.send(sessionID: "s-1", revision: 2, choice: setup.claude, text: "Again").status == "completed")
+        #expect(provider.starts == 3 && provider.bodies[2]["resume_ref"] == .null && provider.bodies[2]["seen_revision"] == 0)
+        #expect(hub.count("begin") == 2 && hub.count("finish") == 2)
+
+        provider.scripts = [[dead], [dead]]
+        #expect(try await turns.send(sessionID: "s-1", revision: 4, choice: setup.claude, text: "More").status == "failed")
+        #expect(provider.starts == 5)
+    }
+
+    @Test func aReadToolRunsThroughTheGrants() async throws {
+        let turns = try await setup.connected()
+        func call(_ id: String, _ name: String) -> RuntimeFrame {
+            RuntimeFrame(.toolRequest, id: id, body: ["turn": "t", "name": .string(name), "arguments": [:]])
+        }
+        provider.scripts = [[call("c1", "calendar_list_events"), call("c2", "calendar_delete_event")]]
+        provider.hold = true
+        let sending = Task { try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi") }
+        try await eventually { provider.answers.count == 2 }
+        #expect(provider.answers["c1"] == "true Events: none." && provider.answers["c2"]?.hasPrefix("false") == true && setup.module.calls == 1)
+        provider.finish(FakeRuntime.ended())
+        _ = try await sending.value
+    }
+
+    @Test func aChangedConversationKeepsNothingPending() async throws {
+        hub.history["s-1"] = [("user", "x"), ("bt", "y"), ("user", "z")]
+        let turns = try await setup.connected()
+        #expect(try await turns.revision(of: "s-1") == 3)
+        await #expect(throws: DirectTurnCoordinator.Failure.changed) {
+            try await turns.send(sessionID: "s-1", revision: 2, choice: setup.claude, text: "Hi")
+        }
+        #expect(provider.starts == 0 && setup.pending == nil && setup.history.count == 3)
+    }
+
+    @Test func aConflictKeepsTheReplyUntilTheOwnerDiscardsIt() async throws {
+        let turns = try await setup.connected()
+        hub.refuse = ("finish", "conflict")
+        let outcome = try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        #expect(outcome.revision == nil && turns.conflict != nil && setup.pending?.result?.text == "Hello!")
+        hub.refuse = ("finish", "conflict")
+        await #expect(throws: DirectTurnCoordinator.Failure.self) {
+            try await turns.send(sessionID: "s-1", revision: 1, choice: setup.claude, text: "More")
+        }
+        #expect(provider.starts == 1)
+        await turns.discard()
+        #expect(setup.pending == nil && turns.conflict == nil && hub.rows["turn-1"]?.state == "cancelled")
+        #expect(try await turns.send(sessionID: "s-1", revision: 1, choice: setup.claude, text: "More").status == "completed")
+    }
+
+    @Test func anotherProfileOrHubNeverTouchesTheRecord() async throws {
+        let first = try await setup.connected()
+        hub.dropReplyTo = "finish"
+        hub.isUp = false
+        _ = try await first.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        first.use(server: nil)
+        hub.isUp = true
+        let kept = try #require(setup.pending)
+
+        let elsewhere = try setup.coordinator()
+        elsewhere.use(server: URL(string: "ws://127.0.0.1:9999/runtime/v1/ws")!)
+        try await eventually { elsewhere.conflict != nil }
+        #expect(setup.pending == kept && hub.count("finish") == 1)
+        elsewhere.use(server: nil)
+
+        try FileManager.default.removeItem(at: setup.root.appendingPathComponent("BT Dev/direct/profile-id"))
+        let renamed = try setup.coordinator()
+        renamed.use(server: setup.url)
+        try await eventually { renamed.conflict != nil }
+        #expect(setup.pending == kept && hub.count("finish") == 1 && provider.starts == 1)
+    }
+
+    @Test func aLostRecordDoesNotLockTheConversation() async throws {
+        let first = try await setup.connected()
+        provider.hold = true
+        let sending = Task { try await first.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi") }
+        try await eventually { first.active?.text == "Hello" }
+        first.use(server: nil)
+        try setup.store.clear()
+        provider.hold = false
+        let second = try await setup.connected()
+        #expect(try await second.send(sessionID: "s-1", revision: 1, choice: setup.claude, text: "Again").status == "completed")
+        #expect(hub.rows["turn-1"]?.state == "cancelled")
+        sending.cancel()
+    }
+
+    @Test func anUnreadableRecordBlocksInsteadOfVanishing() async throws {
+        try setup.store.save(PendingTurn(requestID: "r", hub: "h", profileID: "p", sessionID: "", revision: 0, choice: setup.claude, text: "x"))
+        let file = setup.root.appendingPathComponent("BT Dev/direct/pending-turn.json")
+        #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
+        #expect(try FileManager.default.attributesOfItem(atPath: file.deletingLastPathComponent().path)[.posixPermissions] as? Int == 0o700)
+        try Data("{".utf8).write(to: file)
+        let turns = try await setup.connected()
+        await #expect(throws: DirectTurnCoordinator.Failure.self) {
+            try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        }
+        #expect(provider.starts == 0 && turns.conflict != nil && FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test func signedOutStopsBeforeAnythingIsReserved() async throws {
+        let turns = try await setup.connected()
+        #expect(try await turns.choice(for: "claude") == ModelChoice(provider: "claude", model: "opus"))
+        provider.ready = false
+        await #expect(throws: DirectTurnCoordinator.Failure.refused("Claude is signed out.")) { try await turns.choice(for: "claude") }
+        #expect(hub.received == ["hello"])
+    }
+
+    /// Only a turn that works clears a limit without a reset time, so one has to be allowed to try.
+    @Test func aLimitedProviderMayStillBeTried() async throws {
+        let turns = try await setup.connected()
+        provider.limited = true
+        #expect(try await turns.choice(for: "claude").provider == "claude")
+    }
+
+    @Test func aFolderThatCannotBeUsedDoesNotSpin() async throws {
+        let folder = setup.root.appendingPathComponent("BT Dev")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appendingPathComponent("direct"))  // a file where the folder goes
+        let turns = try setup.coordinator()
+        var downs = 0
+        turns.onConnection = { if !$0 { downs += 1 } }
+        let began = ContinuousClock.now
+        turns.use(server: setup.url)
+        try await eventually { downs > 4 }
+        // Tries are at least 20 ms apart, however slow the machine is.
+        #expect(ContinuousClock.now - began >= .milliseconds(80) && hub.received.isEmpty)
+        turns.use(server: nil)
+    }
+
+    @Test func changingServersNeverLandsOnTheOldOne() async throws {
+        let turns = try setup.coordinator()
+        let next = URL(string: "ws://127.0.0.1:9999/runtime/v1/ws")!
+        turns.use(server: setup.url)
+        await Task.yield()
+        turns.use(server: next)
+        try await eventually { turns.isConnected }
+        #expect(hub.urls.last == next)
+    }
+
+    @Test func anOlderServerIsNotAskedAgain() async throws {
+        hub.version = 2
+        let turns = try setup.coordinator()
+        turns.use(server: setup.url)
+        try await eventually { hub.count("hello") == 1 }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(hub.count("hello") == 1 && !turns.isConnected)
+    }
+}

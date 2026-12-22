@@ -52,24 +52,40 @@ macOS asks for Calendar access again after each rebuild that changes the app, be
 
 ## Companion runtime
 
-The Mac app will run Claude and Codex turns through its own copy of BT's Python code, without this repository or an installed Python. `make companion` builds that copy: a pinned arm64 CPython 3.14, the packages locked in `server/companion/uv.lock`, and `server/bt`. It leaves out the voice and local-model packages.
+BT Dev runs Claude and Codex turns through its own copy of BT's Python code, without this repository or an installed Python. `make companion` builds that copy: a pinned arm64 CPython 3.14, the packages locked in `server/companion/uv.lock`, and `server/bt`. It leaves out the voice and local-model packages.
 
 Debug and profile builds copy the last `make companion` result into BT Dev and sign it there. Without one, BT Dev still builds, but it has no runtime. Release builds never include it. After you edit Python code that the runtime uses, run `make companion` again before `make run`, or BT Dev keeps the old copy.
 
-`CompanionProcess` in BTKit starts the runtime and always stops it, along with any process it started. The two exchange one JSON object per line; `server/tests/fixtures/companion/v1.json` has examples, and both test suites read it. Chat doesn't use the runtime yet.
+`CompanionProcess` in BTKit starts the runtime and always stops it, along with any process it started. The two exchange one JSON object per line; `server/tests/fixtures/companion/v1.json` has examples, and both test suites read it.
 
 The runtime runs the CLIs installed on this Mac. It finds them on your login shell's `PATH`, then in the usual install folders. Nothing else from your shell or from BT's environment reaches it, API keys included.
 
 - Claude uses your existing sign-in. If it's signed out, run `claude auth login` in Terminal. Its session files go in `~/.claude/projects`. BT doesn't load your Claude Code settings, skills or MCP servers.
 - Codex has its own home in BT Dev's data folder, so your `~/.codex` instructions and MCP servers stay out. Sign in once under Settings → Codex on this Mac.
 
-These turns can only read, and only through the app. `LocalToolDispatcher` in BTKit offers six tools (`safeReads`): your calendar, focus status and stats, coding stats and sessions, and a project's roadmap. It checks the turn, the grant and the arguments again each time a tool runs, and the calendar tool checks macOS's Calendar permission. A CLI that skips its own prompt still can't get past those checks. Chat isn't connected to this yet.
+These turns can only read, and only through the app. `LocalToolDispatcher` in BTKit offers six tools (`safeReads`): your calendar, focus status and stats, coding stats and sessions, and a project's roadmap. It checks the turn, the grant and the arguments again each time a tool runs, and the calendar tool checks macOS's Calendar permission. A CLI that skips its own prompt still can't get past those checks.
 
 The runtime itself holds no permissions. It sends each call to the app as a `tool_request` and waits up to 30 seconds for the `tool_result`. Claude calls the tools inside the runtime's process. Codex needs HTTP, so each Codex turn with tools gets a listener on `127.0.0.1` with its own port and token, and both stop working when the turn ends.
 
 There is no shell and no ChatGPT apps, and every approval request is declined. The `BT_DIRECT` setting turns this mode on; only the runtime sets it.
 
-To check it in the app, open Developer → Diagnostics… in BT Dev and press **Test runtime**. It shows which CLIs it found and whether they're signed in. To run the Swift tests against the packaged copy too, run:
+### Chat turns on this Mac
+
+BT Dev's Chat runs every turn this way; the installed BT still sends messages to `/chat/ws`. The server has to be up to start a turn, because it stores the conversation. `DirectTurnCoordinator` keeps one connection open to `/runtime/v1/ws`, reserves the turn there, runs it with the runtime's default model, then sends the reply back to be saved. A new conversation uses Claude until you pick Codex. If the provider you picked fails, BT says so and doesn't try the other one.
+
+The turn being worked on is kept in `~/Library/Application Support/BT Dev/direct/pending-turn.json`, which only you can read and which holds the text of the message and the reply. BT deletes it once the server confirms the reply. After a lost connection or a crash, BT reads that file and asks the server what it has:
+
+- A finished reply is sent again until the server confirms it.
+- A turn that hadn't finished when BT quit is closed without a reply. BT never runs it again.
+- A message that never arrived goes back in the composer.
+
+You can't send anything new until that's settled. If the server refuses the reply, Chat shows why, with **Try again** and **Discard reply**.
+
+`profile-id` in the same folder is this install's name on the server. Leave it alone: if it's deleted while a turn is open, that conversation stays locked.
+
+Messages sent from BT Dev can't change your roadmap, calendar or anything else yet, and Firefly's own tools (memory, skills) aren't offered to them.
+
+To check the runtime in the app, open Developer → Diagnostics… in BT Dev and press **Test runtime**. It shows which CLIs it found and whether they're signed in. To run the Swift tests against the packaged copy too, run:
 
 ```sh
 BT_COMPANION_DIR="$(make help | sed -n 's/^Artifacts: //p')/companion" make test FILTER=CompanionProcessTests

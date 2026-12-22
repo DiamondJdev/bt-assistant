@@ -1,0 +1,557 @@
+import Foundation
+
+/// Who answers a turn, exactly as it was picked.
+public struct ModelChoice: Codable, Equatable, Sendable {
+    public let provider: String
+    public let model: String
+    /// Nil for the model's own default.
+    public let effort: String?
+
+    public init(provider: String, model: String, effort: String? = nil) {
+        self.provider = provider
+        self.model = model
+        self.effort = effort
+    }
+}
+
+public struct RuntimeReport: Sendable {
+    public let status: ProviderStatus
+    public let defaultModel: String?
+}
+
+/// The runtime that runs a turn on this Mac. `CompanionService`, or a fake in tests.
+public protocol DirectRuntime: Sendable {
+    func report(on provider: String) async throws -> RuntimeReport
+    func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, Error>
+    func interrupt(id: String) async
+    func answerTool(id: String, ok: Bool, content: String) async
+}
+
+/// Runs turns on this Mac that Firefly reserves and stores.
+///
+/// Firefly holds the conversation, so a turn starts only with its ticket and ends only with its receipt. The
+/// record on disk covers everything between: whatever is lost on the way, one message is stored once, one
+/// model start happens at most, and nothing new starts until the last turn is settled.
+@MainActor
+public final class DirectTurnCoordinator {
+    public enum Failure: LocalizedError, Equatable {
+        case offline
+        /// Firefly may have the message, and can't be asked yet.
+        case unsure
+        case busy
+        /// The conversation has turns this Mac hasn't seen.
+        case changed
+        /// An earlier turn needs the owner before a new one can start.
+        case blocked(String)
+        case refused(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .offline: "BT's server isn't answering. Your message is still here; try again when it's back."
+            case .unsure: "The connection dropped while your message was being sent. BT will check whether it arrived."
+            case .busy: "BT is still answering."
+            case .changed: "This conversation changed somewhere else. BT reloaded it; send your message again."
+            case .blocked(let reason), .refused(let reason): reason
+            }
+        }
+    }
+
+    public struct Active: Equatable {
+        public let sessionID: String
+        public fileprivate(set) var text = ""
+    }
+
+    public struct Outcome: Equatable, Sendable {
+        public let sessionID: String
+        /// completed, failed or interrupted
+        public let status: String
+        public let text: String
+        public let code: String?
+        public let message: String?
+        public let resetAt: Date?
+        /// The conversation's length once Firefly has the reply. Nil while it's still waiting to be saved.
+        public let revision: Int?
+    }
+
+    /// How a turn that was left over ended.
+    public enum Settled: Equatable {
+        /// Its reply reached Firefly.
+        case saved(sessionID: String)
+        /// Firefly has the message, but no reply will come.
+        case closed(sessionID: String)
+        /// The message never reached Firefly.
+        case neverSent(sessionID: String, text: String)
+    }
+
+    private let runtime: any DirectRuntime
+    private let dispatcher: LocalToolDispatcher
+    private let profile: RuntimeProfile
+    private let store: PendingTurnStore
+    private let channel: DirectChannel
+    private let backoff: [Duration]
+
+    private var server: URL?
+    private var keepingConnected: Task<Void, Never>?
+    private var connecting: Task<Void, any Error>?
+    private var settling: Task<DirectReceipt?, any Error>?
+
+    /// Newer than the file only when the file couldn't be written.
+    private var record: PendingTurn?
+    private var isSending = false
+    /// True while `send` is still working through the record itself, so a reconnect leaves it alone.
+    private var ownsRecord = false
+    private var isDelivering = false
+    private var runningID: String?
+    private var cancelRequested = false
+
+    public private(set) var active: Active?
+    /// Why the last turn can't be settled. New ones wait until it is, or until the owner discards it.
+    public private(set) var conflict: String? {
+        didSet { if conflict != oldValue { onConflict?(conflict) } }
+    }
+
+    var isConnected: Bool { channel.isReady }
+    var onActivity: ((Active) -> Void)?
+    var onConnection: ((Bool) -> Void)?
+    var onSettled: ((Settled) -> Void)?
+    var onConflict: ((String?) -> Void)?
+
+    public convenience init(runtime: any DirectRuntime, dispatcher: LocalToolDispatcher, profile: RuntimeProfile) {
+        self.init(
+            runtime: runtime, dispatcher: dispatcher, profile: profile,
+            channel: DirectChannel { URLSessionDirectSocket(url: $0) },
+            backoff: [.seconds(1), .seconds(2), .seconds(5), .seconds(15), .seconds(30)]
+        )
+    }
+
+    init(
+        runtime: any DirectRuntime, dispatcher: LocalToolDispatcher, profile: RuntimeProfile, channel: DirectChannel,
+        backoff: [Duration]
+    ) {
+        self.runtime = runtime
+        self.dispatcher = dispatcher
+        self.profile = profile
+        self.channel = channel
+        self.backoff = backoff
+        store = PendingTurnStore(root: profile.root)
+    }
+
+    // MARK: Connection
+
+    /// Connects to `server` and stays connected. Nil disconnects.
+    func use(server: URL?) {
+        guard server != self.server else { return }
+        self.server = server
+        keepingConnected?.cancel()
+        connecting?.cancel()
+        connecting = nil
+        channel.close()
+        guard server != nil else { return }
+        keepingConnected = Task { [weak self] in await self?.keepConnected() }
+    }
+
+    private func keepConnected() async {
+        var failures = 0
+        while !Task.isCancelled {
+            do {
+                try await reconnect()
+                failures = 0
+            } catch Failure.blocked where channel.isReady {
+                failures = 0  // only the leftover turn is stuck
+            } catch Failure.refused {
+                return  // It speaks another version, and asking again won't change that. A send still tries.
+            } catch {
+                onConnection?(false)
+                try? await Task.sleep(for: backoff[min(failures, backoff.count - 1)])
+                failures += 1
+                continue
+            }
+            await channel.untilClosed()
+            guard !Task.isCancelled else { return }
+            onConnection?(false)
+        }
+    }
+
+    /// Connects if there is no connection, then settles whatever turn was left over.
+    public func reconnect() async throws {
+        try await connect()
+        _ = try await settle()
+    }
+
+    /// Finds a connection that went quiet without closing: with no answer, it's dropped and made again.
+    func checkConnection() async {
+        _ = try? await channel.request(.requestStatus(requestID: "ping"))
+    }
+
+    private func connect() async throws {
+        guard let server else { throw Failure.offline }
+        guard !channel.isReady else { return }
+        let task = connecting ?? Task {
+            defer { if self.server == server { connecting = nil } }
+            try Task.checkCancellation()  // the address changed before this began
+            try await channel.connect(to: server, profileID: store.profileID(prefix: profile.id))
+        }
+        connecting = task
+        do {
+            try await task.value
+        } catch let refusal as DirectRefusal {
+            throw Failure.refused(refusal.message)
+        } catch where error is DirectChannel.Lost || error is CancellationError {
+            throw Failure.offline
+        } catch {
+            throw Failure.blocked("BT can't read its own folder: \(error.localizedDescription)")
+        }
+        guard self.server == server else { throw Failure.offline }
+        onConnection?(true)
+    }
+
+    // MARK: Sending
+
+    /// The conversation's length on Firefly, which a new turn must name.
+    func revision(of sessionID: String) async throws -> Int {
+        try await reconnect()
+        return try await status(.sessionStatus(sessionID: sessionID)).revision
+    }
+
+    /// Which subscriptions can answer on this Mac.
+    func providers() async -> [ProviderStatus] {
+        var found: [ProviderStatus] = []
+        for provider in ["claude", "codex"] {
+            if let report = try? await runtime.report(on: provider) { found.append(report.status) }
+        }
+        return found
+    }
+
+    /// The runtime's default model for `provider`, once that provider is ready to answer.
+    func choice(for provider: String) async throws -> ModelChoice {
+        try await reconnect()
+        let report: RuntimeReport
+        do { report = try await runtime.report(on: provider) } catch { throw Failure.refused(error.localizedDescription) }
+        let name = BTLive.providerName(provider) ?? provider
+        // A limit may have passed without saying when, and only a turn that works clears it.
+        guard report.status.status != "error" else {
+            throw Failure.refused(report.status.message ?? "\(name) isn't ready on this Mac.")
+        }
+        guard let model = report.defaultModel else { throw Failure.refused("\(name) didn't say which models it has.") }
+        return ModelChoice(provider: provider, model: model)
+    }
+
+    /// Runs one turn. Throws only when no model was started; anything later is in the outcome.
+    @discardableResult
+    public func send(
+        sessionID: String, revision: Int, choice: ModelChoice, text: String, context: String? = nil
+    ) async throws -> Outcome {
+        guard !isSending else { throw Failure.busy }
+        isSending = true
+        cancelRequested = false
+        defer { isSending = false }
+        try await reconnect()
+        guard let server else { throw Failure.offline }
+        ownsRecord = true
+        defer { ownsRecord = false }
+
+        var turn: PendingTurn
+        do {
+            turn = PendingTurn(
+                requestID: UUID().uuidString.lowercased(), hub: server.absoluteString,
+                profileID: try store.profileID(prefix: profile.id), sessionID: sessionID, revision: revision, choice: choice, text: text
+            )
+            try keep(turn)
+        } catch {
+            try? forget()
+            throw Failure.refused("BT couldn't save your message on this Mac: \(error.localizedDescription)")
+        }
+        let ticket = try await reserve(turn)
+        turn.reserved = .init(turnID: ticket.turnID, sessionID: ticket.sessionID, revision: ticket.revision)
+        do {
+            try keep(turn)
+        } catch {
+            // Without the mark, a restart couldn't tell that the model had started. So it doesn't start.
+            ownsRecord = false
+            try? await reconnect()
+            throw Failure.refused("BT couldn't save your message on this Mac: \(error.localizedDescription)")
+        }
+
+        let end = await run(ticket, choice: choice, context: context)
+        active = nil
+        turn.result = .init(status: end.status, text: end.text, nativeRef: end.nativeRef)
+        // If the disk is full, the copy in memory still gets sent.
+        try? keep(turn)
+        ownsRecord = false
+        isDelivering = true
+        defer { isDelivering = false }
+        // Lost or refused, the record stays, and the next connection or send tries again.
+        try? await connect()
+        let receipt = try? await settle()
+        return Outcome(
+            sessionID: ticket.sessionID, status: end.status, text: end.text, code: end.code, message: end.message,
+            resetAt: end.resetAt, revision: receipt?.revision
+        )
+    }
+
+    /// Stops the running turn. It still ends once, through `send`.
+    public func cancel() async {
+        guard isSending, !cancelRequested else { return }
+        cancelRequested = true
+        if let runningID { await interrupt(runningID) }
+    }
+
+    private func interrupt(_ turnID: String) async {
+        // First, so a tool call already on its way finds the turn over.
+        dispatcher.end(turnID: turnID)
+        await runtime.interrupt(id: turnID)
+    }
+
+    // MARK: Reserving
+
+    private func reserve(_ turn: PendingTurn) async throws -> DirectTicket {
+        do {
+            return try await begin(turn)
+        } catch is DirectChannel.Lost {
+            return try await recoverTicket(turn)
+        } catch let refusal as DirectRefusal {
+            try? forget()
+            throw refusal.code == "conflict" ? Failure.changed : .refused(refusal.message)
+        }
+    }
+
+    private func begin(_ turn: PendingTurn) async throws -> DirectTicket {
+        let request = DirectRequest.begin(
+            sessionID: turn.sessionID, requestID: turn.requestID, revision: turn.revision, provider: turn.choice.provider, text: turn.text
+        )
+        do {
+            return try await ticket(request)
+        } catch let refusal as DirectRefusal where refusal.code == "busy" {
+            // This Mac runs nothing now, so a turn of its own that is still open lost its record. Left
+            // open, it would lock the conversation for good.
+            guard case .status(let status)? = try? await channel.request(.sessionStatus(sessionID: turn.sessionID)),
+                  let own = status.ticket else { throw refusal }
+            _ = try await channel.request(.cancel(turnID: own.turnID))
+            return try await ticket(request)
+        }
+    }
+
+    private func ticket(_ request: DirectRequest) async throws -> DirectTicket {
+        guard case .ticket(let ticket) = try await channel.request(request) else { throw DirectChannel.Lost() }
+        return ticket
+    }
+
+    /// Begin's answer was lost. This process hasn't started the model, so a ticket found now is still good.
+    private func recoverTicket(_ turn: PendingTurn) async throws -> DirectTicket {
+        do {
+            try await connect()
+            guard server?.absoluteString == turn.hub else { throw Failure.unsure }
+            guard case .status(let status) = try await channel.request(.requestStatus(requestID: turn.requestID)),
+                  let ticket = status.ticket, status.receipt == nil else { throw Failure.unsure }
+            return ticket
+        } catch let refusal as DirectRefusal where refusal.code == "not_found" {
+            try? forget()
+            throw Failure.offline
+        } catch {
+            throw Failure.unsure
+        }
+    }
+
+    // MARK: Running
+
+    private struct End {
+        var status: String
+        var text = ""
+        var nativeRef: String?
+        var code: String?
+        var message: String?
+        var resetAt: Date?
+    }
+
+    private func run(_ ticket: DirectTicket, choice: ModelChoice, context: String?) async -> End {
+        let end = await play(ticket, choice: choice, context: context, resumeRef: ticket.resumeRef, seen: ticket.seenRevision)
+        guard end.code == "resume_failed", ticket.resumeRef != nil, !cancelRequested else { return end }
+        // The provider lost that conversation before it answered. Once more, with the history instead.
+        return await play(ticket, choice: choice, context: context, resumeRef: nil, seen: 0)
+    }
+
+    private func play(_ ticket: DirectTicket, choice: ModelChoice, context: String?, resumeRef: String?, seen: Int) async -> End {
+        show(Active(sessionID: ticket.sessionID))
+        guard !cancelRequested else { return End(status: "interrupted") }
+        let turnID = ticket.turnID
+        let tools = dispatcher.begin(turnID: turnID)
+        defer {
+            dispatcher.end(turnID: turnID)
+            runningID = nil
+        }
+        var body: [String: JSONValue] = [
+            "provider": .string(choice.provider), "model": .string(choice.model), "session_id": .string(ticket.sessionID),
+            "history": .array(ticket.history.map { ["role": .string($0.role), "text": .string($0.text)] }),
+            "revision": .number(Double(ticket.revision)), "seen_revision": .number(Double(seen)),
+            "resume_ref": resumeRef.map(JSONValue.string) ?? .null,
+            "tools": .array(tools.map { ["name": .string($0.name), "description": .string($0.description), "parameters": $0.parameters] }),
+        ]
+        body["effort"] = choice.effort.map(JSONValue.string)
+        body["context"] = context.map(JSONValue.string)
+        do {
+            let frames = try await runtime.run(id: turnID, body: body)
+            runningID = turnID
+            if cancelRequested { await interrupt(turnID) }
+            for try await frame in frames {
+                switch frame.type {
+                case .delta:
+                    guard case .string(let chunk)? = frame.body["text"], var shown = active else { continue }
+                    shown.text += chunk
+                    show(shown)
+                case .toolRequest:
+                    // Beside the loop, so a slow tool can't hold up the text or the end.
+                    Task { await answer(frame, turnID: turnID) }
+                case .ended:
+                    return end(frame.body)
+                default:
+                    return End(status: "failed", text: active?.text ?? "", code: "crashed")
+                }
+            }
+        } catch {}
+        // The runtime stopped without an end. What it had said is kept.
+        return End(status: cancelRequested ? "interrupted" : "failed", text: active?.text ?? "", code: "crashed")
+    }
+
+    private func end(_ body: [String: JSONValue]) -> End {
+        func string(_ key: String) -> String? { if case .string(let value)? = body[key] { value } else { nil } }
+        var end = End(
+            status: string("status") ?? "failed", text: string("text") ?? active?.text ?? "", nativeRef: string("native_ref"),
+            code: string("code"), message: string("message")
+        )
+        if case .number(let seconds)? = body["reset_at"] { end.resetAt = Date(timeIntervalSince1970: seconds) }
+        return end
+    }
+
+    private func answer(_ frame: RuntimeFrame, turnID: String) async {
+        guard case .string(let name)? = frame.body["name"] else { return }
+        do {
+            let arguments = try JSONEncoder().encode(frame.body["arguments"] ?? [:])
+            let content = try await dispatcher.call(turnID: turnID, callID: frame.id, name: name, arguments: arguments)
+            await runtime.answerTool(id: frame.id, ok: true, content: content)
+        } catch {
+            await runtime.answerTool(id: frame.id, ok: false, content: error.localizedDescription)
+        }
+    }
+
+    private func show(_ active: Active) {
+        self.active = active
+        onActivity?(active)
+    }
+
+    // MARK: Settling
+
+    /// Gives up on a turn that can't be settled, so new ones can start. Its unsaved reply is lost.
+    public func discard() async {
+        guard conflict != nil, !isSending else { return }
+        if let turn = record ?? (try? store.load()), let reserved = turn.reserved, turn.hub == server?.absoluteString {
+            // Best effort: if it stays open, the next send to that conversation closes it.
+            _ = try? await channel.request(.cancel(turnID: reserved.turnID))
+        }
+        do {
+            try forget()
+            conflict = nil
+        } catch {
+            conflict = "BT couldn't remove the unsaved reply: \(error.localizedDescription)"
+        }
+    }
+
+    private func settle() async throws -> DirectReceipt? {
+        guard !ownsRecord else { return nil }
+        let task = settling ?? Task {
+            defer { settling = nil }
+            return try await settleRecord()
+        }
+        settling = task
+        return try await task.value
+    }
+
+    /// Takes the leftover turn to its end on Firefly. Never starts a model, whatever Firefly says is running.
+    private func settleRecord() async throws -> DirectReceipt? {
+        let turn: PendingTurn
+        do {
+            guard let left = try record ?? store.load() else {
+                conflict = nil
+                return nil
+            }
+            turn = left
+        } catch {
+            throw block("BT can't read the reply it still had to save.")
+        }
+        guard turn.hub == server?.absoluteString else {
+            throw block("A reply is waiting to be saved on another server. Switch back to it in Settings, or discard the reply.")
+        }
+        guard turn.profileID == (try? store.profileID(prefix: profile.id)) else {
+            throw block("A reply is waiting that another copy of BT started.")
+        }
+        do {
+            let (receipt, settled) = try await close(turn)
+            try forget()
+            conflict = nil
+            if !isDelivering { onSettled?(settled) }
+            return receipt
+        } catch let refusal as DirectRefusal where refusal.code != "failed" {
+            throw block("BT's server wouldn't take the last reply: \(refusal.message)")
+        } catch is CocoaError {
+            throw block("BT couldn't remove a reply it had already saved.")
+        } catch {
+            // Its database failed, or the connection did. A new connection is what makes BT try again.
+            channel.close()
+            throw Failure.offline
+        }
+    }
+
+    private func close(_ turn: PendingTurn) async throws -> (DirectReceipt?, Settled) {
+        guard let reserved = turn.reserved else {
+            do {
+                guard case .status(let status) = try await channel.request(.requestStatus(requestID: turn.requestID)) else {
+                    throw DirectChannel.Lost()
+                }
+                if status.receipt == nil, let ticket = status.ticket { _ = try await receipt(for: ticket.turnID, .cancel(turnID: ticket.turnID)) }
+                return (status.receipt, .closed(sessionID: status.sessionID))
+            } catch let refusal as DirectRefusal where refusal.code == "not_found" {
+                return (nil, .neverSent(sessionID: turn.sessionID, text: turn.text))
+            }
+        }
+        guard let result = turn.result else {
+            return (try await receipt(for: reserved.turnID, .cancel(turnID: reserved.turnID)), .closed(sessionID: reserved.sessionID))
+        }
+        let saved = try await receipt(for: reserved.turnID, .finish(
+            turnID: reserved.turnID, revision: reserved.revision, status: result.status, text: result.text, nativeRef: result.nativeRef
+        ))
+        return (saved, .saved(sessionID: reserved.sessionID))
+    }
+
+    /// Only this turn's receipt counts.
+    private func receipt(for turnID: String, _ request: DirectRequest) async throws -> DirectReceipt {
+        guard case .receipt(let receipt) = try await channel.request(request), receipt.turnID == turnID else {
+            throw DirectChannel.Lost()
+        }
+        return receipt
+    }
+
+    private func status(_ request: DirectRequest) async throws -> DirectStatus {
+        do {
+            guard case .status(let status) = try await channel.request(request) else { throw DirectChannel.Lost() }
+            return status
+        } catch let refusal as DirectRefusal {
+            throw Failure.refused(refusal.message)
+        } catch {
+            throw Failure.offline
+        }
+    }
+
+    private func block(_ reason: String) -> Failure {
+        conflict = reason
+        return .blocked(reason)
+    }
+
+    private func keep(_ turn: PendingTurn) throws {
+        record = turn
+        try store.save(turn)
+    }
+
+    private func forget() throws {
+        try store.clear()
+        record = nil
+    }
+}

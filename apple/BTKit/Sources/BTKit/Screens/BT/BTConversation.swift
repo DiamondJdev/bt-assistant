@@ -43,6 +43,7 @@ struct BTConversation: View {
             if let chat = store.chat, store.btIsLive {
                 ForEach(chat.serverRequests) { BTRequestCard(request: $0, chat: chat) }
                 ForEach(chat.pendingApprovals) { BTApprovalCard(approval: $0, chat: chat) }
+                if let reason = chat.stuckTurn { BTStuckTurnRow(reason: reason, chat: chat) }
                 if let error = chat.errorMessage { BTErrorRow(message: error, chat: chat) }
             }
             Color.clear.frame(height: 1).id("bottom")
@@ -181,6 +182,9 @@ struct BTComposer: View {
                     .focused($focused)
                     .onSubmit(send)
                     .accessibilityLabel("Message BT")
+                if let chat = liveChat, chat.canStop {
+                    Button("Stop") { Task { await chat.stop() } }.buttonStyle(.pill(.secondary))
+                }
                 Button(action: send) {
                     Image(systemName: "arrow.right")
                         .font(.system(size: 15, weight: .semibold))
@@ -199,6 +203,7 @@ struct BTComposer: View {
         .padding(.horizontal, 28)
         .padding(.top, 16)
         .padding(.bottom, 20)
+        .task { await liveChat?.loadLocalProviders() }
     }
 
     private var liveChat: ChatModel? { store.btIsLive ? store.chat : nil }

@@ -49,11 +49,18 @@ struct BTMacApp: App {
         _clock = State(initialValue: PomodoroClock(pomodoro: pomodoro))
         let coding = CodingModule(modelContext: container.mainContext, inboxDirectory: profile.inboxDirectory)
         coding.startWatching()
-        let chat = ChatModel()
+        let calendar = CalendarModule(store: CalendarStore(readOnly: profile.isDev))
+        let profile = profile
+        let companion = profile.isDev ? CompanionService(profile: profile) : nil
+        self.companion = companion
+        // The installed BT has no runtime of its own, so its turns keep running on the server.
+        let dispatcher = LocalToolDispatcher(modules: [])
+        let chat = ChatModel(direct: companion.map {
+            DirectTurnCoordinator(runtime: $0, dispatcher: dispatcher, profile: profile)
+        })
         #if BT_DIAGNOSTICS
         chat.enableDiagnostics()
         #endif
-        let calendar = CalendarModule(store: CalendarStore(readOnly: profile.isDev))
         // The screens and BT's tools share these modules, so a change from either shows in both.
         chat.modules = [pomodoro, calendar, coding]
         let store = AppStore(
@@ -61,8 +68,8 @@ struct BTMacApp: App {
             savedPlans: .standard, liveDataOnly: profile.isDev
         )
         chat.modules.append(RoadmapModule(store: store))
+        dispatcher.modules = chat.modules
         _store = State(initialValue: store)
-        companion = profile.isDev ? CompanionService(profile: profile) : nil
         _router = State(initialValue: profile.isDev ? Mac11Router(store: store) : nil)
     }
 

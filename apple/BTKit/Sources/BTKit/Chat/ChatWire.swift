@@ -318,6 +318,9 @@ public struct ChatEndpoints: Equatable, Sendable {
     public var providersURL: URL { url(path: "/providers") }
     public var codexLoginURL: URL { url(path: "/providers/codex/login") }
 
+    /// Where the Mac app reserves the turns it runs itself.
+    public var directURL: URL { url(path: "/runtime/v1/ws", scheme: base.scheme == "https" ? "wss" : "ws") }
+
     public func requestURL(id: String) -> URL {
         url(path: "/requests/\(id)")
     }
