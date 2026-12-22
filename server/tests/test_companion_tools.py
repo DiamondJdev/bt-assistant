@@ -55,6 +55,11 @@ def with_call(rows, call=CALL):
     return [*rows[:at], call, *rows[at:]]
 
 
+def test_the_app_s_start_frame_is_read():
+    start = direct._parse(FIXTURE['live']['start']['body'] | {'context': 'Tuesday'})
+    assert (start.provider, start.text, start.context) == ('claude', 'Hello', 'Tuesday')
+
+
 @pytest.fixture
 def run(monkeypatch, tmp_path):
     """Run one turn on a fake CLI that calls a tool. Returns the end, what the model read, and the CLI's view."""

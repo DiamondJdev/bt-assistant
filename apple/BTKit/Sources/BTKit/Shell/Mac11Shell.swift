@@ -36,7 +36,7 @@ public struct Mac11Shell: View {
         .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.top) { titleBarInset = $0 }
         .modifier(AppLifecycle(store: store))
         .task {
-            // ponytail: polls every 30s; the direct channel's persistent connection (T7) replaces it.
+            // The open connection reports most losses itself; this finds one that went quiet.
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 await store.chat?.checkConnection()

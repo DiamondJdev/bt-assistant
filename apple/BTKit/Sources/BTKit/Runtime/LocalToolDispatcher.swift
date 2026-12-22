@@ -18,7 +18,8 @@ public final class LocalToolDispatcher {
         let arguments: JSONValue
     }
 
-    private let modules: [any ToolModule]
+    /// The app sets these last: the roadmap's module needs the store, which needs the chat.
+    public var modules: [any ToolModule]
     private var turns: Set<String> = []
     /// Calls of live turns by call ID, so a repeated one gets the first one's result.
     private var calls: [String: (request: Request, result: Task<String, any Error>)] = [:]

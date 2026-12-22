@@ -60,6 +60,18 @@ enum BTLive {
         }
     }
 
+    /// Why a turn on this Mac failed. No other provider is tried, so it says whose failure it was.
+    static func directFailure(_ outcome: DirectTurnCoordinator.Outcome, provider: String, now: Date, calendar: Calendar) -> String {
+        if let message = outcome.message { return BTFormat.usageLimit(message, resetAt: outcome.resetAt, now: now, calendar: calendar) }
+        let name = providerName(provider) ?? provider
+        return switch outcome.code {
+        case "auth": "\(name) is signed out on this Mac."
+        case "usage_limit": BTFormat.usageLimit("\(name)'s usage limit was reached.", resetAt: outcome.resetAt, now: now, calendar: calendar)
+        case "unsupported_model", "unsupported_effort": "\(name) no longer offers that model."
+        default: "\(name) stopped before it finished. Try again."
+        }
+    }
+
     /// Who is asking, for a request card. Outside agents on /mcp report as "mcp".
     static func requestLabel(_ request: ServerRequest) -> String {
         let asker = request.provider == "mcp" ? "An agent" : (providerName(request.provider) ?? request.provider)
@@ -144,6 +156,21 @@ struct BTRequestCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: 460, alignment: .leading)
+    }
+}
+
+/// A reply BT couldn't save. Discarding it is the owner's choice, because the reply is lost.
+struct BTStuckTurnRow: View {
+    let reason: String
+    let chat: ChatModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(reason).font(.mono(11)).foregroundStyle(Color.btAccentText)
+            Spacer()
+            Button("Try again") { Task { await chat.retry() } }.buttonStyle(.monoLink).frame(minHeight: 44)
+            Button("Discard reply") { Task { await chat.discardStuckTurn() } }.buttonStyle(.monoLink).frame(minHeight: 44)
+        }
     }
 }
 
