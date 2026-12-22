@@ -35,6 +35,10 @@ public struct Mac11Shell: View {
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.top) { titleBarInset = $0 }
         .modifier(AppLifecycle(store: store))
+        // The clock ticks on its own, after sleep too, but the calendar keeps the zone it started in.
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            store.calendar.timeZone = .current
+        }
         .task {
             // The open connection reports most losses itself; this finds one that went quiet.
             while !Task.isCancelled {
@@ -81,7 +85,7 @@ public struct Mac11Shell: View {
     @ViewBuilder private var screen: some View {
         switch router.selected {
         case .home:
-            Mac11Notice(title: "Home isn't ready yet", message: "Your briefing, today's timeline and projects will open here.")
+            HomeView(store: store, router: router)
         case .inbox:
             Mac11Notice(title: "Inbox isn't ready yet", message: "BT's pitches, approvals and briefings will arrive here. This doesn't mean there is nothing waiting.")
         case .chat:

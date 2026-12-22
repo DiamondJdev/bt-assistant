@@ -32,6 +32,16 @@ For a tracked project without stages, "Draft a roadmap" starts a live BT convers
 
 Existing roadmaps have an "Edit" sheet for renaming, adding, removing and reordering stages and tasks, and setting task statuses. Save writes the draft; Cancel leaves the roadmap unchanged. "Edit with BT" starts a live conversation: `roadmap_get` reads the current roadmap and `roadmap_update` saves the owner's approved changes. Both paths calculate stage progress from completed tasks, advance to the first unfinished stage, and reopen a completed stage when a task is reopened. Existing IDs and dates are preserved, and an edit based on an older roadmap is rejected rather than overwrite newer changes.
 
+## Mac 11 Home
+
+Home in BT Dev shows no sample data. Each part comes from a real source or says what is missing:
+
+- The countdown, today's timeline and free time come from the calendar. While the calendar can't be read, Home gives the reason and shows no free time.
+- Projects and time spent come from BT Dev's own coding history, and the next milestone from the project's roadmap.
+- Deadlines come only from calendar events BT saved as deadlines, and Home says the list is partial. Assignments need a source before an empty list can mean nothing is due.
+- The latest conversation comes from the server. If the server stops answering, Home keeps the last one it knew and says so.
+- The morning briefing and Inbox say they aren't available yet. The hours Home changes at are fixed until Settings › Home schedule exists.
+
 ## Still sample or fixed
 
 Each item below says what still runs on fixed data and what has to change to make it real.

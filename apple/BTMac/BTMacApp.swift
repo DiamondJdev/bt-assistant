@@ -64,13 +64,25 @@ struct BTMacApp: App {
         // The screens and BT's tools share these modules, so a change from either shows in both.
         chat.modules = [pomodoro, calendar, coding]
         let store = AppStore(
-            nowPlaying: music, chat: chat, calendarSource: calendar.store, pomodoro: pomodoro, codeSource: coding,
+            clock: Self.clock, nowPlaying: music, chat: chat, calendarSource: calendar.store, pomodoro: pomodoro, codeSource: coding,
             savedPlans: .standard, liveDataOnly: profile.isDev
         )
         chat.modules.append(RoadmapModule(store: store))
         dispatcher.modules = chat.modules
         _store = State(initialValue: store)
         _router = State(initialValue: profile.isDev ? Mac11Router(store: store) : nil)
+    }
+
+    /// `-BTNow 2026-12-22T09:00:00-06:00` starts Home at another time of day, to check how it looks then.
+    /// Only screens follow it; the focus timer keeps real time.
+    private static var clock: () -> Date {
+        #if BT_DIAGNOSTICS
+        if let text = UserDefaults.standard.string(forKey: "BTNow"), let start = try? Date(text, strategy: .iso8601) {
+            let offset = start.timeIntervalSinceNow
+            return { Date.now.addingTimeInterval(offset) }
+        }
+        #endif
+        return { .now }
     }
 
     @ViewBuilder private var root: some View {
