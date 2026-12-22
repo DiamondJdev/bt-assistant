@@ -1,11 +1,12 @@
 # Developer commands
 
-Run these from the repository root. The wrappers in `scripts/dev.py` use only Python's standard library. They never install dependencies, write `.env` files, change the app's server address, or start the server when launching the app.
+Run these from the repository root. The wrappers in `scripts/dev.py` use only Python's standard library. Apart from `make companion`, which downloads into its own folder, they never install dependencies. They never write `.env` files, change the app's server address, or start the server when launching the app.
 
 | Command | What it does |
 | --- | --- |
 | `make run` | Builds the diagnostic Debug app, then launches that exact `BT Dev.app`. `make` alone does the same. |
 | `make build MODE=profile` | Builds without launching. Modes are `debug` (default), `profile` and `release`. |
+| `make companion` | Packages the Mac app's text-only Python runtime into this checkout's artifact folder. See [Companion runtime](#companion-runtime). |
 | `make test` | Runs the BTKit Swift tests. `SUITE=server` runs Python and server Node tests; `SUITE=all` adds the VS Code extension. |
 | `make server` | Runs `bt-dev`, BT Dev's test hub, in the foreground on port 8081. |
 | `make logs CATEGORY=chat` | Streams BT's unified logs. Leave out `CATEGORY` to see every category. |
@@ -15,7 +16,7 @@ Unknown modes and suites fail before anything builds or runs.
 
 ## Prerequisites
 
-- `make` and `python3` on `PATH`.
+- `make` and `python3` on `PATH`. `make companion` needs Python 3.12 or later, `uv` and `git`; macOS's own `python3` is too old, so pass another with `PYTHON=/path/to/python3`.
 - For app commands: macOS and full Xcode, with `xcode-select -p` pointing at it.
 - For server commands: `uv` and an existing `server/.venv`. Create it yourself with `cd server && uv sync --python 3.14`. On macOS the server commands also clear the hidden flag that macOS keeps putting on the venv's `.pth` files, because Python 3.14 skips hidden `.pth` files and then can't import `bt`. You don't need `PYTHONPATH=.` for them.
 - For server and all-suite tests: Node.js with `node --test`.
@@ -47,6 +48,22 @@ The app stops at launch if its bundle ID and build mode disagree.
 `make server` starts a hub with its own state in `~/.bt-dev` (database, memory, and Claude and Codex working folders). It reads `server/.env.dev` and never `server/.env`; copy over the settings you want, but not `BT_DB_PATH`, which would move the database out of `~/.bt-dev`. The Claude CLI still uses your normal sign-in and home folder.
 
 macOS asks for Calendar access again after each rebuild that changes the app, because the build's signature changes. Until you answer, BT Dev says the calendar isn't connected.
+
+## Companion runtime
+
+The Mac app will run Claude and Codex turns through its own copy of BT's Python code, without this repository or an installed Python. `make companion` builds that copy: a pinned arm64 CPython 3.14, the packages locked in `server/companion/uv.lock`, and `server/bt`. It leaves out the voice and local-model packages. The app doesn't include or start it yet.
+
+The first run downloads Python (24 MB) and any packages uv hasn't cached. Python's checksum is checked on every run. `manifest.json` in the result records where Python came from, the lock's hash and the installed size.
+
+To check the packaging, run:
+
+```sh
+python3 -B -m unittest scripts.test_package_companion
+```
+
+It builds a runtime, moves it to a path with spaces and starts it with an empty home folder. It needs `uv`, and network access until the downloads are cached. `make test` doesn't include it.
+
+When you change a provider package in `server/pyproject.toml`, change it in `server/companion/pyproject.toml` too and run `uv lock` in both folders. The packaging tests fail if the two locks disagree. The runtime has no `claude` or `codex` CLI inside.
 
 ## Relaunching
 

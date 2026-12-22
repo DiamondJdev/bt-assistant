@@ -55,6 +55,16 @@ class DeveloperCommandsTests(unittest.TestCase):
         self.assertNotEqual(first.cache, second.cache)
         self.assertNotIn("Documents", first.cache.parts)
 
+    def test_companion_is_staged_in_the_cache(self):
+        with patch.object(self.wrapper, "run", side_effect=self.fake_run), patch.object(self.wrapper, "mac_tools") as tools:
+            destination = self.wrapper.companion()
+        tools.assert_called_once_with("uv", "git")
+        self.assertEqual(destination, self.wrapper.cache / "companion")
+        self.assertEqual(self.commands[0][0], [
+            sys.executable, "-B", str(self.root / "scripts/package_companion.py"),
+            str(destination), "--cache", str(self.wrapper.cache / "downloads"),
+        ])
+
     def test_unknown_mode_and_suite_fail_before_commands(self):
         with patch.object(self.wrapper, "run", side_effect=self.fake_run):
             with self.assertRaises(dev.DevError):
