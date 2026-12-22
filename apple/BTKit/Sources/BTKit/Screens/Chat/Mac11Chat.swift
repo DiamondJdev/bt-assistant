@@ -1,0 +1,408 @@
+import SwiftUI
+
+/// Chat: the conversations on the left, and the open one with the composer under it.
+struct Mac11Chat: View {
+    static let listWidths: ClosedRange<Double> = 240...360
+
+    let store: AppStore
+    let chat: ChatModel
+    let router: Mac11Router
+    @AppStorage("mac11ChatListWidth") private var listWidth = 280.0
+    @State private var widthAtDragStart: Double?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if router.showsSideList {
+                ChatSideList(store: store, chat: chat, router: router)
+                    .frame(width: listWidth)
+                divider
+            }
+            VStack(spacing: 0) {
+                ChatHeader(chat: chat)
+                ChatMessages(store: store, chat: chat)
+                composer
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .task { await chat.loadLocalProviders() }
+        .onDisappear { router.pickerOwnsDigits = false }
+    }
+
+    private var divider: some View {
+        Rectangle().fill(.mac11(.line)).frame(width: 1)
+            .overlay {
+                Color.clear.frame(width: 9).contentShape(Rectangle())
+                    .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    // Global, because the divider moves with the drag.
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                        .onChanged { drag in
+                            let start = widthAtDragStart ?? listWidth
+                            widthAtDragStart = start
+                            resize(to: start + drag.translation.width)
+                        }
+                        .onEnded { _ in widthAtDragStart = nil })
+            }
+            .zIndex(1)
+            .accessibilityElement()
+            .accessibilityLabel("Side list width")
+            .accessibilityValue("\(Int(listWidth)) points")
+            .accessibilityAdjustableAction { resize(to: listWidth + ($0 == .increment ? 20 : -20)) }
+    }
+
+    private func resize(to width: Double) {
+        listWidth = min(max(width, Self.listWidths.lowerBound), Self.listWidths.upperBound)
+    }
+
+    private var composer: some View {
+        // This conversation shows its reply arriving; another one's has to be said.
+        let elsewhere = chat.isSending && chat.streamingText == nil
+        let problem = elsewhere ? "BT is still answering in another conversation." : chat.isSending ? "BT is still answering." : nil
+        return VStack(spacing: 0) {
+            if let note = elsewhere ? problem : chat.notice {
+                Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
+            }
+            ConversationComposer(
+                text: Bindable(chat).draft, problem: problem, focusID: chat.selectedSessionID ?? "new",
+                stop: chat.canStop ? { Task { await chat.stop() } } : nil,
+                send: { Task { await chat.send() } }
+            )
+            ComposerTray(chat: chat, router: router)
+        }
+        .padding(.horizontal, 32)
+        .padding(.bottom, 16)
+    }
+}
+
+// MARK: Side list
+
+private struct ChatSideList: View {
+    let store: AppStore
+    let chat: ChatModel
+    let router: Mac11Router
+    @State private var query = ""
+
+    private var shown: [ChatSessionSummary] {
+        query.isEmpty ? chat.sessions : chat.sessions.filter { $0.label.localizedCaseInsensitiveContains(query) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button { router.newChat() } label: { Label("New chat", systemImage: "square.and.pencil").frame(maxWidth: .infinity) }
+                        .buttonStyle(.mac11(.secondary))
+                    unavailable("Temporary chat", icon: "timer")
+                    unavailable("New project", icon: "folder.badge.plus")
+                }
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.mac11(.muted))
+                    TextField("Search chats", text: $query).textFieldStyle(.plain).accessibilityLabel("Search chats by title")
+                }
+                .padding(.horizontal, 8)
+                .frame(minHeight: 30)
+                .background(.mac11(.panel), in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
+            }
+            .padding(12)
+            list
+            ChatUsage(chat: chat, router: router)
+        }
+        .background(.mac11(.bar))
+    }
+
+    private func unavailable(_ name: String, icon: String) -> some View {
+        Button {} label: { Image(systemName: icon) }
+            .buttonStyle(.mac11(.ghost))
+            .disabled(true)
+            .help("\(name) isn't available yet")
+            .accessibilityLabel("\(name), not available yet")
+    }
+
+    private var list: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 4) {
+                let shown = shown
+                if let note = note(isEmpty: shown.isEmpty) {
+                    Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).padding(8)
+                }
+                ForEach(shown) { row($0) }
+            }
+            .padding(.horizontal, 8)
+        }
+    }
+
+    /// Only a list the server sent may be called empty, and an old one says it's old.
+    private func note(isEmpty: Bool) -> String? {
+        if chat.isReachable == false { return "BT's server isn't answering, so this list may be out of date." }
+        if !chat.hasLoadedSessions { return "Loading conversations…" }
+        guard isEmpty else { return nil }
+        return query.isEmpty ? "No conversations yet." : "No titles match."
+    }
+
+    private func row(_ session: ChatSessionSummary) -> some View {
+        let selected = session.id == chat.selectedSessionID
+        return Button { router.open(.chat(sessionID: session.id)) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(session.label.isEmpty ? "Untitled" : session.label).lineLimit(1)
+                Text(ChatText.time(Date(timeIntervalSince1970: session.updatedAt), now: store.now, calendar: store.calendar))
+                    .mac11(.small).foregroundStyle(.mac11(.muted))
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? .mac11(.raise) : .clear, in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Each subscription's use, as far as it's reported. Opens Settings.
+private struct ChatUsage: View {
+    let chat: ChatModel
+    let router: Mac11Router
+
+    var body: some View {
+        Button { router.open(.settings(.providers)) } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(ChatModel.directProviders, id: \.self, content: block)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open Settings")
+        .overlay(alignment: .top) { Rectangle().fill(.mac11(.line)).frame(height: 1) }
+    }
+
+    private func block(_ provider: String) -> some View {
+        let usage = chat.usage(of: provider)
+        let levels = [("Session", UsageLevel(percent: usage?.session)), ("Week", UsageLevel(percent: usage?.week))]
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                ProviderMark(provider: provider, size: 10)
+                Text(title(provider)).lineLimit(1)
+            }
+            if usage == nil {
+                Text("Usage not reported").foregroundStyle(.mac11(.muted))
+            } else {
+                ForEach(levels, id: \.0) { name, level in
+                    HStack(spacing: 8) {
+                        Text(name).frame(width: 56, alignment: .leading)
+                        if let level {
+                            bar(level)
+                            Text(level.label).frame(width: 40, alignment: .trailing)
+                        } else {
+                            Text("Not reported")
+                        }
+                    }
+                    .foregroundStyle(.mac11(.muted))
+                }
+            }
+        }
+        .mac11(.small)
+    }
+
+    private func title(_ provider: String) -> String {
+        guard let status = chat.runtimes[provider]?.value?.status else { return BTLive.providerName(provider) ?? provider }
+        return BTLive.optionLabel(status, now: Date(), calendar: .current)
+    }
+
+    private func bar(_ level: UsageLevel) -> some View {
+        Capsule().fill(.mac11(.edge)).frame(height: 4).overlay {
+            GeometryReader { space in
+                Capsule().fill(.mac11(level.isHigh ? .warn : .ink)).frame(width: space.size.width * level.fraction)
+            }
+        }
+    }
+}
+
+// MARK: Thread
+
+private struct ChatHeader: View {
+    let chat: ChatModel
+
+    var body: some View {
+        let session = chat.sessions.first { $0.id == chat.selectedSessionID }
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(session?.label ?? (chat.selectedSessionID == nil ? "New chat" : "Chat"))
+                .mac11(.title).lineLimit(1).accessibilityAddTraits(.isHeader)
+            if !chat.turns.isEmpty {
+                // The server sends at most the last 200.
+                Text(chat.turns.count == 1 ? "1 message" : "\(chat.turns.count)\(chat.turns.count >= 200 ? "+" : "") messages")
+                    .mac11(.meta).foregroundStyle(.mac11(.muted)).fixedSize()
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 32)
+        .padding(.vertical, 16)
+        .overlay(alignment: .bottom) { Rectangle().fill(.mac11(.line)).frame(height: 1) }
+    }
+}
+
+private struct ChatMessages: View {
+    let store: AppStore
+    let chat: ChatModel
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView { thread }
+                // Not a bottom scroll anchor, which would also push a short thread down.
+                .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+                .onChange(of: [chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last]) {
+                    BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private var thread: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            let turns = chat.turns
+            if turns.isEmpty, chat.streamingText == nil, chat.errorMessage == nil {
+                Text(chat.selectedSessionID == nil ? "Ask BT anything. It can read your calendar, focus and projects." : "Loading this conversation…")
+                    .mac11(.read).foregroundStyle(.mac11(.muted))
+            }
+            ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
+                if let time = ChatText.timeLabel(before: index, in: turns, now: store.now, calendar: store.calendar) {
+                    Text(time).mac11(.small).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity)
+                }
+                ChatBubble(text: turn.text, isOwner: turn.role == "user", note: chat.deliveryNote(turn.id))
+            }
+            if let text = chat.streamingText {
+                ChatActivity(tools: chat.activity, isThinking: text.isEmpty)
+                if !text.isEmpty { ChatBubble(text: text, isOwner: false, note: nil) }
+            }
+            ForEach(chat.serverRequests) { ChatRequestCard(request: $0, chat: chat) }
+            problems
+            Color.clear.frame(height: 1).id("bottom")
+        }
+        .padding(.horizontal, 32)
+        .padding(.vertical, 24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var problems: some View {
+        if let reason = chat.stuckTurn {
+            ChatProblem(text: reason) {
+                Button("Try again") { Task { await chat.retry() } }
+                Button("Discard reply") { Task { await chat.discardStuckTurn() } }
+            }
+        }
+        let offer = chat.switchOffer
+        if let text = chat.errorMessage ?? offer.map({ "\(BTLive.providerName($0.from) ?? $0.from)'s usage limit was reached." }) {
+            ChatProblem(text: text) {
+                if let offer {
+                    Button("Ask \(BTLive.providerName(offer.to) ?? offer.to) instead") { Task { await chat.acceptSwitch() } }
+                        .disabled(offer.problem != nil || chat.isSending)
+                    if let problem = offer.problem { Text(problem).mac11(.meta).foregroundStyle(.mac11(.muted)) }
+                } else {
+                    Button("Reload") { Task { await chat.retry() } }
+                }
+            }
+        }
+    }
+}
+
+struct ChatBubble: View {
+    let text: String
+    let isOwner: Bool
+    let note: String?
+    @ScaledMetric(relativeTo: .body) private var size = Mac11.TypeRole.read.size
+
+    var body: some View {
+        VStack(alignment: isOwner ? .trailing : .leading, spacing: 4) {
+            Text(isOwner ? AttributedString(text) : Self.markdown(text, size: size))
+                .mac11(.read, weight: isOwner ? 500 : 400)
+                .lineSpacing(4)
+                .foregroundStyle(.mac11(isOwner ? .ground : .ink))
+                .tint(.mac11(.ink))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(.mac11(isOwner ? .ink : .bubble), in: RoundedRectangle(cornerRadius: Mac11.Radius.xl, style: .continuous))
+                .accessibilityLabel("\(isOwner ? "You" : "BT"): \(text)")
+            if let note { Text(note).mac11(.small).foregroundStyle(.mac11(.muted)) }
+        }
+        .frame(maxWidth: 620, alignment: isOwner ? .trailing : .leading)
+        .frame(maxWidth: .infinity, alignment: isOwner ? .trailing : .leading)
+    }
+
+    /// Links are underlined, because cobalt is too faint for text.
+    static func markdown(_ text: String, size: CGFloat) -> AttributedString {
+        var styled = BTMessageView.markdown(text)
+        for run in styled.runs where run.link != nil { styled[run.range].underlineStyle = .single }
+        // The variable font has no bold for the system to switch to.
+        for run in styled.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
+            styled[run.range].font = Mac11.font(.read, weight: 700, size: size)
+        }
+        return styled
+    }
+}
+
+/// What BT is doing before and while it answers. Opens to list the tools it used.
+private struct ChatActivity: View {
+    let tools: [String]
+    let isThinking: Bool
+    @State private var isOpen = false
+
+    var body: some View {
+        if let last = tools.last {
+            DisclosureGroup(isExpanded: $isOpen) {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(tools.enumerated()), id: \.offset) { Text(ChatText.activity($0.element)) }
+                }
+                .padding(.top, 4)
+            } label: {
+                Text(tools.count == 1 ? ChatText.activity(last) : "\(ChatText.activity(last)) · \(tools.count) steps")
+            }
+            .mac11(.meta)
+            .foregroundStyle(.mac11(.muted))
+            .fixedSize()
+        } else if isThinking {
+            Text("Thinking…").mac11(.meta).foregroundStyle(.mac11(.muted))
+        }
+    }
+}
+
+private struct ChatProblem<Actions: View>: View {
+    let text: String
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(text, systemImage: "exclamationmark.triangle")
+                .mac11(.body).foregroundStyle(.mac11(.warn)).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) { actions }.buttonStyle(.mac11(.secondary))
+        }
+    }
+}
+
+/// An agent on the server waiting for a yes or no.
+private struct ChatRequestCard: View {
+    let request: ServerRequest
+    let chat: ChatModel
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Mac11.Radius.decisionCard, style: .continuous)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(BTLive.requestLabel(request)).mac11(.body, semibold: true)
+            Text(request.summary).mac11(.meta).foregroundStyle(.mac11(.muted)).textSelection(.enabled)
+            HStack(spacing: 8) {
+                answer("Allow", "accept", .primary)
+                if request.conversationID != nil { answer("Allow for this chat", "accept_for_session", .secondary) }
+                answer("Deny", "decline", .secondary)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: 460, alignment: .leading)
+        .background(.mac11(.panel), in: shape)
+        .overlay(shape.strokeBorder(.mac11(.edge)))
+    }
+
+    private func answer(_ label: String, _ decision: String, _ kind: Mac11ButtonStyle.Kind) -> some View {
+        Button(label) { Task { await chat.answer(request.id, decision) } }.buttonStyle(.mac11(kind))
+    }
+}

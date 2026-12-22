@@ -72,7 +72,7 @@ There is no shell and no ChatGPT apps, and every approval request is declined. T
 
 ### Chat turns on this Mac
 
-BT Dev's Chat runs every turn this way; the installed BT still sends messages to `/chat/ws`. The server has to be up to start a turn, because it stores the conversation. `DirectTurnCoordinator` keeps one connection open to `/runtime/v1/ws`, reserves the turn there, runs it with the runtime's default model, then sends the reply back to be saved. A new conversation uses Claude until you pick Codex. If the provider you picked fails, BT says so and doesn't try the other one.
+BT Dev's Chat runs every turn this way; the installed BT still sends messages to `/chat/ws`. The server has to be up to start a turn, because it stores the conversation. `DirectTurnCoordinator` keeps one connection open to `/runtime/v1/ws`, reserves the turn there, runs it with the model and reasoning level picked under the message box, then sends the reply back to be saved. A new conversation starts on the last model you picked, or Claude's default if you never picked one. A model the CLI no longer offers is refused before the server stores anything. If the provider you picked fails, BT says so and doesn't try the other one. After a usage limit, Chat offers to ask the other provider; clicking that sends the same text again as a new turn, so the conversation shows it twice.
 
 The turn being worked on is kept in `~/Library/Application Support/BT Dev/direct/pending-turn.json`, which only you can read and which holds the text of the message and the reply. BT deletes it once the server confirms the reply. After a lost connection or a crash, BT reads that file and asks the server what it has:
 

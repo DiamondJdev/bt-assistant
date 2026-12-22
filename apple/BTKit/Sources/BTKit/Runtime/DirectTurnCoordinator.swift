@@ -14,9 +14,13 @@ public struct ModelChoice: Codable, Equatable, Sendable {
     }
 }
 
-public struct RuntimeReport: Sendable {
+public struct RuntimeReport: Equatable, Sendable {
     public let status: ProviderStatus
-    public let defaultModel: String?
+    /// Nil when the runtime couldn't list them, for example while it's signed out.
+    public let models: [RuntimeModel]?
+    public let usage: RuntimeUsage?
+
+    var defaultModel: String? { models?.first(where: \.isDefault)?.id }
 }
 
 /// The runtime that runs a turn on this Mac. `CompanionService`, or a fake in tests.
@@ -59,6 +63,8 @@ public final class DirectTurnCoordinator {
     public struct Active: Equatable {
         public let sessionID: String
         public fileprivate(set) var text = ""
+        /// The tools BT has asked for so far, by name.
+        public fileprivate(set) var tools: [String] = []
     }
 
     public struct Outcome: Equatable, Sendable {
@@ -213,17 +219,13 @@ public final class DirectTurnCoordinator {
         return try await status(.sessionStatus(sessionID: sessionID)).revision
     }
 
-    /// Which subscriptions can answer on this Mac.
-    func providers() async -> [ProviderStatus] {
-        var found: [ProviderStatus] = []
-        for provider in ["claude", "codex"] {
-            if let report = try? await runtime.report(on: provider) { found.append(report.status) }
-        }
-        return found
+    /// What `provider` can do on this Mac, or why that isn't known.
+    func report(on provider: String) async -> SourceState<RuntimeReport> {
+        do { return .available(try await runtime.report(on: provider)) } catch { return .unavailable(error.localizedDescription) }
     }
 
-    /// The runtime's default model for `provider`, once that provider is ready to answer.
-    func choice(for provider: String) async throws -> ModelChoice {
+    /// `wanted`, unchanged, or else the runtime's default model, once `provider` is ready to answer.
+    func choice(for provider: String, wanted: ModelChoice? = nil) async throws -> ModelChoice {
         try await reconnect()
         let report: RuntimeReport
         do { report = try await runtime.report(on: provider) } catch { throw Failure.refused(error.localizedDescription) }
@@ -231,6 +233,16 @@ public final class DirectTurnCoordinator {
         // A limit may have passed without saying when, and only a turn that works clears it.
         guard report.status.status != "error" else {
             throw Failure.refused(report.status.message ?? "\(name) isn't ready on this Mac.")
+        }
+        if let wanted {
+            // The runtime checks this too, but by then Firefly has stored the message.
+            guard let model = report.models?.first(where: { $0.id == wanted.model }) else {
+                throw Failure.refused("\(name) doesn't offer that model now. Pick another one.")
+            }
+            guard wanted.effort.map(model.efforts.contains) ?? true else {
+                throw Failure.refused("\(model.name) doesn't offer that reasoning level now. Pick another one.")
+            }
+            return wanted
         }
         guard let model = report.defaultModel else { throw Failure.refused("\(name) didn't say which models it has.") }
         return ModelChoice(provider: provider, model: model)
@@ -399,6 +411,10 @@ public final class DirectTurnCoordinator {
                     shown.text += chunk
                     show(shown)
                 case .toolRequest:
+                    if case .string(let name)? = frame.body["name"], var shown = active {
+                        shown.tools.append(name)
+                        show(shown)
+                    }
                     // Beside the loop, so a slow tool can't hold up the text or the end.
                     Task { await answer(frame, turnID: turnID) }
                 case .ended:

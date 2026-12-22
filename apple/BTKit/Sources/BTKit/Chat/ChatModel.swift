@@ -62,6 +62,12 @@ public final class ChatModel {
     public private(set) var notice: String?
     /// The owner's switch, sent with the next message.
     private var picked: String?
+    /// What each provider said it can do on this Mac. Empty until asked.
+    private(set) var runtimes: [String: SourceState<RuntimeReport>] = [:]
+    private(set) var selection: ModelSelection
+    private let defaults: UserDefaults?
+    /// The last message, when a usage limit is why it got no answer.
+    private(set) var limited: (provider: String, text: String)?
     /// The provider and fallback note from the last session or done frame.
     private var framed: (provider: String?, fallbackFrom: String?) = (nil, nil)
     private var currentSummary: ChatSessionSummary? { sessions.first { $0.id == selectedSessionID } }
@@ -84,10 +90,26 @@ public final class ChatModel {
     public func choose(_ key: String) {
         picked = key
     }
+
+    /// The model for the next message, and for new conversations from now on.
+    func pick(_ choice: ModelChoice) {
+        picked = choice.provider
+        selection.provider = choice.provider
+        selection.models[choice.provider] = choice
+        selection.save(defaults)
+    }
+
+    func toggleFavorite(_ id: String) {
+        if selection.favorites.contains(id) { selection.favorites.removeAll { $0 == id } } else { selection.favorites.append(id) }
+        selection.save(defaults)
+    }
+
     public private(set) var turns: [ChatTurn] = []
     public var draft = ""
     /// Non-nil while a reply is in flight; holds the text streamed so far.
     public private(set) var streamingText: String?
+    /// The tools used so far for that reply.
+    private(set) var activity: [String] = []
     public private(set) var errorMessage: String?
     public var isSending: Bool { streamingText != nil || isRunningDirect }
     /// Modules whose tools are offered in `hello` and whose snapshots, in this order, become each
@@ -119,13 +141,19 @@ public final class ChatModel {
     /// Changes whenever another conversation takes the screen, so a turn knows whether it is still shown.
     private var view = 0
     /// The direct message being sent.
-    private var sent: (view: Int, turnID: String)?
+    private var sent: SentTurn?
     /// One that may or may not have reached Firefly. It stays shown until that's known.
-    private var unsettled: (view: Int, turnID: String)?
+    private var unsettled: SentTurn?
     private var historyIsStale = false
     /// Why the last direct turn can't be saved. Nothing new is sent until it is, or until it's discarded.
     public private(set) var stuckTurn: String?
     public var canStop: Bool { isRunningDirect }
+
+    /// Whether a message on screen has reached Firefly yet. Nil once it has.
+    func deliveryNote(_ turnID: String) -> String? {
+        if unsettled?.turnID == turnID { return "Checking whether this arrived…" }
+        return sent?.turnID == turnID && sent?.hasArrived == false ? "Sending…" : nil
+    }
 
     /// Turns on this Mac may only read, so a request to change a roadmap would go nowhere. Says so in the chat.
     func canChangeRoadmaps(orSay message: String) -> Bool {
@@ -153,12 +181,15 @@ public final class ChatModel {
 
     public init(
         direct: DirectTurnCoordinator? = nil,
+        defaults: UserDefaults? = nil,
         makeAPI: @escaping (ChatEndpoints) -> any ChatAPI = URLSessionChatAPI.init,
         makeSocket: @escaping (URL) -> any ChatSocket = URLSessionChatSocket.init,
         makeEndpoints: @escaping (String) -> ChatEndpoints? = ChatEndpoints.init(serverAddress:)
     ) {
         self.makeEndpoints = makeEndpoints
         self.direct = direct
+        self.defaults = defaults
+        selection = .load(defaults)
         self.makeAPI = makeAPI
         self.makeSocket = makeSocket
         if let direct { follow(direct) }
@@ -225,7 +256,7 @@ public final class ChatModel {
             // Ignore history that arrives after the owner picked another conversation.
             guard selectedSessionID == id else { return }
             turns = history
-            if let active = direct?.active, active.sessionID == id { streamingText = active.text }
+            if let active = direct?.active, active.sessionID == id { (streamingText, activity) = (active.text, active.tools) }
         } catch {
             if selectedSessionID == id { errorMessage = error.localizedDescription }
         }
@@ -260,6 +291,7 @@ public final class ChatModel {
         if message == nil { draft = "" }
         errorMessage = nil
         notice = nil
+        limited = nil
         streamingText = ""
         if let direct { return await sendDirect(text, shownAs: local, over: direct) }
         do {
@@ -284,7 +316,7 @@ public final class ChatModel {
             finishDiagnosticTurn(.failed)
             #endif
             dropSocket()
-            takeBack(text, shownAs: (view, local.id))
+            takeBack(text, shownAs: SentTurn(view: view, turnID: local.id))
             streamingText = nil
             errorMessage = Self.sendFailed
         }
@@ -523,7 +555,9 @@ public final class ChatModel {
         clearApprovals()
         turns = []
         streamingText = nil
+        activity = []
         errorMessage = nil
+        limited = nil
         picked = nil
         framed = (nil, nil)
         notice = nil
@@ -551,10 +585,11 @@ public final class ChatModel {
         direct?.use(server: endpoints?.directURL)
     }
 
-    /// Asks this Mac's runtime who can answer, for the composer switch.
+    /// Asks this Mac's runtime who can answer and with which models.
     public func loadLocalProviders() async {
         guard let direct else { return }
-        let found = await direct.providers()
+        for provider in Self.directProviders { runtimes[provider] = await direct.report(on: provider) }
+        let found = Self.directProviders.compactMap { runtimes[$0]?.value?.status }
         if !found.isEmpty { providers = found }
     }
 
@@ -574,10 +609,10 @@ public final class ChatModel {
         stopRequested = false
         defer { isRunningDirect = false }
         var sessionID = selectedSessionID ?? ""
-        let asked = provider.flatMap { ["claude", "codex"].contains($0) ? $0 : nil } ?? "claude"
+        let (asked, wanted) = (answering, choice)
         let fragments = modules.map(\.snapshot)
         let context = contextSnapshot(fragments)
-        sent = (view, local.id)
+        sent = SentTurn(view: view, turnID: local.id)
         #if BT_DIAGNOSTICS
         if diagnosticsRequested, DiagnosticsRecorder.shared.enabled {
             let turnID = UUID().uuidString.lowercased()
@@ -588,14 +623,14 @@ public final class ChatModel {
         }
         #endif
         do {
-            let choice = try await direct.choice(for: asked)
+            let choice = try await direct.choice(for: asked, wanted: wanted)
             // Connecting may have settled the message before this one, which names their conversation.
             if sent?.view == view { sessionID = selectedSessionID ?? "" }
             let revision = sessionID.isEmpty ? 0 : try await direct.revision(of: sessionID)
             guard !stopRequested else { throw CancellationError() }
             let outcome = try await direct.send(sessionID: sessionID, revision: revision, choice: choice, text: text, context: context)
             sent = nil
-            await finish(outcome, provider: choice.provider)
+            await finish(outcome, provider: choice.provider, text: text)
         } catch {
             #if BT_DIAGNOSTICS
             finishDiagnosticTurn(error is CancellationError ? .cancelled : .failed)
@@ -610,21 +645,25 @@ public final class ChatModel {
             }
             sent = nil
             errorMessage = error is CancellationError ? nil : error.localizedDescription
+            // The pick may be gone, or its provider signed out; the composer should show that.
+            if case .refused? = error as? DirectTurnCoordinator.Failure { Task { await loadLocalProviders() } }
         }
     }
 
-    private func finish(_ outcome: DirectTurnCoordinator.Outcome, provider: String) async {
+    private func finish(_ outcome: DirectTurnCoordinator.Outcome, provider: String, text: String) async {
         #if BT_DIAGNOSTICS
         finishDiagnosticTurn(outcome.status == "completed" ? .completed : outcome.status == "interrupted" ? .cancelled : .failed)
         #endif
         let isShown = { self.selectedSessionID == outcome.sessionID }
         if isShown() {
             framed = (provider, nil)
-            picked = nil
+            // Another pick made since is for the next message.
+            if picked == provider { picked = nil }
             if outcome.status == "completed" {
                 turns.append(ChatTurn(id: UUID().uuidString, ts: Date().timeIntervalSince1970, role: "bt", text: outcome.text, compute: provider))
             }
             streamingText = nil
+            activity = []
         }
         // Without a receipt Firefly doesn't have the reply yet, and its history would hide it.
         if outcome.revision != nil || historyIsStale {
@@ -637,20 +676,29 @@ public final class ChatModel {
         case "completed":
             if outcome.revision == nil, stuckTurn == nil { notice = "This reply is on your Mac. BT will save it when the server is back." }
         case "interrupted": notice = "You stopped this reply."
-        default: errorMessage = BTLive.directFailure(outcome, provider: provider, now: Date(), calendar: .current)
+        default:
+            errorMessage = BTLive.directFailure(outcome, provider: provider, now: Date(), calendar: .current)
+            if outcome.code == "usage_limit" {
+                limited = (provider, text)
+                Task { await loadLocalProviders() }
+            }
         }
     }
 
     private func show(_ active: DirectTurnCoordinator.Active) {
         // A new conversation gets its id from the ticket.
-        if selectedSessionID == nil, sent?.view == view { selectedSessionID = active.sessionID }
+        if selectedSessionID == nil, sent?.view == view {
+            selectedSessionID = active.sessionID
+            Task { await loadSessions() }
+        }
+        sent?.hasArrived = true
         guard selectedSessionID == active.sessionID else { return }
         #if BT_DIAGNOSTICS
         if streamingText?.isEmpty ?? true, !active.text.isEmpty, let diagnosticTurnID {
             DiagnosticsRecorder.shared.event(.firstText, turnID: diagnosticTurnID)
         }
         #endif
-        streamingText = active.text
+        (streamingText, activity) = (active.text, active.tools)
     }
 
     /// Puts a turn that a lost connection or a restart left open where it belongs, before anything else is sent.
@@ -681,7 +729,7 @@ public final class ChatModel {
     }
 
     /// Puts a message that didn't go out back in the composer, before anything typed since.
-    private func takeBack(_ text: String, shownAs shown: (view: Int, turnID: String)?) {
+    private func takeBack(_ text: String, shownAs shown: SentTurn?) {
         if let shown, shown.view == view { turns.removeAll { $0.id == shown.turnID } }
         draft = draft.isEmpty ? text : "\(text)\n\(draft)"
     }
@@ -699,6 +747,13 @@ public final class ChatModel {
         self.diagnosticTurnID = nil
     }
     #endif
+}
+
+/// A message on its way: which view it was typed in, and its bubble there.
+private struct SentTurn {
+    let view: Int
+    let turnID: String
+    var hasArrived = false
 }
 
 private struct WaitingCall {

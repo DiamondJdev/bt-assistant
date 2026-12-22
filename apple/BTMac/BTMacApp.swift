@@ -57,7 +57,7 @@ struct BTMacApp: App {
         let dispatcher = LocalToolDispatcher(modules: [])
         let chat = ChatModel(direct: companion.map {
             DirectTurnCoordinator(runtime: $0, dispatcher: dispatcher, profile: profile)
-        })
+        }, defaults: .standard)
         #if BT_DIAGNOSTICS
         chat.enableDiagnostics()
         #endif

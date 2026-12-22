@@ -124,9 +124,9 @@ private struct Mac11Type: ViewModifier {
     private let weight: Double
     @ScaledMetric private var size: CGFloat
 
-    init(_ role: Mac11.TypeRole, semibold: Bool) {
+    init(_ role: Mac11.TypeRole, weight: Double) {
         self.role = role
-        weight = semibold ? 600 : role.weight
+        self.weight = weight
         _size = ScaledMetric(wrappedValue: role.size, relativeTo: role.textStyle)
     }
 
@@ -138,6 +138,10 @@ private struct Mac11Type: ViewModifier {
 public extension View {
     /// Mac 11 type that follows the system text size.
     func mac11(_ role: Mac11.TypeRole, semibold: Bool = false) -> some View {
-        modifier(Mac11Type(role, semibold: semibold))
+        modifier(Mac11Type(role, weight: semibold ? 600 : role.weight))
+    }
+
+    func mac11(_ role: Mac11.TypeRole, weight: Double) -> some View {
+        modifier(Mac11Type(role, weight: weight))
     }
 }

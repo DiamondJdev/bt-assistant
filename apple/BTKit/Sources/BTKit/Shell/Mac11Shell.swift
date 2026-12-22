@@ -89,9 +89,8 @@ public struct Mac11Shell: View {
         case .inbox:
             Mac11Notice(title: "Inbox isn't ready yet", message: "BT's pitches, approvals and briefings will arrive here. This doesn't mean there is nothing waiting.")
         case .chat:
-            if store.btIsLive {
-                // Its columns flex, so the composer stays on screen at the smallest window.
-                LegacyScreen(minWidth: 1000, minHeight: 600) { BTScreen(store: store) }
+            if let chat = store.chat, store.btIsLive {
+                Mac11Chat(store: store, chat: chat, router: router)
             } else {
                 Mac11Notice(
                     title: "BT has no server to talk to",
@@ -156,8 +155,6 @@ struct Mac11Notice: View {
 /// Hosts a Sand Grid screen until its Mac 11 replacement lands: its own light colors and type, and
 /// scrolling when the window is smaller than the 1100 × 700 it was drawn for.
 private struct LegacyScreen<Content: View>: View {
-    var minWidth = BTMetrics.minContentWidth
-    var minHeight: CGFloat = 700
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -165,8 +162,8 @@ private struct LegacyScreen<Content: View>: View {
             ScrollView([.horizontal, .vertical]) {
                 content
                     .frame(
-                        width: max(window.size.width, minWidth),
-                        height: max(window.size.height, minHeight)
+                        width: max(window.size.width, BTMetrics.minContentWidth),
+                        height: max(window.size.height, 700)
                     )
             }
             .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])

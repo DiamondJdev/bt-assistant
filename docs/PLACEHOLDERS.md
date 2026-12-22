@@ -42,6 +42,15 @@ Home in BT Dev shows no sample data. Each part comes from a real source or says 
 - The latest conversation comes from the server. If the server stops answering, Home keeps the last one it knew and says so.
 - The morning briefing and Inbox say they aren't available yet. The hours Home changes at are fixed until Settings › Home schedule exists.
 
+## Mac 11 Chat
+
+Chat in BT Dev shows no sample data. These parts wait for something else:
+
+- Neither CLI's report includes usage or context yet, so both read "not reported". `RuntimeUsage` and `RuntimeModel.context` already decode them; `capabilities` in `server/bt/companion/direct.py` has to send them.
+- The conversation list is one list, latest first. Conversations don't record a project, so there is nothing to group them by.
+- Attach, Temporary chat and New project are shown but turned off.
+- The list of tools BT used disappears once the reply is saved, because the server doesn't store it.
+
 ## Still sample or fixed
 
 Each item below says what still runs on fixed data and what has to change to make it real.

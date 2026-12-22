@@ -301,24 +301,10 @@ private struct HomeComposer: View {
 
     var body: some View {
         let problem = router.homeSendProblem
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .bottom, spacing: 12) {
-                TextField("Ask BT, or tell it what you're starting…", text: $state.draft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .mac11(.read)
-                    .lineLimit(1...5)
-                    .onSubmit(router.sendFromHome)
-                    .accessibilityLabel("Message BT")
-                    .frame(minHeight: 30)
-                Button(action: router.sendFromHome) { Image(systemName: "arrow.up") }
-                    .buttonStyle(.mac11(.primary))
-                    .disabled(problem != nil || state.draft.allSatisfy(\.isWhitespace))
-                    .accessibilityLabel("Send")
-            }
-            .padding(12)
-            .background(.mac11(.panel), in: shape)
-            .overlay(shape.strokeBorder(.mac11(.edge)))
+            ConversationComposer(
+                text: $state.draft, placeholder: "Ask BT, or tell it what you're starting…", problem: problem, send: router.sendFromHome
+            )
             if let problem {
                 Text(problem).mac11(.meta).foregroundStyle(.mac11(.muted)).padding(.horizontal, 12)
             }

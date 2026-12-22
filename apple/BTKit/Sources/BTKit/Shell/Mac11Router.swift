@@ -52,6 +52,8 @@ public final class Mac11Router {
     public private(set) var settingsRequests = 0
     /// True while the model picker is open: ⌘1–9 pick models then, not tabs.
     public var pickerOwnsDigits = false
+    /// ⌃⌘S.
+    public var showsSideList = true
 
     @ObservationIgnored let store: AppStore
 
@@ -61,6 +63,7 @@ public final class Mac11Router {
     }
 
     public func open(_ target: Mac11Target) {
+        pickerOwnsDigits = false  // whatever opens next covers or leaves the picker
         switch target {
         case .home:
             store.open(.today)
