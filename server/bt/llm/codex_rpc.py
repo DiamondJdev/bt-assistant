@@ -51,10 +51,16 @@ class ThreadSink(Protocol):
 _DISABLED_FEATURES = ("plugins", "browser_use", "computer_use", "image_generation")
 
 
+# A Mac turn has no approvals yet, and Codex runs commands that only read files without asking.
+_DIRECT_DISABLED = ("shell_tool", "unified_exec", "apps", "view_image", "goals", "hooks", "in_app_browser")
+
+
 def default_argv() -> list[str]:
 	argv = [get_config().codex_bin, "app-server", "-c", "thread_unload_delay_secs=0"]
-	for feature in _DISABLED_FEATURES:
+	for feature in _DISABLED_FEATURES + (_DIRECT_DISABLED if get_config().direct else ()):
 		argv += ["-c", f"features.{feature}=false"]
+	if get_config().direct:
+		argv += ["-c", "agents.enabled=false"]  # the multi_agent feature no longer turns sub-agents off
 	return argv
 
 
@@ -72,6 +78,8 @@ _CHILD_STRIPPED = (*_API_KEY_VARS, "CODEX_API_KEY")
 def _child_env() -> dict[str, str]:
 	env = {k: v for k, v in os.environ.items() if k not in _CHILD_STRIPPED}
 	env["CODEX_HOME"] = get_config().codex_home
+	if get_config().direct:
+		env["HOME"] = get_config().codex_home  # Codex also reads skills from the real one
 	return env
 
 

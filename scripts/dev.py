@@ -142,6 +142,8 @@ class Developer:
             f"BT_BUILD_SHA={sha}", f"BT_BUILD_MODE={mode}",
             # BT's own settings: a PRODUCT_NAME here would rename the BTKit package targets too.
             f"BT_BUNDLE_ID={bundle_id}", f"BT_PRODUCT_NAME={Path(filename).stem}",
+            # BT Dev runs without the app sandbox. The installed BT keeps it, and its data, until cutover.
+            f"BT_ENTITLEMENTS=BTMac/BTMac{'' if mode == 'release' else 'Dev'}.entitlements",
             # What `make companion` last staged. The installed BT keeps its current path until cutover.
             *([f"BT_COMPANION_DIR={companion}"] if mode != "release" and (companion / "manifest.json").is_file() else []),
             # Command-line settings reach the BTKit package targets too.

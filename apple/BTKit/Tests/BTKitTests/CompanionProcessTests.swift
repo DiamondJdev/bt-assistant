@@ -37,7 +37,7 @@ private let sayReady = "echo '\(ready)'; "
         let root = URL(fileURLWithPath: #filePath).pathComponents.dropLast(5).joined(separator: "/")
         let data = try Data(contentsOf: URL(fileURLWithPath: root + "/server/tests/fixtures/companion/v1.json"))
         let fixture = try JSONDecoder().decode(Fixture.self, from: data)
-        #expect(fixture.exchanges[2].receive == [RuntimeFrame(.ended, id: "t1", body: ["status": "failed", "code": "unavailable"])])
+        #expect(fixture.exchanges[2].receive == [RuntimeFrame(.ended, id: "t1", body: ["status": "failed", "code": "invalid"])])
         #expect(fixture.later.map(\.type) == [.delta, .toolRequest])
         let raw = try JSONDecoder().decode([String: JSONValue].self, from: data)
         #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(fixture.later)) == raw["later"])
@@ -220,8 +220,9 @@ private let sayReady = "echo '\(ready)'; "
         let state = profile.root.appendingPathComponent("companion", isDirectory: true)
         let env = try String(contentsOf: state.appendingPathComponent("env.txt"), encoding: .utf8)
         let names = Set(env.split(separator: "\n").compactMap { $0.split(separator: "=").first.map(String.init) })
-        #expect(names.subtracting(["PWD", "SHLVL", "_", "OLDPWD", "__CF_USER_TEXT_ENCODING"]) == ["HOME", "PATH", "TMPDIR"])
-        #expect(env.contains("HOME=\(state.path)\n"))
+        #expect(names.subtracting(["PWD", "SHLVL", "_", "OLDPWD", "__CF_USER_TEXT_ENCODING"]) == ["HOME", "USER", "LOGNAME", "SHELL", "PATH", "TMPDIR"])
+        // Claude finds the owner's login through these two.
+        #expect(env.contains("HOME=\(NSHomeDirectory())\n") && env.contains("USER=\(NSUserName())\n"))
         #expect(FileManager.default.fileExists(atPath: state.appendingPathComponent("cwd.txt").path))
     }
 

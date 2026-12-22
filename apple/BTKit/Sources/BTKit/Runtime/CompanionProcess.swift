@@ -51,6 +51,10 @@ public actor CompanionProcess {
         Bundle.main.resourceURL?.appendingPathComponent("companion/bin/python3")
     }
 
+    private static var loginShell: String {
+        getpwuid(getuid()).flatMap { $0.pointee.pw_shell.map { String(cString: $0) } } ?? "/bin/zsh"
+    }
+
     /// The current child's frames. Each start makes a new stream.
     public private(set) var events = AsyncThrowingStream<RuntimeFrame, Error> { $0.finish() }
 
@@ -113,8 +117,12 @@ public actor CompanionProcess {
         run.process.executableURL = launcher
         run.process.arguments = arguments
         run.process.currentDirectoryURL = state
-        // Nothing from BT's own environment, and no home folder but this profile's.
-        run.process.environment = ["HOME": state.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": NSTemporaryDirectory()]
+        // Nothing from BT's own environment. Claude finds the owner's login through HOME and USER, and the
+        // runtime asks SHELL where the CLIs are.
+        run.process.environment = [
+            "HOME": NSHomeDirectory(), "USER": NSUserName(), "LOGNAME": NSUserName(), "SHELL": Self.loginShell,
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": NSTemporaryDirectory(),
+        ]
         run.process.standardInput = input
         run.process.standardOutput = output
         // Never kept or logged, because it can hold private text. The null device can't fill up and block the child.

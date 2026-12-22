@@ -3,11 +3,12 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 
-from bt.companion import wire
+from bt.companion import direct, wire
 
 FIXTURE = json.loads((Path(__file__).parent / 'fixtures/companion/v1.json').read_text())
 
@@ -140,10 +141,39 @@ def test_a_turn_that_ignores_cancellation_cannot_hold_shutdown(monkeypatch):
     assert asyncio.run(timed()) < 0.4
 
 
+def test_slow_answers_do_not_hold_up_other_frames(monkeypatch):
+    async def status(body):
+        await asyncio.sleep(0.05)
+        return {'provider': {'key': body['provider']}, 'capabilities': None}
+
+    async def auth(body):
+        return {'code': 'not_started'} if body['action'] == 'poll' else {'state': 'pending'}
+
+    monkeypatch.setattr(direct, 'status', status)
+    monkeypatch.setattr(direct, 'auth', auth)
+    frames = asyncio.run(run(lines(
+        frame('status', 's1', provider='claude'), frame('auth', 'a1', action='poll'), frame('auth', 'a2', action='start'),
+        frame('status', 's2'),
+    ), pause=0.1))
+    assert sorted(frames[1:4], key=lambda f: f['id']) == [
+        frame('error', 'a1', code='not_started'), frame('auth', 'a2', state='pending'), frame('status', 's2', active=[]),
+    ]
+    assert frames[4] == frame('status', 's1', provider={'key': 'claude'}, capabilities=None)
+
+
+def test_a_failed_answer_is_an_error_without_details(monkeypatch):
+    async def auth(body):
+        raise RuntimeError('private words')
+
+    monkeypatch.setattr(direct, 'auth', auth)
+    assert asyncio.run(run(lines(frame('auth', 'a')), pause=0.05))[1:] == [frame('error', 'a', code='failed')]
+
+
 def companion(**env):
+    state = tempfile.mkdtemp()  # the companion keeps its files in the folder it starts in
     return subprocess.Popen(
-        [sys.executable, '-m', 'bt.companion', '--serve'], cwd=Path(__file__).parents[1],
-        env={'PATH': '/usr/bin:/bin', 'HOME': os.environ['HOME'], **env},
+        [sys.executable, '-m', 'bt.companion', '--serve'], cwd=state,
+        env={'PATH': '/usr/bin:/bin', 'HOME': state, 'PYTHONPATH': str(Path(__file__).parents[1]), **env},
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
 
@@ -166,6 +196,25 @@ def test_the_process_leads_its_group_and_leaves_when_the_app_dies():
     assert os.getpgid(child.pid) == child.pid  # so the app can stop provider processes with it
     child.stdin.close()
     assert child.wait(10) == 0
+
+
+def test_a_provider_process_does_not_outlive_the_companion(tmp_path):
+    log = tmp_path / 'codex.log'
+    fake = tmp_path / 'codex'
+    # profile_env drops the fake's own settings, so they are written into a wrapper.
+    fake.write_text(f'#!/bin/sh\necho $$ >> {log}\nexec {sys.executable} {Path(__file__).parent}/fakes/codex "$@"\n')
+    fake.chmod(0o755)
+    child = companion(PATH=f'{tmp_path}:/usr/bin:/bin')
+    child.stdout.readline()
+    child.stdin.write(lines(frame('status', 's', provider='codex')))
+    child.stdin.flush()
+    body = json.loads(child.stdout.readline())['body']
+    assert body['provider']['signed_in'] is True
+    child.stdin.close()
+    assert child.wait(10) == 0
+    for pid in log.read_text().split():
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pid), 0)
 
 
 def test_the_process_refuses_api_keys():

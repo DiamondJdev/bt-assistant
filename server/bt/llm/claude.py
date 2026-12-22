@@ -70,7 +70,8 @@ def claude_options(
 		resume=resume_ref,
 		cli_path=cfg.claude_bin,
 		cwd=cfg.claude_cwd,
-		model=cfg.claude_model,
+		model=conv.model or cfg.claude_model,
+		effort=conv.effort,
 		env=NO_AUTO_MEMORY_ENV,
 		settings=NO_AUTO_MEMORY_SETTINGS,
 		stderr=_drop_stderr,
@@ -90,6 +91,8 @@ def ask_owner(conversation_id: str) -> CanUseTool:
 	async def can_use_tool(tool_name: str, input: dict[str, Any], context: Any) -> PermissionResultAllow | PermissionResultDeny:
 		if tool_name.startswith(PREFIX):
 			return PermissionResultAllow()
+		if get_config().direct:
+			return PermissionResultDeny(message=DECLINED)
 		summary = summarize(tool_name, input)
 		answer = await APPROVALS.ask(conversation_id, "claude", tool_name, summary)
 		if answer.decision in ("accept", "accept_for_session"):
@@ -113,6 +116,13 @@ def _failure(result: ResultMessage, reset_at: float | None, limited: bool) -> Fa
 		STATUS.invalidate("claude")
 		return Failure("auth", AUTH_FAILED, False)
 	return Failure("other", OTHER_ERROR, True)
+
+
+def model_info(model: dict[str, Any]) -> dict[str, Any]:
+	return {
+		"id": model["value"], "name": model.get("displayName") or model["value"], "default": model["value"] == "default",
+		"efforts": model.get("supportedEffortLevels") or [], "context": None,
+	}
 
 
 class ClaudeSession:
@@ -140,6 +150,9 @@ class ClaudeSession:
 		self._client = client
 		await client.connect()
 		self._reader = asyncio.create_task(self._read())
+
+	async def server_info(self) -> dict[str, Any]:
+		return (await self._client.get_server_info() if self._client else None) or {}
 
 	def events(self) -> EventStream:
 		return self._events
@@ -267,12 +280,24 @@ class ClaudeProvider:
 
 	async def open_session(self, conv: Conversation, resume_ref: str | None) -> ClaudeSession:
 		Path(get_config().claude_cwd).mkdir(parents=True, exist_ok=True)
-		session = ClaudeSession(self.model)
+		session = ClaudeSession(conv.model or self.model)
 		server, allowed = bt_mcp_server(conv.ctx, conv.client_tools, lambda: session.io)
 		options = claude_options(conv, resume_ref, server, allowed, ask_owner(conv.session_id))
 		transport = self._transport_factory() if self._transport_factory else None
-		await session.connect(ClaudeSDKClient(options, transport=transport))
+		try:
+			await session.connect(ClaudeSDKClient(options, transport=transport))
+		except BaseException:
+			await session.close()
+			raise
 		return session
+
+	# The CLI lists its models when it starts, before any message.
+	async def models(self) -> list[dict[str, Any]]:
+		session = await self.open_session(Conversation("models", None), None)
+		try:
+			return [model_info(m) for m in (await session.server_info()).get("models", [])]
+		finally:
+			await session.close()
 
 	async def status(self) -> ProviderStatus:
 		return await STATUS.get("claude")
