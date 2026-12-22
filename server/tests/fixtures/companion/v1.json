@@ -3,12 +3,18 @@
   "exchanges": [
     {"name": "ready", "send": null, "receive": [{"v": 1, "type": "ready", "id": "", "body": {}}]},
     {"name": "idle status", "send": {"v": 1, "type": "status", "id": "s1", "body": {}}, "receive": [{"v": 1, "type": "status", "id": "s1", "body": {"active": []}}]},
-    {"name": "start", "send": {"v": 1, "type": "start", "id": "t1", "body": {}}, "receive": [{"v": 1, "type": "ended", "id": "t1", "body": {"status": "failed", "code": "unavailable"}}]},
+    {"name": "start", "send": {"v": 1, "type": "start", "id": "t1", "body": {}}, "receive": [{"v": 1, "type": "ended", "id": "t1", "body": {"status": "failed", "code": "invalid"}}]},
     {"name": "interrupt after the end", "send": {"v": 1, "type": "interrupt", "id": "t1", "body": {}}, "receive": []},
     {"name": "sign-in", "send": {"v": 1, "type": "auth", "id": "a1", "body": {}}, "receive": [{"v": 1, "type": "error", "id": "a1", "body": {"code": "unsupported"}}]},
     {"name": "tool result", "send": {"v": 1, "type": "tool_result", "id": "c1", "body": {"content": "[]"}}, "receive": [{"v": 1, "type": "error", "id": "c1", "body": {"code": "unsupported"}}]},
     {"name": "shutdown", "send": {"v": 1, "type": "shutdown", "id": "x", "body": {}}, "receive": []}
   ],
+  "live": {
+    "start": {"v": 1, "type": "start", "id": "t1", "body": {"provider": "claude", "session_id": "session-1", "history": [{"role": "user", "text": "Hello"}], "revision": 1, "seen_revision": 0, "resume_ref": null, "model": "opus", "effort": "high"}},
+    "ended": {"v": 1, "type": "ended", "id": "t1", "body": {"status": "failed", "code": "usage_limit", "message": "Claude's usage limit was reached.", "reset_at": 1900000000, "text": "Ol", "native_ref": "native-1"}},
+    "status": {"v": 1, "type": "status", "id": "s1", "body": {"provider": {"key": "codex", "installed": true, "version": "0.175.0", "signed_in": true, "account_label": "plus", "status": "ready", "reset_at": null, "message": null}, "capabilities": {"provider": "codex", "version": "0.175.0", "models": [{"id": "gpt-x", "name": "GPT-X", "default": true, "efforts": ["low", "high"], "context": null}], "usage": null}}},
+    "auth": {"v": 1, "type": "auth", "id": "a1", "body": {"login_id": "l1", "user_code": "WXYZ-1234", "verification_url": "https://auth.example.invalid/device", "state": "pending", "message": null}}
+  },
   "later": [
     {"v": 1, "type": "delta", "id": "t1", "body": {"text": "Olá"}},
     {"v": 1, "type": "tool_request", "id": "c1", "body": {"turn": "t1", "name": "calendar_list_events", "arguments": {}}}

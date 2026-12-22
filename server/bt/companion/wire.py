@@ -29,7 +29,20 @@ class BadFrame(Exception):
 
 async def start_turn(asked: Frame, send: Send) -> Frame:
 	"""Run one turn and return the body of its `ended` frame."""
-	return {"status": "failed", "code": "unavailable"}  # T5 connects the providers here
+	from bt.companion import direct  # imported late: it loads both providers, which `ready` vouches for
+
+	return await direct.start_turn(asked, send)
+
+
+async def answer(asked: Frame) -> Frame:
+	"""Answer a status or sign-in frame. A body with a `code` is an error."""
+	from bt.companion import direct
+
+	try:
+		return await (direct.status if asked["type"] == "status" else direct.auth)(asked["body"])
+	except Exception as error:
+		log.error("answer failed kind=%s error_type=%s", asked["type"], type(error).__name__)
+		return {"code": "failed"}
 
 
 def _parse(line: bytes) -> Frame:
@@ -74,6 +87,7 @@ class _Connection:
 		self._writer = writer
 		self._turns: dict[str, asyncio.Task[Frame]] = {}
 		self._reports: set[asyncio.Task[None]] = set()
+		self._answers: set[asyncio.Task[None]] = set()
 
 	async def send(self, kind: str, id: str, **body: Any) -> None:
 		self._writer.write(json.dumps({"v": VERSION, "type": kind, "id": id, "body": body}).encode() + b"\n")
@@ -88,10 +102,22 @@ class _Connection:
 				self._start(asked)
 			case "interrupt":
 				self._cancel(id)
-			case "status":
+			case "status" if "provider" not in asked["body"]:
 				await self.send("status", id, active=list(self._turns))
+			case "status" | "auth":
+				# These run a CLI, so a turn or an interrupt can't be left waiting behind them.
+				work = asyncio.create_task(self._answer(asked))
+				self._answers.add(work)
+				work.add_done_callback(self._answers.discard)
 			case _:
 				await self.send("error", id, code="unsupported")
+
+	async def _answer(self, asked: Frame) -> None:
+		body = await answer(asked)
+		if "code" in body:
+			await self.send("error", asked["id"], code=body["code"])
+		else:
+			await self.send(asked["type"], asked["id"], **body)
 
 	def _start(self, asked: Frame) -> None:
 		id = asked["id"]
@@ -111,8 +137,10 @@ class _Connection:
 	async def close(self) -> None:
 		for id in list(self._turns):
 			self._cancel(id)
-		if self._reports:
-			await asyncio.wait(self._reports, timeout=SHUTDOWN_SECONDS)
+		for work in self._answers:
+			work.cancel()
+		if ending := self._reports | self._answers:
+			await asyncio.wait(ending, timeout=SHUTDOWN_SECONDS)
 
 
 async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:

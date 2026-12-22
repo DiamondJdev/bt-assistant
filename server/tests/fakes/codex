@@ -39,7 +39,7 @@ def canned(method):
 
 
 def app_server():
-	log({"env_keys": sorted(os.environ), "codex_home": os.environ.get("CODEX_HOME")})
+	log({"env_keys": sorted(os.environ), "codex_home": os.environ.get("CODEX_HOME"), "home": os.environ.get("HOME")})
 	if os.environ.get("FAKE_CODEX_STDERR"):
 		sys.stderr.write(os.environ["FAKE_CODEX_STDERR"] + "\n")
 		sys.stderr.flush()

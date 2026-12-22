@@ -17,7 +17,7 @@ public struct DiagnosticsCommands: Commands {
 }
 
 #if os(macOS)
-/// Starts the bundled runtime twice inside this app's sandbox, asks for its status and stops it.
+/// Starts the bundled runtime twice, then asks which CLIs it found and whether they're signed in.
 private struct RuntimeCheckButton: View {
     @State private var result = ""
     @State private var running = false
@@ -53,6 +53,12 @@ private struct RuntimeCheckButton: View {
                 let ms = [ready - begun, ContinuousClock.now - stopping].map { Int($0 / .milliseconds(1)) }
                 timings.append("ready \(ms[0]) ms, \(answered ? "answered" : "no answer"), stopped \(ms[1]) ms")
             }
+            let service = CompanionService(process: companion, profile: profile)
+            for provider in ["claude", "codex"] {
+                let status = try await service.status(of: provider)
+                timings.append("\(provider) \(status.version ?? "missing") \(status.signedIn ? "signed in" : "signed out")")
+            }
+            await companion.stop()
             return timings.joined(separator: " · ")
         } catch {
             await companion.stop()

@@ -1,6 +1,7 @@
 import importlib.util
 import io
 import os
+import plistlib
 import stat
 import subprocess
 import sys
@@ -135,6 +136,16 @@ class DeveloperCommandsTests(unittest.TestCase):
                 self.assertEqual(companion_setting(mode), [f"BT_COMPANION_DIR={runtime}"])
             # The installed BT keeps its current path until cutover.
             self.assertEqual(companion_setting("release"), [])
+
+    def test_only_bt_dev_leaves_the_sandbox(self):
+        def sandboxed(arguments):
+            chosen = [arg.split("=", 1)[1] for arg in arguments if arg.startswith("BT_ENTITLEMENTS=")]
+            path = Path(__file__).resolve().parents[1] / "apple" / (chosen[0] if chosen else "BTMac/BTMac.entitlements")
+            return plistlib.loads(path.read_bytes()).get("com.apple.security.app-sandbox", False)
+        with patch.object(self.wrapper, "mac_tools"), patch.object(self.wrapper, "run", side_effect=self.fake_run):
+            for mode, expected in (("debug", False), ("profile", False), ("release", True)):
+                self.wrapper.build(mode)
+                self.assertEqual(sandboxed(self.commands[-1][0]), expected, mode)
 
     def test_logs_cover_both_apps(self):
         with patch.object(self.wrapper, "mac_tools"), patch.object(self.wrapper, "run", side_effect=self.fake_run):

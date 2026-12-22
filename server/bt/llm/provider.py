@@ -40,6 +40,7 @@ class ToolItem:
 class TurnEnd:
 	status: Literal["completed", "interrupted", "failed"]
 	failure: Failure | None = None
+	native_ref: str | None = None  # set on a direct turn, which has nowhere else to keep it
 
 
 ProviderEvent = TextDelta | ToolItem | TurnEnd
@@ -75,6 +76,9 @@ class Conversation:
 	session_id: str
 	ctx: ToolContext | None
 	client_tools: tuple[dict[str, Any], ...] = ()
+	# Unset leaves the choice to the configuration, then the CLI.
+	model: str | None = None
+	effort: str | None = None
 
 
 class Session(Protocol):
@@ -93,6 +97,7 @@ class Provider(Protocol):
 
 	async def open_session(self, conv: Conversation, resume_ref: str | None) -> Session: ...
 	async def status(self) -> ProviderStatus: ...
+	async def models(self) -> list[dict[str, Any]]: ...  # id, name, default, efforts, context
 
 
 class TurnFailed(Exception):

@@ -218,7 +218,7 @@ With `BT_LOCAL=1` BT answers through Ollama. Nothing leaves your machine, and th
 
 - `server/` — Python backend (`pyproject.toml`, `uv.lock`, `tests/`, `nix/`)
 - `apple/BTKit/` — shared Swift package with the screens, tool modules and chat client
-- `apple/BTMac/` — macOS app entry point and sandbox entitlements
+- `apple/BTMac/` — macOS app entry point and entitlements
 - `server/bt/client/` — browser chat, push-to-talk and saved conversations
 - `server/bt/gateway/` — HTTP gateway, chat socket, `/mcp`, same-origin check and health endpoints
 - `server/bt/llm/` — chat providers (Claude, Codex, Ollama), sessions, turns and handoff

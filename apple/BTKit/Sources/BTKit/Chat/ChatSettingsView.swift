@@ -6,9 +6,12 @@ public struct ChatSettingsView: View {
     @AppStorage("serverAddress") private var serverAddress = ""
     @AppStorage(RuntimeProfile.remoteHubKey) private var allowRemoteHub = false
     private let isDev: Bool
+    /// This Mac's own sign-in. Nil in a build that only talks to the server.
+    private let local: (any CodexSignInAPI)?
 
-    public init(isDev: Bool = false) {
+    public init(isDev: Bool = false, local: (any CodexSignInAPI)? = nil) {
         self.isDev = isDev
+        self.local = local
     }
 
     public var body: some View {
@@ -19,7 +22,7 @@ public struct ChatSettingsView: View {
                 Toggle("Allow a server that isn't on this Mac", isOn: $allowRemoteHub)
             }
             if let endpoints = ChatEndpoints(serverAddress: serverAddress) {
-                CodexSignInSection(api: URLSessionChatAPI(endpoints: endpoints))
+                CodexSignInSection(title: local == nil ? "Codex" : "Codex on the server", api: URLSessionChatAPI(endpoints: endpoints))
                     .id(serverAddress)
             } else {
                 Text(isDev && !allowRemoteHub
@@ -27,6 +30,9 @@ public struct ChatSettingsView: View {
                     : "Enter a full address starting with https://")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            if let local {
+                CodexSignInSection(title: "Codex on this Mac", api: local)
             }
         }
         .padding()
@@ -38,14 +44,18 @@ public struct ChatSettingsView: View {
 struct CodexSignInSection: View {
     @State private var model: CodexSignInModel
 
-    init(api: CodexSignInAPI) {
+    private let title: String
+
+    init(title: String, api: CodexSignInAPI) {
+        self.title = title
         _model = State(initialValue: CodexSignInModel(api: api))
     }
 
     var body: some View {
-        Section("Codex") {
+        Section(title) {
             Text(statusLine)
                 .font(.inter(13))
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(Color.btMuted)
             if let login = model.login, model.isPending {
                 Text(login.userCode)

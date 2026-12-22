@@ -16,6 +16,8 @@ struct BTMacApp: App {
     /// Mac 11 navigation. Nil in the installed BT, which keeps the Sand Grid window until cutover.
     @State private var router: Mac11Router?
     @State private var hotkey = GlobalHotkey()
+    /// This Mac's own runtime. Nil in the installed BT until cutover.
+    private let companion: CompanionService?
 
     init() {
         // Before anything opens a store, reads settings or watches the inbox.
@@ -60,6 +62,7 @@ struct BTMacApp: App {
         )
         chat.modules.append(RoadmapModule(store: store))
         _store = State(initialValue: store)
+        companion = profile.isDev ? CompanionService(profile: profile) : nil
         _router = State(initialValue: profile.isDev ? Mac11Router(store: store) : nil)
     }
 
@@ -109,7 +112,7 @@ struct BTMacApp: App {
         }
 
         Settings {
-            ChatSettingsView(isDev: profile.isDev)
+            ChatSettingsView(isDev: profile.isDev, local: companion)
         }
     }
 }

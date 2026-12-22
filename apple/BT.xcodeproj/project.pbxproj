@@ -185,6 +185,7 @@
 				SDKROOT = macosx;
 				BT_BUILD_MODE = debug;
 				BT_BUNDLE_ID = com.diamondjdev.bt.dev;
+				BT_ENTITLEMENTS = BTMac/BTMacDev.entitlements;
 				BT_PRODUCT_NAME = "BT Dev";
 				BT_BUILD_SHA = unavailable;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -229,6 +230,7 @@
 				SDKROOT = macosx;
 				BT_BUILD_MODE = release;
 				BT_BUNDLE_ID = com.diamondjdev.bt;
+				BT_ENTITLEMENTS = BTMac/BTMac.entitlements;
 				BT_PRODUCT_NAME = BT;
 				BT_BUILD_SHA = unavailable;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -242,7 +244,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CLANG_ENABLE_OBJC_WEAK = YES;
-				CODE_SIGN_ENTITLEMENTS = BTMac/BTMac.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(BT_ENTITLEMENTS)";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
@@ -269,7 +271,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CLANG_ENABLE_OBJC_WEAK = YES;
-				CODE_SIGN_ENTITLEMENTS = BTMac/BTMac.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(BT_ENTITLEMENTS)";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;

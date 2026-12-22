@@ -37,7 +37,8 @@ Running from Xcode's Run button uses Debug, so it opens BT Dev with diagnostics.
 
 Debug and profile builds are a separate app, BT Dev (`com.diamondjdev.bt.dev`), which can run beside the installed BT:
 
-- Its data store and coding inbox are in its own sandbox container, so it starts empty and never opens the installed BT's store.
+- It has no app sandbox, so its runtime can run the `claude` and `codex` you installed. BT Dev and those CLIs can reach any file your account can. The installed BT keeps its sandbox.
+- Its data store and coding inbox are in `~/Library/Application Support/BT Dev`, so it starts empty and never opens the installed BT's store.
 - It talks to `http://127.0.0.1:8081` and refuses any server that isn't on this Mac until you turn on "Allow a server that isn't on this Mac" in Settings.
 - It reads your real calendars but can't change them.
 - It leaves ⌃⌥Space to the installed BT and never controls Music.
@@ -55,15 +56,20 @@ The Mac app will run Claude and Codex turns through its own copy of BT's Python 
 
 Debug and profile builds copy the last `make companion` result into BT Dev and sign it there. Without one, BT Dev still builds, but it has no runtime. Release builds never include it. After you edit Python code that the runtime uses, run `make companion` again before `make run`, or BT Dev keeps the old copy.
 
-`CompanionProcess` in BTKit starts the runtime and always stops it, along with any process it started. The two exchange one JSON object per line; `server/tests/fixtures/companion/v1.json` has examples, and both test suites read it. Chat doesn't use the runtime yet, so a started turn ends as `unavailable`.
+`CompanionProcess` in BTKit starts the runtime and always stops it, along with any process it started. The two exchange one JSON object per line; `server/tests/fixtures/companion/v1.json` has examples, and both test suites read it. Chat doesn't use the runtime yet.
 
-To check it inside the app's sandbox, open Developer → Diagnostics… in BT Dev and press **Test runtime**. To run the Swift tests against the packaged copy too, run:
+The runtime runs the CLIs installed on this Mac. It finds them on your login shell's `PATH`, then in the usual install folders. Nothing else from your shell or from BT's environment reaches it, API keys included.
+
+- Claude uses your existing sign-in. If it's signed out, run `claude auth login` in Terminal. Its session files go in `~/.claude/projects`. BT doesn't load your Claude Code settings, skills or MCP servers.
+- Codex has its own home in BT Dev's data folder, so your `~/.codex` instructions and MCP servers stay out. Sign in once under Settings → Codex on this Mac.
+
+Until the app can ask you for approval, these turns get no BT tools, no shell and no ChatGPT apps, and every approval request is declined. The `BT_DIRECT` setting turns this mode on; only the runtime sets it.
+
+To check it in the app, open Developer → Diagnostics… in BT Dev and press **Test runtime**. It shows which CLIs it found and whether they're signed in. To run the Swift tests against the packaged copy too, run:
 
 ```sh
 BT_COMPANION_DIR="$(make help | sed -n 's/^Artifacts: //p')/companion" make test FILTER=CompanionProcessTests
 ```
-
-The sandbox stops the runtime from running CLIs installed outside the app, such as Homebrew's `claude`, and from listening on a port.
 
 The first run downloads Python (24 MB) and any packages uv hasn't cached. Python's checksum is checked on every run. `manifest.json` in the result records where Python came from, the lock's hash and the installed size.
 

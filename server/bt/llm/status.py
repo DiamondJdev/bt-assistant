@@ -25,6 +25,7 @@ ERROR_SECS = 30
 
 NOT_INSTALLED = "The claude CLI is not installed."
 SIGNED_OUT = "Claude is signed out. Run `claude auth login` on the server as the BT user."
+SIGNED_OUT_ON_MAC = "Claude is signed out. Run `claude auth login` in Terminal."
 NOT_SUBSCRIPTION = "Claude is not signed in with a subscription."
 CHECK_FAILED = "Could not check Claude's status."
 
@@ -83,7 +84,7 @@ async def claude_status(binary: str) -> ProviderStatus:
 	except (asyncio.TimeoutError, ValueError, OSError, KeyError, TypeError, AttributeError):
 		return error(CHECK_FAILED, version=version)
 	if logged_in is not True:
-		return error(SIGNED_OUT, version=version)
+		return error(SIGNED_OUT_ON_MAC if get_config().direct else SIGNED_OUT, version=version)
 	if method != "claude.ai":
 		return error(NOT_SUBSCRIPTION, version=version)
 	return ProviderStatus("claude", True, version, True, label if isinstance(label, str) else None, "ready")

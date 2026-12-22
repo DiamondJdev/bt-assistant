@@ -77,6 +77,6 @@ public final class CodexSignInModel {
     }
 
     private static func message(_ error: Error) -> String {
-        (error as? ChatServerError)?.message ?? "Could not reach the BT server."
+        (error as? LocalizedError)?.errorDescription ?? "Could not reach the BT server."
     }
 }

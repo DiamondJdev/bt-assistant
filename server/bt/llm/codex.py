@@ -66,9 +66,11 @@ def failure_from(error: dict | None, reset_at: float | None) -> Failure:
 
 
 class CodexSession:
-	def __init__(self, provider: CodexProvider, thread_id: str, session_id: str):
+	def __init__(self, provider: CodexProvider, thread_id: str, conv: Conversation):
 		self.native_ref: str | None = thread_id
-		self._session_id = session_id
+		self._session_id = conv.session_id
+		self._model = conv.model or provider.model
+		self._effort = conv.effort
 		self.dead = False
 		self.io = TurnIO()
 		self._provider = provider
@@ -101,7 +103,7 @@ class CodexSession:
 		self.io = io
 		self._in_turn = True
 		if io.telemetry:
-			self._call = io.telemetry.start_call(SimpleNamespace(key="codex", model=self._provider.model))
+			self._call = io.telemetry.start_call(SimpleNamespace(key="codex", model=self._model))
 		if self.dead:
 			self._end(TurnEnd("failed", Failure("crashed", "SessionDesync" if desync else "SessionDead", True)), "error")
 			return
@@ -110,6 +112,7 @@ class CodexSession:
 			result = await self._server.request("turn/start", {
 				"threadId": self._thread,
 				"input": [{"type": "text", "text": text, "text_elements": []}],
+				**({"effort": self._effort} if self._effort else {}),
 			})
 		except AppServerGone:
 			self.dead = True
@@ -216,6 +219,8 @@ class CodexSession:
 		raise NotHandled(method)
 
 	async def _ask(self, kind: str, summary: str) -> Answer:
+		if get_config().direct:
+			return Answer("decline", None)
 		return await APPROVALS.ask(self._session_id, "codex", kind, summary, remember=False)
 
 	# BT's own tools never ask the owner (phase 3). A ChatGPT app's ask (such as before sending
@@ -363,15 +368,15 @@ class CodexProvider:
 			"sandbox": "read-only",
 			"approvalPolicy": "untrusted",
 			"baseInstructions": render_system_prompt(surface="text"),
-			"config": thread_config(TOKENS.issue(conv.session_id)),
+			"config": {"web_search": "disabled"} if cfg.direct else thread_config(TOKENS.issue(conv.session_id)),
 		}
-		if cfg.codex_model:
-			params["model"] = cfg.codex_model
+		if model := conv.model or cfg.codex_model:
+			params["model"] = model
 		if resume_ref is None:
 			result = await self.server.request("thread/start", params)
 		else:
 			result = await self._resume({**params, "threadId": resume_ref, "excludeTurns": True})
-		session = CodexSession(self, result["thread"]["id"], conv.session_id)
+		session = CodexSession(self, result["thread"]["id"], conv)
 		self.server.attach(session.native_ref, session)
 		return session
 
@@ -383,6 +388,24 @@ class CodexProvider:
 				raise
 		await self.server.request("thread/unarchive", {"threadId": params["threadId"]})
 		return await self.server.request("thread/resume", params)
+
+	async def models(self) -> list[dict[str, Any]]:
+		await self.server.ensure()
+		listed: list[dict[str, Any]] = []
+		params: dict[str, Any] = {}
+		while True:
+			page = await self.server.request("model/list", params)
+			listed += page["data"]
+			if not page.get("nextCursor"):
+				break
+			params = {"cursor": page["nextCursor"]}
+		return [
+			{
+				"id": m["id"], "name": m.get("displayName") or m["id"], "default": m.get("isDefault") is True,
+				"efforts": [e["reasoningEffort"] for e in m.get("supportedReasoningEfforts", [])], "context": None,
+			}
+			for m in listed if not m.get("hidden")
+		]
 
 	async def status(self) -> ProviderStatus:
 		return await STATUS.get("codex")

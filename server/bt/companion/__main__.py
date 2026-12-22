@@ -11,8 +11,11 @@ import asyncio
 import json
 import os
 import sys
+from contextlib import suppress
+from pathlib import Path
 
 from bt.companion import wire
+from bt.companion.profiles import profile_env
 from bt.config import get_config
 
 
@@ -20,6 +23,21 @@ def load_providers() -> None:
 	# Imported here so a package missing from the bundle stops the ready frame.
 	import bt.llm.claude  # noqa: F401
 	import bt.llm.codex  # noqa: F401
+
+
+# Applied to this process, because the Agent SDK passes its own environment on to `claude`.
+# The app starts the companion in the profile's folder.
+def use_profile() -> None:
+	env = profile_env(Path.cwd(), "claude") | profile_env(Path.cwd(), "codex")
+	os.environ.clear()
+	os.environ.update(env)
+
+
+async def _close_providers() -> None:
+	from bt.llm.codex_rpc import APP_SERVER
+
+	with suppress(TimeoutError):
+		await asyncio.wait_for(APP_SERVER.close(), wire.SHUTDOWN_SECONDS / 2)
 
 
 def probe() -> None:
@@ -36,6 +54,7 @@ async def _serve_stdio() -> None:
 	transport, protocol = await loop.connect_write_pipe(asyncio.streams.FlowControlMixin, frames)
 	transport.set_write_buffer_limits(0)  # drain() then means written
 	await wire.serve(reader, asyncio.StreamWriter(transport, protocol, None, loop))
+	await _close_providers()
 	# asyncio.run would wait forever for a turn that ignores cancellation.
 	os._exit(0)
 
@@ -49,6 +68,8 @@ def main() -> int:
 	if args.serve and os.getpgrp() != os.getpid():
 		os.setpgrp()  # the app stops this group, so a provider's process never outlives the companion
 	try:
+		if args.serve:
+			use_profile()
 		get_config().validate_llm()
 		load_providers()
 	except (ImportError, ValueError) as error:

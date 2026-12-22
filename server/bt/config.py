@@ -22,6 +22,13 @@ def _env_flag(name: str) -> bool:
 _API_KEY_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
 MIN_MCP_TOKEN_CHARS = 32
 
+
+def refuse_api_keys() -> None:
+	for name in _API_KEY_VARS:
+		if os.environ.get(name, "").strip():
+			raise ValueError(f"{name} is set; BT runs on subscriptions only, so unset it")
+
+
 # Tailscale's IPv4 (CGNAT) and IPv6 ranges.
 _TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 
@@ -47,14 +54,14 @@ def _claude_cwd() -> str:
 	return os.environ.get("BT_CLAUDE_CWD", "").strip() or _beside_db("claude-home")
 
 
-_PROVIDERS = ("claude", "codex")
+PROVIDERS = ("claude", "codex")
 
 
 # The provider for new conversations; each conversation keeps its own choice after that.
 def _provider() -> str:
 	raw = os.environ.get("BT_PROVIDER", "").strip() or "claude"
-	if raw not in _PROVIDERS:
-		raise ValueError(f"BT_PROVIDER must be one of {', '.join(_PROVIDERS)}, got {raw!r}")
+	if raw not in PROVIDERS:
+		raise ValueError(f"BT_PROVIDER must be one of {', '.join(PROVIDERS)}, got {raw!r}")
 	return raw
 
 
@@ -86,6 +93,9 @@ def _dev_ui_default() -> bool:
 class Config:
 	# "1" answers through Ollama (and allows voice); unset answers through Claude.
 	local: bool = field(default_factory=lambda: _env_flag("BT_LOCAL"))
+
+	# The Mac's own runtime: no BT tools, no approvals and no shell for Codex, until the app can grant them.
+	direct: bool = field(default_factory=lambda: _env_flag("BT_DIRECT"))
 
 	# Claude, through the owner's subscription (the `claude` CLI). No API keys.
 	claude_bin: str = field(default_factory=lambda: os.environ.get("BT_CLAUDE_BIN", "").strip() or "claude")
@@ -172,9 +182,7 @@ class Config:
 		return f"http://{host}:{self.port}/mcp"
 
 	def validate_llm(self) -> None:
-		for name in _API_KEY_VARS:
-			if os.environ.get(name, "").strip():
-				raise ValueError(f"{name} is set; BT runs on subscriptions only, so unset it")
+		refuse_api_keys()
 		if self.voice_enabled and not self.local:
 			raise ValueError("Voice runs on Ollama; set BT_LOCAL=1")
 
