@@ -12,6 +12,7 @@ import logging
 
 import uvicorn
 from bt.config import CONFIG
+from bt.gateway.direct import MAX_FRAME_BYTES
 from bt.gateway.gateway import app
 
 def run(port: int | None = None) -> None:
@@ -20,7 +21,7 @@ def run(port: int | None = None) -> None:
 		format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
 		datefmt="%H:%M:%S",
 	)
-	uvicorn.run(app, host=CONFIG.host, port=port or CONFIG.port, timeout_graceful_shutdown=30, ws_max_size=64000)
+	uvicorn.run(app, host=CONFIG.host, port=port or CONFIG.port, timeout_graceful_shutdown=30, ws_max_size=MAX_FRAME_BYTES)
 
 if __name__ == "__main__":
 	run()

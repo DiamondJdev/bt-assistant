@@ -21,6 +21,7 @@ from bt.approvals import APPROVALS, Decision
 from bt.config import CONFIG
 from bt.gateway.chat_ws import ANSWERED, ChatText, ProviderKey, failure_reply, fallback_wire
 from bt.gateway.chat_ws import router as chat_ws_router
+from bt.gateway.direct import router as direct_router
 from bt.gateway.mcp import MCP
 from bt.gateway.origin import OriginMiddleware
 from bt.gateway.providers import router as providers_router
@@ -66,6 +67,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(OriginMiddleware)
 app.include_router(chat_ws_router)
+app.include_router(direct_router)
 app.include_router(providers_router)
 # A Route, not a Mount: a mount redirects /mcp to /mcp/, which MCP clients do not follow.
 app.router.routes.append(Route("/mcp", endpoint=MCP))

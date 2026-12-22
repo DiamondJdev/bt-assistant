@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,6 +66,27 @@ CREATE TABLE IF NOT EXISTS requests (
 	created_at REAL NOT NULL,
 	arguments TEXT
 );
+
+-- A turn the Mac app runs itself (transcript/direct.py): the reservation, then its receipt.
+CREATE TABLE IF NOT EXISTS direct_turns (
+	turn_id TEXT PRIMARY KEY REFERENCES turns(id),  -- the user's message
+	session_id TEXT NOT NULL REFERENCES sessions(id),
+	profile_id TEXT NOT NULL,    -- the installed app that owns the turn
+	request_id TEXT NOT NULL,    -- the app's own id for the send
+	requested_session TEXT NOT NULL,  -- '' when the send created the conversation
+	provider TEXT NOT NULL,
+	revision INTEGER NOT NULL,   -- turns in the conversation, this message included
+	resume_ref TEXT,
+	seen_revision INTEGER NOT NULL,
+	state TEXT NOT NULL,         -- 'running' | 'completed' | 'failed' | 'interrupted' | 'cancelled'
+	reply_id TEXT REFERENCES turns(id),
+	partial TEXT,                -- what an unfinished reply had said; never shown as an answer
+	native_ref TEXT,
+	final_revision INTEGER,
+	UNIQUE (profile_id, request_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_direct_running ON direct_turns(session_id) WHERE state = 'running';
 """
 
 # Data Class for a single turn in a session.
@@ -138,12 +160,24 @@ class TranscriptStore:
 		with self._lock:
 			self._conn.close()
 
+	# One atomic write: everything commits together or not at all.
+	@contextmanager
+	def transaction(self) -> Iterator[sqlite3.Connection]:
+		with self._lock, self._conn:
+			yield self._conn
+
+	# Call inside transaction(). True while a socket's lease or the Mac app's open turn holds it.
+	def is_busy(self, session_id: str) -> bool:
+		return session_id in self._busy or self._conn.execute(
+			"SELECT 1 FROM direct_turns WHERE session_id = ? AND state = 'running'", (session_id,)
+		).fetchone() is not None
+
 	@contextmanager
 	def conversation(self, session_id: str):
 		# shortcut: leases are process-local; run one server worker.
 		with self._lock:
 			self._require_session(session_id)
-			if session_id in self._busy:
+			if self.is_busy(session_id):
 				raise RuntimeError("Conversation is busy")
 			self._busy.add(session_id)
 		try:
@@ -213,14 +247,17 @@ class TranscriptStore:
 			compute=compute,
 			context=context,
 		)
-		with self._lock:
-			self._conn.execute(
-				"""INSERT INTO turns (id, session_id, ts, role, text, input_mode, compute, context)
-						VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-				(turn.id, turn.session_id, turn.ts, turn.role, turn.text, turn.input_mode, turn.compute, turn.context),
-			)
-			self._conn.commit()
+		with self.transaction():
+			self.insert_turn(turn)
 		return turn
+
+	# Call inside transaction().
+	def insert_turn(self, turn: Turn) -> None:
+		self._conn.execute(
+			"""INSERT INTO turns (id, session_id, ts, role, text, input_mode, compute, context)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+			(turn.id, turn.session_id, turn.ts, turn.role, turn.text, turn.input_mode, turn.compute, turn.context),
+		)
 
 	# Returns the most recent 'limit' turns for a given session with session id equal to 'session_id'
 	def history(self, session_id: str, limit: int = 200) -> list[Turn]:
