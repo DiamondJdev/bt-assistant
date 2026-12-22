@@ -98,6 +98,18 @@ public final class ChatModel {
     public private(set) var serverRequests: [ServerRequest] = []
     /// Bumped by every socket frame about requests, so an older HTTP list never overwrites them.
     private var requestFrames = 0
+    private enum LoadPart { case sessions, memories, providers, requests }
+    /// Numbers each load and check.
+    private var lastAsk = 0
+    /// The newest load that has delivered each part. An older load's answer for that part is then dropped.
+    private var landed: [LoadPart: Int] = [:]
+
+    /// Whether this load's answer for a part is still news; if so, older ones no longer are.
+    private func lands(_ part: LoadPart, _ ask: Int, from asked: ChatEndpoints) -> Bool {
+        guard endpoints == asked, ask > landed[part, default: 0] else { return false }
+        landed[part] = ask
+        return true
+    }
 
     /// Runs this Mac's own turns. Nil in the installed BT, whose turns run on the server.
     private let direct: DirectTurnCoordinator?
@@ -157,24 +169,30 @@ public final class ChatModel {
         guard let asked = endpoints else { return }
         // Frames that arrive while this loads are newer than the request list it fetches.
         let seen = requestFrames
+        lastAsk += 1
+        let ask = lastAsk
         do {
             let api = makeAPI(asked)
             let fetched = try await api.sessions()
             // The address may have changed while this waited; the old server's answer is no use then.
-            guard endpoints == asked else { return }
+            guard lands(.sessions, ask, from: asked) else { return }
             sessions = fetched
             hasLoadedSessions = true
             // A turn on this Mac needs the open connection, so an answer over HTTP isn't enough there.
             isReachable = direct?.isConnected ?? true
             errorMessage = nil
             // A server older than /memories answers 404; keep the list empty rather than show an error.
-            memories = (try? await api.memories()) ?? []
+            let remembered = (try? await api.memories()) ?? []
+            // A cancelled load also gets nothing, and says nothing about what the server remembers.
+            if !Task.isCancelled, lands(.memories, ask, from: asked) { memories = remembered }
             // An older server has no /providers; keep what the socket last said.
-            if direct == nil, let statuses = try? await api.providers(), !statuses.isEmpty { providers = statuses }
+            if direct == nil, let statuses = try? await api.providers(), !statuses.isEmpty,
+               lands(.providers, ask, from: asked) { providers = statuses }
             // Agents queue requests while no socket is open; an older server has no /requests.
-            if let requests = try? await api.requests(), requestFrames == seen { serverRequests = requests }
+            if let requests = try? await api.requests(), requestFrames == seen,
+               lands(.requests, ask, from: asked) { serverRequests = requests }
         } catch {
-            guard endpoints == asked, !Task.isCancelled else { return }
+            guard !Task.isCancelled, lands(.sessions, ask, from: asked) else { return }
             isReachable = false
             errorMessage = error.localizedDescription
         }
@@ -185,9 +203,11 @@ public final class ChatModel {
         guard let asked = endpoints else { return isReachable = nil }
         // The open connection already says so, unless it went quiet.
         if let direct { return await direct.checkConnection() }
+        lastAsk += 1
+        let ask = lastAsk
         let answered = (try? await makeAPI(asked).sessions()) != nil
-        // The address may have changed while this waited.
-        guard endpoints == asked else { return }
+        // The address may have changed, or a newer load answered, while this waited.
+        guard endpoints == asked, ask > landed[.sessions, default: 0] else { return }
         if answered, isReachable == false { return await loadSessions() }
         isReachable = answered
     }
