@@ -16,6 +16,52 @@ public struct DiagnosticsCommands: Commands {
     }
 }
 
+#if os(macOS)
+/// Starts the bundled runtime twice inside this app's sandbox, asks for its status and stops it.
+private struct RuntimeCheckButton: View {
+    @State private var result = ""
+    @State private var running = false
+
+    var body: some View {
+        Text(result).font(.caption.monospaced())
+        Button("Test runtime") {
+            running = true
+            Task {
+                result = await check()
+                running = false
+            }
+        }
+        .disabled(running)
+    }
+
+    private func check() async -> String {
+        let companion = CompanionProcess(launcher: CompanionProcess.bundledLauncher)
+        do {
+            let profile = try RuntimeProfile.resolve(
+                bundleID: Bundle.main.bundleIdentifier ?? "", support: .applicationSupportDirectory
+            )
+            var timings: [String] = []
+            for _ in 0..<2 {
+                let begun = ContinuousClock.now
+                try await companion.start(profile: profile)
+                let ready = ContinuousClock.now
+                try await companion.send(RuntimeFrame(.status, id: "check"))
+                var frames = await companion.events.makeAsyncIterator()
+                let answered = try await frames.next()?.type == .status
+                let stopping = ContinuousClock.now
+                await companion.stop()
+                let ms = [ready - begun, ContinuousClock.now - stopping].map { Int($0 / .milliseconds(1)) }
+                timings.append("ready \(ms[0]) ms, \(answered ? "answered" : "no answer"), stopped \(ms[1]) ms")
+            }
+            return timings.joined(separator: " · ")
+        } catch {
+            await companion.stop()
+            return "Runtime failed: \(error)"
+        }
+    }
+}
+#endif
+
 /// Live view of the recorder: latest turn, client timings, recent turns and events.
 public struct DiagnosticsView: View {
     public static let windowID = "diagnostics"
@@ -58,6 +104,9 @@ public struct DiagnosticsView: View {
             Toggle("Instruments signposts", isOn: $traces)
                 .onChange(of: traces) { DiagnosticsRecorder.shared.tracesEnabled = traces }
             Spacer()
+            #if os(macOS)
+            RuntimeCheckButton()
+            #endif
             Button("Clear") { DiagnosticsRecorder.shared.clear() }
             Button("Export JSONL…", action: export)
         }

@@ -131,6 +131,7 @@ class Developer:
             self.run(["xcodebuild", "-version"], capture=True)
         except DevError as error:
             raise DevError("Full Xcode is required. Check `xcode-select -p` and select your Xcode installation yourself. " + str(error), error.code) from error
+        companion = self.cache / "companion"
         sha = self.run(["git", "rev-parse", "HEAD"], capture=True).strip()
         if re.fullmatch(r"[0-9a-fA-F]{40,64}", sha) is None:
             raise DevError("git rev-parse HEAD did not return a commit SHA; refusing to build with an unknown source revision.")
@@ -141,6 +142,8 @@ class Developer:
             f"BT_BUILD_SHA={sha}", f"BT_BUILD_MODE={mode}",
             # BT's own settings: a PRODUCT_NAME here would rename the BTKit package targets too.
             f"BT_BUNDLE_ID={bundle_id}", f"BT_PRODUCT_NAME={Path(filename).stem}",
+            # What `make companion` last staged. The installed BT keeps its current path until cutover.
+            *([f"BT_COMPANION_DIR={companion}"] if mode != "release" and (companion / "manifest.json").is_file() else []),
             # Command-line settings reach the BTKit package targets too.
             *(["OTHER_SWIFT_FLAGS=$(inherited) -DBT_DIAGNOSTICS"] if mode == "profile" else []),
             "build",

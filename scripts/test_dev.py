@@ -122,6 +122,20 @@ class DeveloperCommandsTests(unittest.TestCase):
                 # PRODUCT_NAME on the command line would rename the BTKit package targets too.
                 self.assertFalse(any(arg.startswith("PRODUCT_") for arg in command))
 
+    def test_only_bt_dev_gets_the_packaged_runtime(self):
+        def companion_setting(mode):
+            self.wrapper.build(mode)
+            return [arg for arg in self.commands[-1][0] if arg.startswith("BT_COMPANION_DIR=")]
+        runtime = self.wrapper.cache / "companion"
+        with patch.object(self.wrapper, "mac_tools"), patch.object(self.wrapper, "run", side_effect=self.fake_run):
+            self.assertEqual(companion_setting("debug"), [])
+            runtime.mkdir(parents=True)
+            (runtime / "manifest.json").write_text("{}")
+            for mode in ("debug", "profile"):
+                self.assertEqual(companion_setting(mode), [f"BT_COMPANION_DIR={runtime}"])
+            # The installed BT keeps its current path until cutover.
+            self.assertEqual(companion_setting("release"), [])
+
     def test_logs_cover_both_apps(self):
         with patch.object(self.wrapper, "mac_tools"), patch.object(self.wrapper, "run", side_effect=self.fake_run):
             self.wrapper.logs("")
