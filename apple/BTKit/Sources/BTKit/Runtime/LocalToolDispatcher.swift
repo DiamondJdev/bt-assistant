@@ -1,0 +1,111 @@
+import Foundation
+
+/// Decides, as each tool runs, whether a turn on this Mac may run it. The runtime and the CLIs only pass
+/// requests along, so one that skips its own prompt still ends up here.
+@MainActor
+public final class LocalToolDispatcher {
+    /// Tools that only read, and only on this Mac. Nothing else runs, whatever is granted or a module offers.
+    public static let safeReads: Set<String> = [
+        "calendar_list_events", "focus_get_status", "focus_get_stats", "coding_get_stats", "coding_list_sessions", "roadmap_get",
+    ]
+
+    /// What BT may use now. Taking a name out also stops turns that were already offered it.
+    public var granted = LocalToolDispatcher.safeReads
+
+    private struct Request: Equatable {
+        let turnID: String
+        let name: String
+        let arguments: JSONValue
+    }
+
+    private let modules: [any ToolModule]
+    private var turns: Set<String> = []
+    /// Calls of live turns by call ID, so a repeated one gets the first one's result.
+    private var calls: [String: (request: Request, result: Task<String, any Error>)] = [:]
+
+    public init(modules: [any ToolModule]) {
+        self.modules = modules
+    }
+
+    /// Lets a turn call tools, and returns the ones to offer it.
+    public func begin(turnID: String) -> [ToolDefinition] {
+        turns.insert(turnID)
+        return modules.flatMap(\.tools).filter(isAllowed)
+    }
+
+    /// Call this as soon as a turn ends or is interrupted.
+    public func end(turnID: String) {
+        turns.remove(turnID)
+        for (id, call) in calls where call.request.turnID == turnID {
+            call.result.cancel()
+            calls[id] = nil
+        }
+    }
+
+    public func call(turnID: String, callID: String, name: String, arguments: Data) async throws -> String {
+        guard let json = try? JSONDecoder().decode(JSONValue.self, from: arguments) else {
+            throw ToolError.badArguments("expected a JSON object.")
+        }
+        let request = Request(turnID: turnID, name: name, arguments: json)
+        _ = try module(for: request)
+        if let earlier = calls[callID] {
+            guard earlier.request == request else { throw ToolError.failed("That call ID belongs to a different request.") }
+            return try await earlier.result.value
+        }
+        // Checked again inside: a grant can go before the task gets to run. Nothing can come between
+        // that check and the tool, because both are on the main actor.
+        let result = Task { try await self.module(for: request).call(name, arguments: arguments) }
+        calls[callID] = (request, result)
+        return try await result.value
+    }
+
+    private func isAllowed(_ tool: ToolDefinition) -> Bool {
+        Self.safeReads.contains(tool.name) && granted.contains(tool.name) && !tool.needsApproval
+    }
+
+    /// The module to run `request` now, or an error for the model. macOS's own permissions are the module's to check.
+    private func module(for request: Request) throws -> any ToolModule {
+        guard turns.contains(request.turnID) else { throw ToolError.failed("That turn has ended.") }
+        for module in modules {
+            guard let tool = module.tools.first(where: { $0.name == request.name }) else { continue }
+            guard isAllowed(tool) else { throw ToolError.failed("BT may not use \(request.name) on this Mac.") }
+            if let problem = schemaProblem(request.arguments, tool.parameters, at: "arguments") {
+                throw ToolError.badArguments(problem)
+            }
+            return module
+        }
+        throw ToolError.unknownTool(request.name)
+    }
+}
+
+/// What is wrong with `value`, or nil. Covers the part of JSON Schema that the safe reads use; any other rule
+/// counts as a problem, so a new one can't go unchecked.
+private func schemaProblem(_ value: JSONValue, _ schema: JSONValue, at path: String) -> String? {
+    guard case .object(let rules) = schema,
+          Set(rules.keys).isSubset(of: ["type", "description", "properties", "required", "additionalProperties", "minimum", "maximum"])
+    else { return "\(path) can't be checked." }
+    switch (rules["type"], value) {
+    case ("object", .object(let fields)):
+        guard case .object(let properties)? = rules["properties"] else { return "\(path) can't be checked." }
+        if case .array(let required)? = rules["required"] {
+            for case .string(let name) in required where fields[name] == nil { return "\(name) is missing." }
+        }
+        for (name, field) in fields {
+            if let rule = properties[name] {
+                if let problem = schemaProblem(field, rule, at: name) { return problem }
+            } else if rules["additionalProperties"] == false {
+                return "\(name) is not an argument."
+            }
+        }
+        return nil
+    case ("string", .string):
+        return nil
+    case ("integer", .number(let number)):
+        guard number == number.rounded() else { return "\(path) must be a whole number." }
+        if case .number(let minimum)? = rules["minimum"], number < minimum { return "\(path) must be at least \(Int(minimum))." }
+        if case .number(let maximum)? = rules["maximum"], number > maximum { return "\(path) must be at most \(Int(maximum))." }
+        return nil
+    default:
+        return "\(path) is invalid."
+    }
+}

@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
 
+from bt.companion.tools import parse_tools, turn_tools
 from bt.config import PROVIDERS
 from bt.llm.claude import ClaudeProvider
 from bt.llm.codex import CodexProvider
@@ -94,6 +95,7 @@ class _Start:
 	model: str | None
 	effort: str | None
 	context: str | None
+	tools: tuple[Body, ...]
 
 
 def _optional(body: Body, name: str) -> str | None:
@@ -124,6 +126,7 @@ def _parse(body: Body) -> _Start:
 	return _Start(
 		provider, session_id, history[-1]["text"], preamble,
 		_optional(body, "resume_ref"), _optional(body, "model"), _optional(body, "effort"), _optional(body, "context"),
+		parse_tools(body.get("tools", [])),
 	)
 
 
@@ -159,21 +162,27 @@ async def start_turn(asked: Body, send: Send) -> Body:
 	provider = provider_for(start.provider)
 	if refusal := await _refusal(start, provider):
 		return refusal
-	conv = Conversation(start.session_id, None, model=start.model, effort=start.effort)
 	note = turn_note(start.text, session_id=start.session_id, context=start.context)
 	parts: list[str] = []
 	end: ProviderEvent | None = None
-	async with aclosing(stream_direct(provider, conv, TurnInput(start.text, note, [], start.preamble), TurnIO(), start.resume_ref)) as events:
-		try:
-			async for event in events:
-				if isinstance(event, TextDelta):
-					parts.append(event.chunk)
-					await send("delta", asked["id"], text=event.chunk)
-				elif isinstance(event, TurnEnd):
-					end = event
-		except asyncio.CancelledError:
-			# Cancelled while sending: hand it to the stream, which stops the provider and gives the end.
-			end = end or await events.athrow(asyncio.CancelledError())
+	turn = TurnInput(start.text, note, [], start.preamble)
+	async with turn_tools(asked["id"], start.tools, send, listen=start.provider == "codex") as tools:
+		conv = Conversation(
+			start.session_id, None, tools.declared, model=start.model, effort=start.effort, tool_server=tools.server,
+		)
+		async with aclosing(stream_direct(provider, conv, turn, TurnIO(tools.call), start.resume_ref)) as events:
+			try:
+				async for event in events:
+					if isinstance(event, TextDelta):
+						parts.append(event.chunk)
+						await send("delta", asked["id"], text=event.chunk)
+					elif isinstance(event, TurnEnd):
+						tools.close()
+						end = event
+			except asyncio.CancelledError:
+				# Cancelled while sending: hand it to the stream, which stops the provider and gives the end.
+				tools.close()
+				end = end or await events.athrow(asyncio.CancelledError())
 	assert isinstance(end, TurnEnd)
 	ended = _ended(end, "".join(parts).strip())
 	# Firefly offers the same reference again, so the app has to know to start the next turn without it.

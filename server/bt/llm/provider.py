@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from bt.llm.status import ProviderStatus
@@ -79,6 +79,8 @@ class Conversation:
 	# Unset leaves the choice to the configuration, then the CLI.
 	model: str | None = None
 	effort: str | None = None
+	# Where Codex reaches client_tools on a direct turn: address and bearer token. Kept out of repr, so out of logs.
+	tool_server: tuple[str, str] | None = field(default=None, repr=False)
 
 
 class Session(Protocol):

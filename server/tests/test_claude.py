@@ -97,7 +97,7 @@ def result(**extra):
 
 def test_claude_options_isolate_the_session():
 	conv = Conversation('s1', context(Path('/nonexistent')))
-	server, allowed = bt_mcp_server(conv.ctx, conv.client_tools, lambda: TurnIO())
+	server, allowed = bt_mcp_server(conv, lambda: TurnIO())
 	options = claude_options(conv, None, server, allowed, ask_owner('s1'))
 	assert options.tools == []
 	assert options.setting_sources == []
@@ -121,7 +121,7 @@ def test_claude_options_isolate_the_session():
 
 
 def test_tools_disabled_means_no_tools():
-	server, allowed = bt_mcp_server(None, (), lambda: TurnIO())
+	server, allowed = bt_mcp_server(Conversation('s1', None), lambda: TurnIO())
 	assert allowed == []
 
 

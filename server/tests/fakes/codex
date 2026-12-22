@@ -5,6 +5,7 @@ Fixture lines (one JSON object each) are what app-server writes to stdout, plus 
   {"replay": "expect", "method": M}    wait for the client's request M; "id": "@" below becomes its id
   {"replay": "expect_reply", "id": N}  wait for the client's reply to server request N
   {"replay": "sleep", "secs": S}       pause
+  {"replay": "call_tool", "name": T, "arguments": {...}}  call a tool on the thread's "bt" MCP server, as Codex would
   {"replay": "exit", "code": C}        exit (a crash)
 Requests the fixture doesn't expect get canned results. Every client line goes to FAKE_CODEX_LOG.
 """
@@ -14,6 +15,8 @@ import queue
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 
 ACCOUNT = '{"account": {"type": "chatgpt", "email": "someone@example.com", "planType": "plus"}, "requiresOpenaiAuth": true}'
 
@@ -36,6 +39,20 @@ def canned(method):
 	if method == "account/read":
 		return json.loads(os.environ.get("FAKE_CODEX_ACCOUNT", ACCOUNT))
 	return {}
+
+
+# Logs the reply as {"tool_result": ..., "status": ...}.
+def call_tool(server, step):
+	if server is None:
+		return log({"tool_result": None, "status": None})
+	body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": step["name"], "arguments": step["arguments"]}}
+	headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **server["http_headers"]}
+	request = urllib.request.Request(server["url"], json.dumps(body).encode(), headers)
+	try:
+		with urllib.request.urlopen(request, timeout=5) as reply:
+			log({"tool_result": json.load(reply)["result"], "status": reply.status})
+	except urllib.error.HTTPError as error:
+		log({"tool_result": None, "status": error.code})
 
 
 def app_server():
@@ -73,11 +90,15 @@ def app_server():
 
 	fixture = os.environ.get("FAKE_CODEX_FIXTURE")
 	lines = [json.loads(line) for line in open(fixture) if line.strip()] if fixture else []
-	last_id = None
+	last_id = server = None
 	for line in lines:
 		step = line.get("replay")
 		if step == "expect":
-			last_id = take(lambda m, method=line["method"]: m.get("method") == method and "id" in m)["id"]
+			asked = take(lambda m, method=line["method"]: m.get("method") == method and "id" in m)
+			last_id = asked["id"]
+			server = (asked["params"] or {}).get("config", {}).get("mcp_servers", {}).get("bt") or server
+		elif step == "call_tool":
+			call_tool(server, line)
 		elif step == "expect_reply":
 			take(lambda m, rid=line["id"]: "method" not in m and m.get("id") == rid)
 		elif step == "sleep":

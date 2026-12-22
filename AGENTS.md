@@ -16,7 +16,7 @@ Paths below are relative to `server/`.
 | --- | --- |
 | `bt/main.py`, `bt/dev_entry.py`, `bt/config.py` | Startup and environment configuration |
 | `bt/gateway/` | HTTP API and route mounting |
-| `bt/companion/`, `companion/` | Entry point, pipe protocol (`wire.py`), child environment (`profiles.py`), direct turns and sign-in (`direct.py`) and locked packages of the Mac app's bundled text-only runtime; `scripts/package_companion.py` builds it, BTKit's `Runtime/CompanionProcess.swift` runs it and `CompanionService.swift` asks it questions |
+| `bt/companion/`, `companion/` | Entry point, pipe protocol (`wire.py`), child environment (`profiles.py`), direct turns and sign-in (`direct.py`), carrying tool calls to the app (`tools.py`) and locked packages of the Mac app's bundled text-only runtime; `scripts/package_companion.py` builds it, BTKit's `Runtime/CompanionProcess.swift` runs it and `CompanionService.swift` asks it questions, and `LocalToolDispatcher.swift` decides which tools a Mac turn may run |
 | `bt/llm/provider.py` | Provider, session and event types |
 | `bt/llm/turns.py` | One chat turn: `prepare_turn`, `run_turn`, `answer_turn` |
 | `bt/llm/claude.py`, `bt/llm/ollama.py` | `ClaudeProvider` (Agent SDK) and `OllamaProvider` |
@@ -55,6 +55,9 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - BT Dev has no app sandbox (`BTMacDev.entitlements`, chosen by mode in `scripts/dev.py`); release keeps it until cutover. A sandboxed BT can't run an installed `claude` or `codex`. With the hardened runtime, the companion's libraries load only if everything is signed by one Team ID.
 - `claude` reports signed out when `USER` is missing from its environment.
 - `BT_DIRECT=1` must keep Codex's shell off: its `untrusted` policy runs read-only commands such as `cat` without asking, and there is no sandbox around it. Turning off a Codex feature doesn't always remove its tools, so after a Codex update check the tool list it sends to the model.
+- Python never decides what a Mac turn may do; `LocalToolDispatcher` does, as each tool runs. A new read tool reaches Mac turns only once it's in `safeReads`. Call `end(turnID:)` when a turn ends, and as soon as you send an interrupt.
+- EventKit returns no events, not an error, once Calendar access is off. Check access before saying a day is free.
+- `bt/gateway/mcp.py` also runs in the companion, so it imports `bt.llm.turns` only inside the function that needs it.
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
 - `answer_turn` stores the reply and moves the provider's marker; callers must not add the `bt` turn again.
 - A direct turn stays open after its socket closes and after a restart, and web chat and voice see that conversation as busy until the same `profile_id` finishes or cancels it. Its `native_ref` stays in `direct_turns`, never `provider_refs`, or Firefly would try to resume a session that lives on the Mac.

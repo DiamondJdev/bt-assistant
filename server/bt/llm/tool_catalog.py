@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from bt.approvals import APPROVALS
 from bt.llm.handoff import READ_MAX_COUNT, READ_TOOL, read_conversation
-from bt.llm.provider import TurnIO
+from bt.llm.provider import Conversation, TurnIO
 from bt.tools.registry import ToolContext, ToolSpec, load_builtins, run_tool, specs
 from bt.transcript.store import get_store
 
@@ -87,6 +87,11 @@ def catalog(
 	load_builtins()
 	reader = [_reader_tool(ctx.session_id)] if conversation_tool else []
 	return [_registry_tool(s, ctx) for s in specs()] + reader + [_client_tool(t, io) for t in client_tools]
+
+
+# A Mac turn's tools: only what the app offered. The app checks its grants again when each call runs.
+def client_catalog(conv: Conversation, io: Callable[[], TurnIO]) -> list[CatalogTool]:
+	return [_client_tool(t, io) for t in conv.client_tools]
 
 
 def _short(value: Any) -> str:

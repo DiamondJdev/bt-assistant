@@ -98,10 +98,14 @@ public final class CalendarModule: ToolModule {
 // MARK: Tools
 
 extension CalendarModule {
+    static let accessOff = "Calendar access is off. Turn it on in System Settings, Privacy & Security, Calendars."
+
     public func call(_ name: String, arguments: Data) async throws -> String {
         guard tools.contains(where: { $0.name == name }) else { throw ToolError.unknownTool(name) }
+        // The owner can turn access off while BT runs, and EventKit then answers with no events at all.
+        store.refreshAccess()
         guard store.access == .granted else {
-            throw ToolError.failed("Calendar access is off. Turn it on in System Settings, Privacy & Security, Calendars.")
+            throw ToolError.failed(Self.accessOff)
         }
         let calendar = Calendar.current
         switch name {

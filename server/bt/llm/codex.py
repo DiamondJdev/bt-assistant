@@ -34,11 +34,15 @@ _APPROVALS = {
 }
 
 
-def thread_config(token: str) -> dict:
+# tool_server: the address and bearer token of BT's tools, or None for a thread without any.
+def thread_config(tool_server: tuple[str, str] | None) -> dict:
+	if tool_server is None:
+		return {"web_search": "disabled"}
+	url, token = tool_server
 	return {
 		"mcp_servers": {
 			"bt": {
-				"url": get_config().mcp_url,
+				"url": url,
 				"http_headers": {"Authorization": f"Bearer {token}"},
 				"default_tools_approval_mode": "approve",
 			},
@@ -368,7 +372,7 @@ class CodexProvider:
 			"sandbox": "read-only",
 			"approvalPolicy": "untrusted",
 			"baseInstructions": render_system_prompt(surface="text"),
-			"config": {"web_search": "disabled"} if cfg.direct else thread_config(TOKENS.issue(conv.session_id)),
+			"config": thread_config(conv.tool_server if cfg.direct else (cfg.mcp_url, TOKENS.issue(conv.session_id))),
 		}
 		if model := conv.model or cfg.codex_model:
 			params["model"] = model
