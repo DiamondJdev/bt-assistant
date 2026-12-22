@@ -34,9 +34,9 @@ public struct Mac11Commands: Commands {
                 Button("Search This Screen (Not Available Yet)") {}
                     .keyboardShortcut("f")
                     .disabled(true)
-                Button("Show or Hide Side List (Not Available Yet)") {}
+                Button(router.showsSideList ? "Hide Side List" : "Show Side List") { router.showsSideList.toggle() }
                     .keyboardShortcut("s", modifiers: [.command, .control])
-                    .disabled(true)
+                    .disabled(router.selected != .chat)
             }
         }
     }

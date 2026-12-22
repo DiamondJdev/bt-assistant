@@ -1,0 +1,183 @@
+import Foundation
+
+/// One model a runtime on this Mac offers.
+public struct RuntimeModel: Decodable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let isDefault: Bool
+    /// The reasoning levels it takes, lowest first. Empty when it has none.
+    public let efforts: [String]
+    /// Tokens it can hold. Nil when the runtime doesn't say.
+    public let context: Int?
+
+    private enum CodingKeys: String, CodingKey { case id, name, isDefault = "default", efforts, context }
+}
+
+/// How much of a subscription is used, in percent. Nil means nobody said, which is not zero.
+public struct RuntimeUsage: Decodable, Equatable, Sendable {
+    public let session: Double?
+    public let week: Double?
+}
+
+/// A reported percentage as the usage blocks show it.
+struct UsageLevel: Equatable {
+    let label: String
+    let fraction: Double
+    /// Past 60%, shown in amber.
+    let isHigh: Bool
+
+    init?(percent: Double?) {
+        guard let percent else { return nil }
+        fraction = min(max(percent / 100, 0), 1)
+        label = BTFormat.percent(percent / 100)
+        isHigh = percent > 60
+    }
+}
+
+/// The owner's picks, kept across launches: which provider, and which model for each.
+struct ModelSelection: Codable, Equatable {
+    static let key = "chatModelSelection"
+
+    var provider: String?
+    var models: [String: ModelChoice] = [:]
+    /// `ModelRow.id`s, in the order they were starred.
+    var favorites: [String] = []
+
+    static func load(_ defaults: UserDefaults?) -> ModelSelection {
+        defaults?.data(forKey: key).flatMap { try? JSONDecoder().decode(ModelSelection.self, from: $0) } ?? ModelSelection()
+    }
+
+    func save(_ defaults: UserDefaults?) {
+        defaults?.set(try? JSONEncoder().encode(self), forKey: Self.key)
+    }
+}
+
+/// The other provider, offered after a usage limit stopped a reply. Only the owner accepts it.
+struct SwitchOffer: Equatable {
+    let from: String
+    let to: String
+    /// The message that got no answer.
+    let text: String
+    /// Why `to` can't take it now.
+    let problem: String?
+}
+
+extension ChatModel {
+    static let directProviders = ["claude", "codex"]
+
+    /// Who answers the next message. The conversation's own provider wins over the owner's usual one.
+    var answering: String {
+        [provider, selection.provider].compactMap { $0 }.first(where: Self.directProviders.contains) ?? "claude"
+    }
+
+    /// Exactly what the next message asks for, and what the composer shows. Nil until the models are known.
+    var choice: ModelChoice? {
+        let key = answering, kept = selection.models[key]
+        guard let models = models(of: key).value else { return kept }
+        guard let kept, let model = models.first(where: { $0.id == kept.model }) else {
+            return models.first(where: \.isDefault).map { ModelChoice(provider: key, model: $0.id) }
+        }
+        return ModelChoice(provider: key, model: kept.model, effort: kept.effort.flatMap { model.efforts.contains($0) ? $0 : nil })
+    }
+
+    /// The model behind `choice`, once the runtime has listed it.
+    var chosenModel: RuntimeModel? {
+        guard let choice else { return nil }
+        return models(of: choice.provider).value?.first { $0.id == choice.model }
+    }
+
+    var favorites: [String] { selection.favorites }
+
+    func models(of provider: String) -> SourceState<[RuntimeModel]> {
+        switch runtimes[provider] {
+        case nil, .loading?: return .loading
+        case .unavailable(let why)?, .denied(let why)?: return .unavailable(why)
+        case .available(let report)?, .stale(let report)?:
+            if let models = report.models { return .available(models) }
+            let name = BTLive.providerName(provider) ?? provider
+            return .unavailable(report.status.message ?? "\(name) didn't say which models it has.")
+        }
+    }
+
+    func usage(of provider: String) -> RuntimeUsage? { runtimes[provider]?.value?.usage }
+
+    /// Switches model, keeping the reasoning level when the new one has it too.
+    func pick(model id: String, of provider: String) {
+        let efforts = models(of: provider).value?.first { $0.id == id }?.efforts ?? []
+        pick(ModelChoice(provider: provider, model: id, effort: choice?.effort.flatMap { efforts.contains($0) ? $0 : nil }))
+    }
+
+    /// Offered only after a usage limit, with the reason when the other provider isn't ready either.
+    var switchOffer: SwitchOffer? {
+        guard let limited, let other = Self.directProviders.first(where: { $0 != limited.provider }) else { return nil }
+        let name = BTLive.providerName(other) ?? other
+        let problem: String? = switch runtimes[other] {
+        case .available(let report)? where report.status.status == "ready": nil
+        case .available(let report)?: BTLive.optionLabel(report.status, now: Date(), calendar: .current)
+        default: "\(name) isn't answering on this Mac."
+        }
+        return SwitchOffer(from: limited.provider, to: other, text: limited.text, problem: problem)
+    }
+
+    /// Asks the other provider the same thing, once.
+    func acceptSwitch() async {
+        guard let offer = switchOffer, offer.problem == nil, !isSending else { return }
+        choose(offer.to)
+        await send(offer.text)
+    }
+}
+
+/// A row of the model picker.
+struct ModelRow: Identifiable, Equatable {
+    let provider: String
+    let model: RuntimeModel
+    var id: String { "\(provider)/\(model.id)" }
+    var providerName: String { BTLive.providerName(provider) ?? provider }
+
+    /// A search covers every provider. Without one, `tab` is a provider, or nil for the favorites.
+    @MainActor static func rows(in chat: ChatModel, tab: String?, query: String) -> [ModelRow] {
+        let all = ChatModel.directProviders.flatMap { provider in
+            (chat.models(of: provider).value ?? []).map { ModelRow(provider: provider, model: $0) }
+        }
+        let words = query.split(whereSeparator: \.isWhitespace)
+        if !words.isEmpty {
+            return all.filter { row in words.allSatisfy { "\(row.providerName) \(row.model.name)".localizedCaseInsensitiveContains($0) } }
+        }
+        if let tab { return all.filter { $0.provider == tab } }
+        return chat.favorites.compactMap { id in all.first { $0.id == id } }
+    }
+}
+
+/// The words around the messages.
+enum ChatText {
+    /// Shown above a message only when it came half an hour or more after the one before.
+    static func timeLabel(before index: Int, in turns: [ChatTurn], now: Date, calendar: Calendar) -> String? {
+        guard index > 0, turns[index].ts - turns[index - 1].ts >= 30 * 60 else { return nil }
+        return time(Date(timeIntervalSince1970: turns[index].ts), now: now, calendar: calendar)
+    }
+
+    /// "2:00 PM" today, "Mon 3:00 PM" this week, "Dec 2 3:00 PM" before that.
+    static func time(_ date: Date, now: Date, calendar: Calendar) -> String {
+        let clock = BTFormat.clockWithPeriod(date, calendar)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        return switch days {
+        case 0: clock
+        case 1..<7: "\(BTFormat.weekday(date, calendar)) \(clock)"
+        default: "\(BTFormat.monthDay(date, calendar)) \(clock)"
+        }
+    }
+
+    /// A tool BT used, in plain words.
+    static func activity(_ tool: String) -> String {
+        switch tool {
+        case "calendar_list_events": "Read your calendar"
+        case "focus_get_status": "Checked the focus timer"
+        case "focus_get_stats": "Read your focus history"
+        case "coding_get_stats", "coding_list_sessions": "Read your coding history"
+        case "roadmap_get": "Read a project's roadmap"
+        default: tool
+        }
+    }
+
+    static func effort(_ level: String) -> String { level == "xhigh" ? "Extra high" : level.capitalized }
+}

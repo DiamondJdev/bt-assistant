@@ -37,13 +37,10 @@ public actor CompanionService: CodexSignInAPI, DirectRuntime {
     }
 
     public func report(on provider: String) async throws -> RuntimeReport {
-        struct Capabilities: Decodable { let models: [Model] }
-        struct Model: Decodable { let id: String, `default`: Bool }
+        struct Capabilities: Decodable { let models: [RuntimeModel], usage: RuntimeUsage? }
         let body = try await request(.status, ["provider": .string(provider)])
         let known: Capabilities? = try decode(body["capabilities"] ?? .null)
-        return RuntimeReport(
-            status: try decode(body["provider"] ?? .null), defaultModel: known?.models.first(where: \.default)?.id
-        )
+        return RuntimeReport(status: try decode(body["provider"] ?? .null), models: known?.models, usage: known?.usage)
     }
 
     /// The turn's frames, tool calls included. Ends after `ended`, and throws if the runtime stops first.

@@ -89,10 +89,12 @@ import Testing
         }
     }
 
-    @Test func readsTheDefaultModel() async throws {
+    @Test func readsTheModels() async throws {
         let service = try service(answering("status", fixtureBody("status")))
         let report = try await service.report(on: "codex")
         #expect(report.status.status == "ready" && report.defaultModel == "gpt-x")
+        #expect(report.models == [RuntimeModel(id: "gpt-x", name: "GPT-X", isDefault: true, efforts: ["low", "high"], context: nil)])
+        #expect(report.usage == nil)
         await service.stop()
     }
 
