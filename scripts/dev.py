@@ -20,11 +20,16 @@ import time
 
 # Profile is an optimized Release build with diagnostics compiled in.
 MODES = {"debug": "Debug", "profile": "Release", "release": "Release"}
-BUNDLE_ID = "com.diamondjdev.bt"
-APP_QUERY = (
-    'ObjC.import("AppKit"); '
-    f'var apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier("{BUNDLE_ID}"); '
-)
+# (bundle ID, app filename). Debug and profile are BT Dev, so they never open or quit the installed BT.
+PRODUCTION = ("com.diamondjdev.bt", "BT.app")
+DEVELOPMENT = ("com.diamondjdev.bt.dev", "BT Dev.app")
+
+
+def app_query(bundle_id):
+    return (
+        'ObjC.import("AppKit"); '
+        f'var apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier("{bundle_id}"); '
+    )
 
 
 class DevError(Exception):
@@ -107,8 +112,12 @@ class Developer:
             raise DevError(f"Unknown MODE={mode!r}; use debug, profile, or release.")
         return MODES[mode]
 
+    def identity(self, mode) -> tuple[str, str]:
+        self.configuration(mode)
+        return PRODUCTION if mode == "release" else DEVELOPMENT
+
     def app_path(self, mode):
-        return self.derived_data(mode) / "Build" / "Products" / self.configuration(mode) / "BT.app"
+        return self.derived_data(mode) / "Build" / "Products" / self.configuration(mode) / self.identity(mode)[1]
 
     def derived_data(self, mode):
         # One folder per mode, so profile and release never overwrite each other's app.
@@ -116,6 +125,7 @@ class Developer:
 
     def build(self, mode):
         configuration = self.configuration(mode)
+        bundle_id, filename = self.identity(mode)
         self.mac_tools("xcodebuild", "git")
         try:
             self.run(["xcodebuild", "-version"], capture=True)
@@ -129,15 +139,17 @@ class Developer:
             "-scheme", "BTMac", "-configuration", configuration,
             "-destination", "platform=macOS", "-derivedDataPath", str(self.derived_data(mode)),
             f"BT_BUILD_SHA={sha}", f"BT_BUILD_MODE={mode}",
+            # BT's own settings: a PRODUCT_NAME here would rename the BTKit package targets too.
+            f"BT_BUNDLE_ID={bundle_id}", f"BT_PRODUCT_NAME={Path(filename).stem}",
             # Command-line settings reach the BTKit package targets too.
             *(["OTHER_SWIFT_FLAGS=$(inherited) -DBT_DIAGNOSTICS"] if mode == "profile" else []),
             "build",
         ])
         return self.app_path(mode)
 
-    def running_apps(self, timeout=5):
+    def running_apps(self, mode, timeout=5):
         output = self.run([
-            "osascript", "-l", "JavaScript", "-e", APP_QUERY
+            "osascript", "-l", "JavaScript", "-e", app_query(self.identity(mode)[0])
             + "var pids = []; for (var index = 0; index < apps.count; index++) { pids.push(Number(apps.objectAtIndex(index).processIdentifier)); } JSON.stringify(pids);",
         ], capture=True, timeout=timeout)
         try:
@@ -153,14 +165,14 @@ class Developer:
         if not app.is_dir():
             raise DevError(f"Build succeeded but expected app is missing: {app}. Nothing was launched.")
         self.mac_tools("osascript", "open")
-        if self.running_apps():
+        if self.running_apps(mode):
             if not relaunch:
                 if not sys.stdin.isatty():
                     raise DevError("BT is already running. Quit it yourself or explicitly retry with RELAUNCH=1; nothing was launched.")
                 if input("BT is running. Request a graceful quit and launch this build? [y/N] ").strip().lower() not in {"y", "yes"}:
                     raise DevError("Relaunch cancelled; the existing app was left running.")
             self.run([
-                "osascript", "-l", "JavaScript", "-e", APP_QUERY
+                "osascript", "-l", "JavaScript", "-e", app_query(self.identity(mode)[0])
                 + 'for (var index = 0; index < apps.count; index++) { if (!apps.objectAtIndex(index).terminate) { throw new Error("BT declined to quit"); } }',
             ], capture=True, timeout=10)
             deadline = time.monotonic() + 10
@@ -168,7 +180,7 @@ class Developer:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise DevError("BT is still running after 10 seconds. Finish any save prompt and quit it yourself; no force kill or launch was attempted.")
-                if not self.running_apps(timeout=min(remaining, 2)):
+                if not self.running_apps(mode, timeout=min(remaining, 2)):
                     break
                 time.sleep(0.25)
         self.run(["open", "-n", str(app)])
@@ -248,7 +260,7 @@ class Developer:
 
     def logs(self, category):
         self.mac_tools("log")
-        predicate = '(process == "BT" OR subsystem == "BT" OR subsystem == "BTKit" OR subsystem == "com.diamondjdev.bt")'
+        predicate = '(process == "BT" OR process == "BT Dev" OR subsystem == "BT" OR subsystem == "BTKit" OR subsystem == "com.diamondjdev.bt")'
         if category:
             predicate += " AND category == " + json.dumps(category)
         self.run(["log", "stream", "--style", "compact", "--level", "debug", "--predicate", predicate])

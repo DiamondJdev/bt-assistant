@@ -5,6 +5,11 @@ public enum CalendarAccess: Sendable {
     case notDetermined, granted, denied
 }
 
+/// BT Dev reads the owner's real calendar but never changes it.
+struct CalendarReadOnly: LocalizedError {
+    var errorDescription: String? { "BT Dev can read your calendar but not change it." }
+}
+
 /// The only type that touches `EKEventStore`. Other modules read events through
 /// `events(from:to:)` and `nextEvent(after:)` and observe `changeToken`.
 @MainActor
@@ -16,8 +21,11 @@ public final class CalendarStore {
 
     @ObservationIgnored let store: EKEventStore
 
-    public init(store: EKEventStore = EKEventStore()) {
+    let readOnly: Bool
+
+    public init(store: EKEventStore = EKEventStore(), readOnly: Bool = false) {
         self.store = store
+        self.readOnly = readOnly
         access = Self.currentAccess()
         // ponytail: observer is never removed; the store lives as long as the app.
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
@@ -57,7 +65,7 @@ public final class CalendarStore {
     }
 
     public func writableCalendars() -> [EKCalendar] {
-        guard access == .granted else { return [] }
+        guard access == .granted, !readOnly else { return [] }
         return store.calendars(for: .event)
             .filter(\.allowsContentModifications)
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -94,10 +102,12 @@ public final class CalendarStore {
     }
 
     public func save(_ event: EKEvent, span: EditSpan) throws {
+        guard !readOnly else { throw CalendarReadOnly() }
         try store.save(event, span: span.ekSpan, commit: true)
     }
 
     public func delete(_ event: EKEvent, span: EditSpan) throws {
+        guard !readOnly else { throw CalendarReadOnly() }
         try store.remove(event, span: span.ekSpan, commit: true)
     }
 

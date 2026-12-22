@@ -4,10 +4,10 @@ Run these from the repository root. The wrappers in `scripts/dev.py` use only Py
 
 | Command | What it does |
 | --- | --- |
-| `make run` | Builds the diagnostic Debug app, then launches that exact `BT.app`. `make` alone does the same. |
+| `make run` | Builds the diagnostic Debug app, then launches that exact `BT Dev.app`. `make` alone does the same. |
 | `make build MODE=profile` | Builds without launching. Modes are `debug` (default), `profile` and `release`. |
 | `make test` | Runs the BTKit Swift tests. `SUITE=server` runs Python and server Node tests; `SUITE=all` adds the VS Code extension. |
-| `make server` | Runs `bt-dev` in the foreground on port 8081. |
+| `make server` | Runs `bt-dev`, BT Dev's test hub, in the foreground on port 8081. |
 | `make logs CATEGORY=chat` | Streams BT's unified logs. Leave out `CATEGORY` to see every category. |
 | `make help` | Lists the commands and this checkout's artifact folder. |
 
@@ -22,19 +22,35 @@ Unknown modes and suites fail before anything builds or runs.
 
 ## Build modes
 
-| Mode | Xcode configuration | Diagnostics | Use it for |
-| --- | --- | --- | --- |
-| `debug` | Debug | Yes | Everyday work. `make run` uses it. |
-| `profile` | Release, plus `-DBT_DIAGNOSTICS` | Yes | Instruments and timing numbers you can trust. |
-| `release` | Release | No | Checking what users get. |
+| Mode | App | Xcode configuration | Diagnostics | Use it for |
+| --- | --- | --- | --- | --- |
+| `debug` | BT Dev | Debug | Yes | Everyday work. `make run` uses it. |
+| `profile` | BT Dev | Release, plus `-DBT_DIAGNOSTICS` | Yes | Instruments and timing numbers you can trust. |
+| `release` | BT | Release | No | Checking what users get. |
 
 Each mode builds into its own derived-data folder, so switching modes never overwrites another mode's app. Every build stamps the current commit SHA and mode into the app's Info.plist (`BTBuildSHA`, `BTBuildMode`), and the Diagnostics window shows them. Uncommitted edits are built but don't change the SHA.
 
-Running from Xcode's Run button uses Debug, so it has diagnostics too. Xcode's Profile action uses plain Release; for Instruments, build with `make build MODE=profile` and choose that app as the target.
+Running from Xcode's Run button uses Debug, so it opens BT Dev with diagnostics. Xcode's Profile action uses plain Release; for Instruments, build with `make build MODE=profile` and choose that app as the target.
+
+## BT Dev
+
+Debug and profile builds are a separate app, BT Dev (`com.diamondjdev.bt.dev`), which can run beside the installed BT:
+
+- Its data store and coding inbox are in its own sandbox container, so it starts empty and never opens the installed BT's store.
+- It talks to `http://127.0.0.1:8081` and refuses any server that isn't on this Mac until you turn on "Allow a server that isn't on this Mac" in Settings.
+- It reads your real calendars but can't change them.
+- It leaves ⌃⌥Space to the installed BT and never controls Music.
+- It shows the Mac 11 window. Release builds keep Sand Grid until cutover.
+
+The app stops at launch if its bundle ID and build mode disagree.
+
+`make server` starts a hub with its own state in `~/.bt-dev` (database, memory, and Claude and Codex working folders). It reads `server/.env.dev` and never `server/.env`; copy over the settings you want, but not `BT_DB_PATH`, which would move the database out of `~/.bt-dev`. The Claude CLI still uses your normal sign-in and home folder.
+
+macOS asks for Calendar access again after each rebuild that changes the app, because the build's signature changes. Until you answer, BT Dev says the calendar isn't connected.
 
 ## Relaunching
 
-A failed build stops before anything launches. If BT is already running, `make run` asks before requesting a graceful quit. Without a terminal it refuses unless you pass `RELAUNCH=1`. It never force-kills: if BT is still running 10 seconds after the quit request (an open save prompt, for example), the new build doesn't launch.
+A failed build stops before anything launches. If that app is already running, `make run` asks before requesting a graceful quit. Without a terminal it refuses unless you pass `RELAUNCH=1`. It never force-kills: if it is still running 10 seconds after the quit request (an open save prompt, for example), the new build doesn't launch.
 
 ## Claude provider checks
 
@@ -112,7 +128,7 @@ Observed tokens per second is output tokens divided by the whole call's duration
 
 ### Context window
 
-The server reports context use only when it knows the real limit. Set all three in `server/.env` to the values Ollama actually runs with (its `num_ctx`, not the model's advertised maximum):
+The server reports context use only when it knows the real limit. Set all three in `server/.env` (`server/.env.dev` for `make server`) to the values Ollama actually runs with (its `num_ctx`, not the model's advertised maximum):
 
 ```sh
 BT_CONTEXT_LIMIT_PROVIDER=ollama

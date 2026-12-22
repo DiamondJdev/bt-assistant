@@ -28,7 +28,8 @@ struct PomodoroMenuBarLabel: View {
     let pomodoro: PomodoroModule
     let clock: PomodoroClock
     let store: AppStore
-    let hotkey: GlobalHotkey
+    /// Nil in BT Dev, so the installed BT keeps ⌃⌥Space.
+    let hotkey: GlobalHotkey?
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -40,7 +41,7 @@ struct PomodoroMenuBarLabel: View {
                 Image(systemName: "timer")
             }
         }
-        .onAppear { hotkey.install(toggle) }
+        .onAppear { hotkey?.install(toggle) }
     }
 
     private func toggle() {

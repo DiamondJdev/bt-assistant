@@ -11,7 +11,7 @@ struct CalMonthPanel: View {
             selectedDay
             study
             Spacer(minLength: 0)
-            lookAhead
+            if !store.liveDataOnly { lookAhead }
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

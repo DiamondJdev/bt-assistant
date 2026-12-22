@@ -38,12 +38,14 @@ public extension Color {
 public enum BTFont {
     static let interTight = "Inter Tight"
     static let geistMono = "Geist Mono"
+    /// Mac 11 only; see `Mac11.ctFont`.
+    static let bricolage = "Bricolage Grotesque"
 
     /// Registers the bundled fonts once. Call before the first view draws.
     @MainActor public static func register() {
         guard !registered else { return }
         registered = true
-        for name in ["InterTight", "GeistMono"] {
+        for name in ["InterTight", "GeistMono", "BricolageGrotesque"] {
             guard let url = Bundle.module.url(forResource: name, withExtension: "ttf") else { continue }
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         }

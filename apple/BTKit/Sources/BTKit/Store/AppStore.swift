@@ -10,7 +10,11 @@ public final class AppStore {
 
     public private(set) var now: Date
     public var calendar: Calendar
-    public var route: AppRoute = .today
+    public var route: AppRoute = .today {
+        didSet { onRoute?(route) }
+    }
+    /// Called on every navigation, even to the same route, so the Mac 11 router can follow it.
+    @ObservationIgnored var onRoute: ((AppRoute) -> Void)?
     public var calendarMode: CalendarMode = .week
     /// The day Calendar Day/Week/Month is showing.
     public var calendarDate: Date {
@@ -56,6 +60,9 @@ public final class AppStore {
     /// VS Code sessions. Without one, `projects` are sample data.
     public let codeSource: (any CodeActivitySource)?
 
+    /// BT Dev: no sample records, no local canned replies, and gaps are named instead of left empty.
+    public let liveDataOnly: Bool
+
     // MARK: Per-screen state
 
     public let today = TodayState()
@@ -81,10 +88,12 @@ public final class AppStore {
         calendarSource: (any CalendarSource)? = nil,
         pomodoro: PomodoroModule? = nil,
         codeSource: (any CodeActivitySource)? = nil,
-        savedPlans: UserDefaults? = nil
+        savedPlans: UserDefaults? = nil,
+        liveDataOnly: Bool = false
     ) {
         let start = clock()
-        let sample = sample ?? SampleData(now: start, calendar: calendar)
+        let sample = liveDataOnly ? SampleData.none(now: start) : sample ?? SampleData(now: start, calendar: calendar)
+        self.liveDataOnly = liveDataOnly
         self.clock = clock
         self.now = start
         self.calendar = calendar
@@ -113,6 +122,7 @@ public final class AppStore {
         self.codeSource = codeSource
         if let pomodoro, let title = saved?.focus.taskTitle { pomodoro.label = title }
         self.selectedThreadID = sample.threads.first?.id
+        if liveDataOnly { calendarScreen.nlInput = "" }
         syncFocus()
         reloadEventsIfNeeded()
         reloadProjectsIfNeeded()
@@ -141,7 +151,7 @@ public final class AppStore {
         case let .bt(threadID, projectID):
             if let threadID {
                 selectedThreadID = threadID
-            } else if let projectID {
+            } else if let projectID, !liveDataOnly {
                 selectedThreadID = thread(forProject: projectID)
             }
             route = .bt
@@ -462,6 +472,7 @@ public final class AppStore {
             Task { await chat.send() }
             return nil
         }
+        guard !liveDataOnly else { return nil }
         let id: String
         if let threadID, thread(threadID) != nil {
             id = threadID

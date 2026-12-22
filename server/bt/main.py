@@ -1,10 +1,12 @@
 # Entry point. Serve FastAPI, Voice activation (wake word, push-to-talk)
 
 from __future__ import annotations
+import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=False)
+# bt-dev names its own file here, so it never reads the production .env.
+load_dotenv(os.environ.get("BT_ENV_FILE") or Path(__file__).resolve().parent.parent / ".env", override=False)
 
 import logging
 

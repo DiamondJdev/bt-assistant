@@ -16,7 +16,7 @@ struct HardStopCell: View {
                             Text(" min").interStyle(22).foregroundStyle(Color.btMuted)
                         }
                     }
-                    Text(summary.nextShortTitle.map { "until \($0)" } ?? "Nothing else today")
+                    Text(summary.nextShortTitle.map { "until \($0)" } ?? summary.noEventLabel)
                         .interStyle(17, .medium)
                     if let line = summary.leaveByLine {
                         Text(line).foregroundStyle(Color.btMuted)

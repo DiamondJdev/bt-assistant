@@ -1,0 +1,43 @@
+import SwiftUI
+
+/// Mac 11's menu commands. Nil router (the installed BT) adds nothing. Commands whose screen
+/// isn't built yet stay visible but disabled, so their shortcuts are already spoken for.
+public struct Mac11Commands: Commands {
+    private let router: Mac11Router?
+
+    public init(router: Mac11Router?) {
+        self.router = router
+    }
+
+    public var body: some Commands {
+        if let router {
+            CommandGroup(replacing: .newItem) {
+                Button("New Chat") { router.newChat() }
+                    .keyboardShortcut("n")
+                Button("New Temporary Chat (Not Available Yet)") {}
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    .disabled(true)
+                Button("New Project (Not Available Yet)") {}
+                    .keyboardShortcut("n", modifiers: [.command, .option])
+                    .disabled(true)
+            }
+            CommandMenu("Go") {
+                ForEach(Array(Mac11Tab.allCases.enumerated()), id: \.element) { index, tab in
+                    Button(tab.title) { router.selectTab(number: index + 1) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                        .disabled(router.pickerOwnsDigits)
+                }
+                Divider()
+                Button("Go to Today") { router.goToToday() }
+                    .keyboardShortcut("t")
+                    .disabled(router.selected != .calendar)
+                Button("Search This Screen (Not Available Yet)") {}
+                    .keyboardShortcut("f")
+                    .disabled(true)
+                Button("Show or Hide Side List (Not Available Yet)") {}
+                    .keyboardShortcut("s", modifiers: [.command, .control])
+                    .disabled(true)
+            }
+        }
+    }
+}

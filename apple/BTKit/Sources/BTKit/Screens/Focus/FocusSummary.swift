@@ -12,12 +12,15 @@ struct FocusSummary {
     let next: CalendarEvent?
     let focusedSeconds: Int
     let goalSeconds: Int
+    /// Shown when there is no next event. A calendar BT can't read must not look like a free day.
+    var noEventLabel = "Nothing else today"
 
     @MainActor init(_ store: AppStore) {
         self.init(
             session: store.focus, now: store.now, calendar: store.calendar, next: store.nextEventToday,
             focusedSeconds: store.focusedTodaySeconds, goalSeconds: store.focusGoalSeconds
         )
+        if store.liveDataOnly, let problem = store.calendarAvailability.problem { noEventLabel = problem }
     }
 
     init(session: ActiveFocusSession, now: Date, calendar: Calendar, next: CalendarEvent?, focusedSeconds: Int, goalSeconds: Int) {
@@ -71,7 +74,7 @@ struct FocusSummary {
 
     /// "Class at 1:30"
     var nextEventLabel: String {
-        guard let next else { return "Nothing else today" }
+        guard let next else { return noEventLabel }
         let name = next.kind == .classSession ? "Class" : (nextShortTitle ?? next.title)
         return "\(name) at \(time(next.start))"
     }

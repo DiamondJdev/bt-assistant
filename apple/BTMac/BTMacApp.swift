@@ -8,42 +8,72 @@ import UserNotifications
 @main
 struct BTMacApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    private let profile: RuntimeProfile
     private let container: ModelContainer
     @State private var pomodoro: PomodoroModule
     @State private var clock: PomodoroClock
     @State private var store: AppStore
+    /// Mac 11 navigation. Nil in the installed BT, which keeps the Sand Grid window until cutover.
+    @State private var router: Mac11Router?
     @State private var hotkey = GlobalHotkey()
 
     init() {
+        // Before anything opens a store, reads settings or watches the inbox.
         do {
-            container = try ModelContainer(for: Schema(BTModels.all))
+            profile = try RuntimeProfile.resolve(
+                bundleID: Bundle.main.bundleIdentifier ?? "", support: .applicationSupportDirectory
+            ).checked(buildMode: Bundle.main.object(forInfoDictionaryKey: "BTBuildMode") as? String ?? "")
+        } catch {
+            fatalError("BT can't tell which data belongs to this build: \(error)")
+        }
+        if let hub = profile.hub {
+            UserDefaults.standard.register(defaults: ["serverAddress": hub.absoluteString])
+        }
+        do {
+            let schema = Schema(BTModels.all)
+            if let storeURL = profile.storeURL {
+                try FileManager.default.createDirectory(at: profile.root, withIntermediateDirectories: true)
+                container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: storeURL))
+            } else {
+                container = try ModelContainer(for: schema)
+            }
         } catch {
             fatalError("Could not open the BT data store: \(error)")
         }
-        let music = MusicController()
+        // BT Dev reads integrations and never controls them; a break would pause the owner's music.
+        let music = profile.isDev ? nil : MusicController()
         let pomodoro = PomodoroModule(modelContext: container.mainContext, nowPlaying: music)
         _pomodoro = State(initialValue: pomodoro)
         _clock = State(initialValue: PomodoroClock(pomodoro: pomodoro))
-        let coding = CodingModule(modelContext: container.mainContext)
+        let coding = CodingModule(modelContext: container.mainContext, inboxDirectory: profile.inboxDirectory)
         coding.startWatching()
         let chat = ChatModel()
         #if BT_DIAGNOSTICS
         chat.enableDiagnostics()
         #endif
-        let calendar = CalendarModule()
+        let calendar = CalendarModule(store: CalendarStore(readOnly: profile.isDev))
         // The screens and BT's tools share these modules, so a change from either shows in both.
         chat.modules = [pomodoro, calendar, coding]
         let store = AppStore(
             nowPlaying: music, chat: chat, calendarSource: calendar.store, pomodoro: pomodoro, codeSource: coding,
-            savedPlans: .standard
+            savedPlans: .standard, liveDataOnly: profile.isDev
         )
         chat.modules.append(RoadmapModule(store: store))
         _store = State(initialValue: store)
+        _router = State(initialValue: profile.isDev ? Mac11Router(store: store) : nil)
+    }
+
+    @ViewBuilder private var root: some View {
+        if let router {
+            Mac11Shell(store: store, router: router)
+        } else {
+            BTAppView(store: store)
+        }
     }
 
     var body: some Scene {
         Window("BT", id: "main") {
-            BTAppView(store: store)
+            root
                 .task {
                     (store.calendarSource as? CalendarStore)?.refreshAccess()
                     if let calendar = store.calendarSource as? CalendarStore, calendar.access == .notDetermined {
@@ -58,9 +88,12 @@ struct BTMacApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1440, height: 900)
-        #if BT_DIAGNOSTICS
-        .commands { DiagnosticsCommands() }
-        #endif
+        .commands {
+            Mac11Commands(router: router)
+            #if BT_DIAGNOSTICS
+            DiagnosticsCommands()
+            #endif
+        }
 
         #if BT_DIAGNOSTICS
         Window("BT Diagnostics", id: DiagnosticsView.windowID) {
@@ -72,11 +105,11 @@ struct BTMacApp: App {
         MenuBarExtra {
             PomodoroMenu(pomodoro: pomodoro)
         } label: {
-            PomodoroMenuBarLabel(pomodoro: pomodoro, clock: clock, store: store, hotkey: hotkey)
+            PomodoroMenuBarLabel(pomodoro: pomodoro, clock: clock, store: store, hotkey: profile.isDev ? nil : hotkey)
         }
 
         Settings {
-            ChatSettingsView()
+            ChatSettingsView(isDev: profile.isDev)
         }
     }
 }

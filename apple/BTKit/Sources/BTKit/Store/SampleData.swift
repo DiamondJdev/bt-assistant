@@ -13,6 +13,21 @@ public struct SampleData {
     public var threads: [ChatThread]
     public var ledger: [LedgerEntry]
 
+    /// Nothing at all, for a store that only shows live data.
+    static func none(now: Date) -> SampleData {
+        var empty = SampleData(now: now)
+        empty.events = []
+        empty.allDayEvents = []
+        empty.focus = ActiveFocusSession(taskTitle: "Focus", isPaused: true, startedAt: now)
+        empty.focusedTodaySeconds = 0
+        empty.projects = []
+        empty.memories = []
+        empty.todos = []
+        empty.threads = []
+        empty.ledger = []
+        return empty
+    }
+
     public init(now: Date = .now, calendar: Calendar = .bt) {
         let week = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? calendar.startOfDay(for: now)
         let todayIndex = calendar.dateComponents([.day], from: week, to: calendar.startOfDay(for: now)).day ?? 3

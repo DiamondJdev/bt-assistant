@@ -1,0 +1,121 @@
+import Foundation
+import Observation
+
+public enum Mac11Tab: CaseIterable, Sendable {
+    case home, inbox, chat, calendar, focus, projects
+
+    public var title: String {
+        switch self {
+        case .home: "Home"
+        case .inbox: "Inbox"
+        case .chat: "Chat"
+        case .calendar: "Calendar"
+        case .focus: "Focus"
+        case .projects: "Projects"
+        }
+    }
+
+    init(_ route: AppRoute) {
+        switch route {
+        case .today: self = .home
+        case .bt: self = .chat
+        case .code: self = .projects
+        case .calendar: self = .calendar
+        case .focus: self = .focus
+        }
+    }
+}
+
+public enum Mac11SettingsSection: Sendable { case general, homeSchedule, providers, integrations, developer }
+
+/// Everywhere a click, notification or menu item can lead.
+public enum Mac11Target: Equatable, Sendable {
+    case home
+    case inbox(itemID: String? = nil)
+    case chat(sessionID: String? = nil)
+    /// With an event, Calendar opens on Day. Pass the date too when the event may be outside the loaded weeks.
+    case calendar(CalendarMode, date: Date? = nil, eventID: String? = nil)
+    case focus
+    case projects(projectID: String? = nil)
+    case settings(Mac11SettingsSection)
+}
+
+/// The one place Mac 11 navigation is decided. Screens that still use `AppStore.open` or
+/// `AppStore.route` are followed through `onRoute`.
+@MainActor
+@Observable
+public final class Mac11Router {
+    public private(set) var selected: Mac11Tab = .home
+    public private(set) var inboxItemID: String?
+    public private(set) var settingsSection: Mac11SettingsSection = .general
+    /// Goes up on every request, so asking for the same section again still opens the window.
+    public private(set) var settingsRequests = 0
+    /// True while the model picker is open: ⌘1–9 pick models then, not tabs.
+    public var pickerOwnsDigits = false
+
+    @ObservationIgnored private let store: AppStore
+
+    public init(store: AppStore) {
+        self.store = store
+        store.onRoute = { [weak self] in self?.selected = Mac11Tab($0) }
+    }
+
+    public func open(_ target: Mac11Target) {
+        switch target {
+        case .home:
+            store.open(.today)
+        case let .inbox(itemID):
+            inboxItemID = itemID
+            selected = .inbox
+        case let .chat(sessionID):
+            store.open(.bt())
+            // Selecting reloads the conversation, which would drop a reply that is still streaming.
+            if let sessionID, let chat = store.chat, chat.selectedSessionID != sessionID {
+                Task { await chat.select(sessionID) }
+            }
+        case let .calendar(mode, date, eventID):
+            store.open(.calendar(eventID == nil ? mode : .day, date: date, eventID: eventID))
+        case .focus:
+            store.open(.focus)
+        case let .projects(projectID):
+            store.open(.code(projectID: projectID))
+        case let .settings(section):
+            settingsSection = section
+            settingsRequests += 1
+        }
+    }
+
+    /// Switches tabs without changing what the tab shows.
+    public func select(_ tab: Mac11Tab) {
+        switch tab {
+        case .home: open(.home)
+        case .inbox: open(.inbox(itemID: inboxItemID))
+        case .chat: open(.chat())
+        case .calendar: open(.calendar(store.calendarMode))
+        case .focus: open(.focus)
+        case .projects: open(.projects())
+        }
+    }
+
+    /// ⌘1 to ⌘6. False when there is no such tab or the model picker is using the digits.
+    @discardableResult
+    public func selectTab(number: Int) -> Bool {
+        let tabs = Mac11Tab.allCases
+        guard !pickerOwnsDigits, tabs.indices.contains(number - 1) else { return false }
+        select(tabs[number - 1])
+        return true
+    }
+
+    /// ⌘N. Needs a server; Chat explains when there isn't one.
+    public func newChat() {
+        if store.btIsLive { store.chat?.startNewConversation() }
+        open(.chat())
+    }
+
+    /// ⌘T, in Calendar only.
+    public func goToToday() {
+        guard selected == .calendar else { return }
+        store.calGoToday()
+        store.calendarScreen.weekTodayRequest += 1
+    }
+}

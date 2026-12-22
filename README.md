@@ -148,7 +148,7 @@ For a development server on port 8081, run:
 uv run bt-dev
 ```
 
-To enable the developer dashboard, set `BT_DEVUI=1` in `.env`. `BT_DEVELOPER_MODE=1` also turns it on, but only when `BT_DEVUI` is unset, and the copied `.env.example` sets it to `0`. Then open `/dev` on the active server, for example `http://127.0.0.1:8081/dev` when using `bt-dev`.
+To enable the developer dashboard, set `BT_DEVUI=1` in `.env`, or in `.env.dev` for `bt-dev`. `BT_DEVELOPER_MODE=1` also turns it on, but only when `BT_DEVUI` is unset, and the copied `.env.example` sets it to `0`. Then open `/dev` on the active server, for example `http://127.0.0.1:8081/dev` when using `bt-dev`.
 
 ## Browser client and full-time server
 
@@ -200,7 +200,7 @@ Copy [server/.env.example](server/.env.example) to `server/.env`. Every option h
 | `BT_DEVELOPER_MODE` | Enable developer tooling and dashboard when set to `1` | off |
 | `BT_DEVUI` | Enable only the developer dashboard when set to `1` | off |
 
-`bt-dev` loads `.env.dev` before `.env`, so it is useful for local development overrides. Shell environment variables take precedence over either file.
+`bt-dev` reads `server/.env.dev` and never `.env`. It listens on port 8081 and keeps its state in `~/.bt-dev` unless you set those options yourself. Shell environment variables take precedence over either file.
 
 ## Model routing
 
