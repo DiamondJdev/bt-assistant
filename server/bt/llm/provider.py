@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
-
-from pipecat.processors.aggregators.llm_context import LLMContextMessage
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from bt.llm.status import ProviderStatus
 from bt.llm.telemetry import TurnMetrics
 from bt.tools.registry import ToolContext
+
+if TYPE_CHECKING:
+	from pipecat.processors.aggregators.llm_context import LLMContextMessage
 
 
 @dataclass(frozen=True)

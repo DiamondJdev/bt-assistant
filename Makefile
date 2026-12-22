@@ -7,6 +7,6 @@ CATEGORY ?=
 RELAUNCH ?= 0
 export MODE SUITE FILTER CATEGORY RELAUNCH
 
-.PHONY: run build test server logs help
-run build test server logs help:
+.PHONY: run build companion test server logs help
+run build companion test server logs help:
 	$(PYTHON) -B scripts/dev.py $@

@@ -147,6 +147,15 @@ class Developer:
         ])
         return self.app_path(mode)
 
+    def companion(self):
+        self.mac_tools("uv", "git")
+        destination = self.cache / "companion"
+        self.run([
+            sys.executable, "-B", str(self.root / "scripts/package_companion.py"),
+            str(destination), "--cache", str(self.cache / "downloads"),
+        ])
+        return destination
+
     def running_apps(self, mode, timeout=5):
         output = self.run([
             "osascript", "-l", "JavaScript", "-e", app_query(self.identity(mode)[0])
@@ -268,7 +277,7 @@ class Developer:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["run", "build", "test", "server", "logs", "help"])
+    parser.add_argument("command", choices=["run", "build", "companion", "test", "server", "logs", "help"])
     args = parser.parse_args()
     developer = Developer(Path(__file__).resolve().parent.parent)
     try:
@@ -279,6 +288,8 @@ def main():
             developer.launch(os.environ.get("MODE", "debug"), relaunch == "1")
         elif args.command == "build":
             developer.build(os.environ.get("MODE", "debug"))
+        elif args.command == "companion":
+            developer.companion()
         elif args.command == "test":
             developer.test(os.environ.get("SUITE", "swift"), os.environ.get("FILTER", ""))
         elif args.command == "server":
@@ -286,7 +297,7 @@ def main():
         elif args.command == "logs":
             developer.logs(os.environ.get("CATEGORY", ""))
         else:
-            print("make run [MODE=debug|profile|release] [RELAUNCH=1]\nmake build MODE=debug|profile|release\nmake test [SUITE=swift|server|all] [FILTER=pattern]\nmake server\nmake logs [CATEGORY=category]\nSee docs/DEVELOPMENT.md.\nArtifacts: " + str(developer.cache))
+            print("make run [MODE=debug|profile|release] [RELAUNCH=1]\nmake build MODE=debug|profile|release\nmake companion\nmake test [SUITE=swift|server|all] [FILTER=pattern]\nmake server\nmake logs [CATEGORY=category]\nSee docs/DEVELOPMENT.md.\nArtifacts: " + str(developer.cache))
         return 0
     except DevError as error:
         print(f"Error: {error}", file=sys.stderr)

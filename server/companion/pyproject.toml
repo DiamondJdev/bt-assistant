@@ -1,0 +1,15 @@
+# The Mac app's bundled text-only runtime. scripts/package_companion.py installs this lock and copies server/bt.
+# Versions must match server/uv.lock (scripts/test_package_companion.py checks).
+[project]
+name = "bt-companion"
+version = "0.1.0"
+requires-python = "==3.14.*"
+dependencies = [
+    "claude-agent-sdk==0.2.190",
+    "mcp==2.3.0",
+    "httpx>=0.27",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]

@@ -4,7 +4,7 @@ BT is a local-first personal assistant. The Python/FastAPI hub handles text chat
 
 See `README.md` for setup, `docs/DESIGN.md` for design context and `docs/DEPLOYMENT.md` for the live server on `firefly-pi`.
 
-Debug and profile builds are BT Dev, a separate app with its own data and the Mac 11 window; release is the installed BT. `make run`, `make build MODE=debug|profile|release`, `make test [SUITE=swift|server|all] [FILTER=...]`, `make server` and `make logs` wrap the build, test and log commands; see `docs/DEVELOPMENT.md`. Debug and profile builds compile in `BT_DIAGNOSTICS` (Developer → Diagnostics… in the Mac app); release does not. Keep diagnostics content-free: timings and counts, never message text or tool arguments.
+Debug and profile builds are BT Dev, a separate app with its own data and the Mac 11 window; release is the installed BT. `make run`, `make build MODE=debug|profile|release`, `make companion`, `make test [SUITE=swift|server|all] [FILTER=...]`, `make server` and `make logs` wrap the build, test and log commands; see `docs/DEVELOPMENT.md`. Debug and profile builds compile in `BT_DIAGNOSTICS` (Developer → Diagnostics… in the Mac app); release does not. Keep diagnostics content-free: timings and counts, never message text or tool arguments.
 
 This is a monorepo. The Python backend lives in `server/`; run `uv` and test commands from there. `apple/BTKit/` holds the shared Swift package (screens, tool modules and chat client); `apple/BTMac/` is the thin macOS app target in `apple/BT.xcodeproj`. Run package tests with `swift test --package-path apple/BTKit` from the repository root. `editors/vscode/` is the VS Code heartbeat extension for the Coding module (plain JavaScript, no dependencies); test it with `node --test editors/vscode/*.test.mjs` (a bare folder makes Node load `extension.js`). The Mac UI follows the "Sand Grid" design. Its spec and mockups are no longer in the tree; read them with `git show 0051080^:design/HANDOFF.md` (mockups in `design/screens/` at the same commit). The Mac 11 redesign, still in progress, replaces it: its spec, design system (`design/mac-11/system/`), mockups and developer handoff are in `design/mac-11/` (start with `design/mac-11/README.md`). Until the redesign lands, the shipped app still uses Sand Grid, whose tokens and shared components live in `apple/BTKit/Sources/BTKit/Design/`, the shared `AppStore` in `Store/`, and one folder per screen in `Screens/`. The BT screen talks to the server through `AppStore.chat` (`ChatModel`) once a server address is set in Settings, and shows sample threads until then. `docs/PLACEHOLDERS.md` lists what still runs on sample data. `docs/ROADMAP.md` orders the remaining work across the Mac plan and the provider and triage specs.
 
@@ -16,6 +16,7 @@ Paths below are relative to `server/`.
 | --- | --- |
 | `bt/main.py`, `bt/dev_entry.py`, `bt/config.py` | Startup and environment configuration |
 | `bt/gateway/` | HTTP API and route mounting |
+| `bt/companion/`, `companion/` | Entry point and locked packages of the Mac app's bundled text-only runtime; `scripts/package_companion.py` builds it |
 | `bt/llm/provider.py` | Provider, session and event types |
 | `bt/llm/turns.py` | One chat turn: `prepare_turn`, `run_turn`, `answer_turn` |
 | `bt/llm/claude.py`, `bt/llm/ollama.py` | `ClaudeProvider` (Agent SDK) and `OllamaProvider` |
@@ -48,6 +49,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - `swift test --package-path apple/BTKit` failing in CodeSign with "resource fork, Finder information, or similar detritus not allowed": macOS keeps adding a FinderInfo xattr under `~/Documents`. Build outside it: add `--scratch-path /tmp/btkit-build`.
 - BT Dev loses Calendar access after every rebuild that changes its signature, and macOS asks the owner again. Batch edits before relaunching.
 - EventKit gives an occurrence a new `calendarItemIdentifier` when it's edited alone (`.thisEvent`) and gives later occurrences a new one after a `.futureEvents` split. Find events again by identifier plus occurrence date after every save; never keep identifiers across edits.
+- The companion runtime has no Pipecat or `openai`. Anything `bt/llm/claude.py` or `bt/llm/codex.py` imports must not load them at import time; `python3 -B -m unittest scripts.test_package_companion` checks (`make test` doesn't run it).
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
 - `answer_turn` stores the reply and moves the provider's marker; callers must not add the `bt` turn again.
 - `BT_PROVIDER` is only the default for new conversations; the stored `sessions.provider` wins (see README for switching and fallback).

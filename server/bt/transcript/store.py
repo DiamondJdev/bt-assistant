@@ -12,11 +12,12 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
-
-from pipecat.processors.aggregators.llm_context import LLMContextMessage
+from typing import TYPE_CHECKING, cast
 
 from bt.config import CONFIG
+
+if TYPE_CHECKING:
+	from pipecat.processors.aggregators.llm_context import LLMContextMessage
 
 # DB Schema storing sessions and turns. We create an index on session_id+ts for efficient retrieval of recent turns
 SCHEMA = """

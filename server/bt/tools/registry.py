@@ -14,12 +14,13 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
-
-from pipecat.adapters.schemas.function_schema import FunctionSchema
-from pipecat.services.llm_service import FunctionCallParams
+from typing import TYPE_CHECKING, Any
 
 from bt.library import MemoryStore, SkillLibrary, get_memory, get_skills
+
+if TYPE_CHECKING:
+	from pipecat.adapters.schemas.function_schema import FunctionSchema
+	from pipecat.services.llm_service import FunctionCallParams
 
 log = logging.getLogger("bt.tools")
 
@@ -167,6 +168,9 @@ def openai_tools() -> list[dict[str, Any]]:
 
 
 def _function_schema(spec: ToolSpec) -> FunctionSchema:
+	# The Mac companion ships without Pipecat, so only callers that need a schema load it.
+	from pipecat.adapters.schemas.function_schema import FunctionSchema
+
 	async def bridge(params: FunctionCallParams) -> None:
 		ctx = params.app_resources
 		if not isinstance(ctx, ToolContext):
