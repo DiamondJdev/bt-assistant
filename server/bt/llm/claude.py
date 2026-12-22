@@ -281,7 +281,7 @@ class ClaudeProvider:
 	async def open_session(self, conv: Conversation, resume_ref: str | None) -> ClaudeSession:
 		Path(get_config().claude_cwd).mkdir(parents=True, exist_ok=True)
 		session = ClaudeSession(conv.model or self.model)
-		server, allowed = bt_mcp_server(conv.ctx, conv.client_tools, lambda: session.io)
+		server, allowed = bt_mcp_server(conv, lambda: session.io)
 		options = claude_options(conv, resume_ref, server, allowed, ask_owner(conv.session_id))
 		transport = self._transport_factory() if self._transport_factory else None
 		try:

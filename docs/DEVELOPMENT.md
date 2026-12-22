@@ -63,7 +63,11 @@ The runtime runs the CLIs installed on this Mac. It finds them on your login she
 - Claude uses your existing sign-in. If it's signed out, run `claude auth login` in Terminal. Its session files go in `~/.claude/projects`. BT doesn't load your Claude Code settings, skills or MCP servers.
 - Codex has its own home in BT Dev's data folder, so your `~/.codex` instructions and MCP servers stay out. Sign in once under Settings → Codex on this Mac.
 
-Until the app can ask you for approval, these turns get no BT tools, no shell and no ChatGPT apps, and every approval request is declined. The `BT_DIRECT` setting turns this mode on; only the runtime sets it.
+These turns can only read, and only through the app. `LocalToolDispatcher` in BTKit offers six tools (`safeReads`): your calendar, focus status and stats, coding stats and sessions, and a project's roadmap. It checks the turn, the grant and the arguments again each time a tool runs, and the calendar tool checks macOS's Calendar permission. A CLI that skips its own prompt still can't get past those checks. Chat isn't connected to this yet.
+
+The runtime itself holds no permissions. It sends each call to the app as a `tool_request` and waits up to 30 seconds for the `tool_result`. Claude calls the tools inside the runtime's process. Codex needs HTTP, so each Codex turn with tools gets a listener on `127.0.0.1` with its own port and token, and both stop working when the turn ends.
+
+There is no shell and no ChatGPT apps, and every approval request is declined. The `BT_DIRECT` setting turns this mode on; only the runtime sets it.
 
 To check it in the app, open Developer → Diagnostics… in BT Dev and press **Test runtime**. It shows which CLIs it found and whether they're signed in. To run the Swift tests against the packaged copy too, run:
 

@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_server, tool
 
-from bt.llm.provider import TurnIO
-from bt.llm.tool_catalog import CatalogTool, catalog
-from bt.tools.registry import ToolContext
+from bt.config import get_config
+from bt.llm.provider import Conversation, TurnIO
+from bt.llm.tool_catalog import CatalogTool, catalog, client_catalog
 
 SERVER = "bt"
 PREFIX = f"mcp__{SERVER}__"
@@ -23,8 +23,10 @@ def _sdk_tool(entry: CatalogTool) -> SdkMcpTool[Any]:
 
 
 # BT's own chat: no tool asks for approval here.
-def bt_mcp_server(
-	ctx: ToolContext | None, client_tools: Sequence[dict[str, Any]], io: Callable[[], TurnIO]
-) -> tuple[McpSdkServerConfig, list[str]]:
-	tools = [_sdk_tool(t) for t in catalog(ctx, client_tools, io, conversation_tool=True)]
+def bt_mcp_server(conv: Conversation, io: Callable[[], TurnIO]) -> tuple[McpSdkServerConfig, list[str]]:
+	if get_config().direct:
+		entries = client_catalog(conv, io)
+	else:
+		entries = catalog(conv.ctx, conv.client_tools, io, conversation_tool=True)
+	tools = [_sdk_tool(t) for t in entries]
 	return create_sdk_mcp_server(SERVER, tools=tools), [PREFIX + t.name for t in tools]

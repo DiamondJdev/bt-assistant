@@ -124,7 +124,7 @@ async def record(out: Path, prompts: list[str]) -> None:
 
 	def transport() -> Transport:
 		# The CLI only needs the server's name from these options; the session serves the tools.
-		server, allowed = bt_mcp_server(ctx, (), lambda: TurnIO())
+		server, allowed = bt_mcp_server(conv, lambda: TurnIO())
 		options = _configure_can_use_tool(claude_options(conv, None, server, allowed, deny_unlisted))
 		return RecordingTransport(SubprocessCLITransport(prompt=no_prompt(), options=options), rows)
 

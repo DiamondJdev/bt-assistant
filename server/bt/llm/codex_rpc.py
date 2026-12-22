@@ -51,7 +51,7 @@ class ThreadSink(Protocol):
 _DISABLED_FEATURES = ("plugins", "browser_use", "computer_use", "image_generation")
 
 
-# A Mac turn has no approvals yet, and Codex runs commands that only read files without asking.
+# A Mac turn gets only the tools the app offers, and Codex runs commands that only read files without asking.
 _DIRECT_DISABLED = ("shell_tool", "unified_exec", "apps", "view_image", "goals", "hooks", "in_app_browser")
 
 

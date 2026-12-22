@@ -21,6 +21,7 @@ from bt.config import get_config
 
 def load_providers() -> None:
 	# Imported here so a package missing from the bundle stops the ready frame.
+	import bt.companion.tools  # noqa: F401
 	import bt.llm.claude  # noqa: F401
 	import bt.llm.codex  # noqa: F401
 

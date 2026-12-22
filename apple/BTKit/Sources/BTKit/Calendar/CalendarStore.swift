@@ -23,18 +23,24 @@ public final class CalendarStore {
 
     let readOnly: Bool
 
-    public init(store: EKEventStore = EKEventStore(), readOnly: Bool = false) {
+    @ObservationIgnored private let authorization: () -> EKAuthorizationStatus
+
+    public init(
+        store: EKEventStore = EKEventStore(), readOnly: Bool = false,
+        authorization: @escaping () -> EKAuthorizationStatus = { EKEventStore.authorizationStatus(for: .event) }
+    ) {
         self.store = store
         self.readOnly = readOnly
-        access = Self.currentAccess()
+        self.authorization = authorization
+        access = Self.access(authorization())
         // ponytail: observer is never removed; the store lives as long as the app.
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.changeToken += 1 }
         }
     }
 
-    private static func currentAccess() -> CalendarAccess {
-        switch EKEventStore.authorizationStatus(for: .event) {
+    private static func access(_ status: EKAuthorizationStatus) -> CalendarAccess {
+        switch status {
         case .fullAccess: .granted
         case .notDetermined: .notDetermined
         default: .denied
@@ -48,7 +54,7 @@ public final class CalendarStore {
 
     /// Re-reads the authorization status, for example after the owner changes it in System Settings.
     public func refreshAccess() {
-        let current = Self.currentAccess()
+        let current = Self.access(authorization())
         if current != access {
             access = current
             changeToken += 1

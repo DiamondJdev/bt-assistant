@@ -109,8 +109,10 @@ class _Connection:
 				work = asyncio.create_task(self._answer(asked))
 				self._answers.add(work)
 				work.add_done_callback(self._answers.discard)
-			case _:
-				await self.send("error", id, code="unsupported")
+			case "tool_result":
+				from bt.companion import tools
+
+				tools.answer(id, asked["body"])
 
 	async def _answer(self, asked: Frame) -> None:
 		body = await answer(asked)
