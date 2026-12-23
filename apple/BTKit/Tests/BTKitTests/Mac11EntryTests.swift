@@ -53,6 +53,16 @@ import UserNotifications
         #expect(Mac11SettingsSection.visible(isDev: true, matching: "diagnostics") == [.developer])
         #expect(Mac11SettingsSection.visible(isDev: false, matching: "diagnostics").isEmpty)
         #expect(Mac11SettingsSection.visible(isDev: true, matching: "usage") == [.providers])
+        #expect(Mac11SettingsSection.visible(isDev: true, matching: "codex server") == [.providers])
+    }
+
+    @Test(arguments: [
+        ("", "To sign in to Codex on the server, set its address in General."),
+        ("https://bt.example.invalid", "BT Dev only connects to this Mac. To sign in to Codex on another server, allow it in General."),
+        ("bt.example.invalid", "Check the server address in General. It must start with http:// or https://."),
+    ])
+    func serverSignInSaysWhyItIsUnavailable(address: String, reason: String) {
+        #expect(Mac11Settings.serverSignInProblem(address: address) == reason)
     }
 
     @Test func glanceRequiresNoModel() async throws {

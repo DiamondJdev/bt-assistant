@@ -10,12 +10,16 @@ public final class CodexSignInModel {
 
     private let api: CodexSignInAPI
     private let pollInterval: Duration
+    /// How long polls may keep failing before the sign-in is given up.
+    private let retryFor: Duration
     private var starting = false
+    private var stopped = false
     private var polling: Task<Void, Never>?
 
-    public init(api: CodexSignInAPI, pollInterval: Duration = .seconds(2)) {
+    public init(api: CodexSignInAPI, pollInterval: Duration = .seconds(2), retryFor: Duration = .seconds(30)) {
         self.api = api
         self.pollInterval = pollInterval
+        self.retryFor = retryFor
     }
 
     public var isPending: Bool { login?.state == "pending" }
@@ -34,6 +38,16 @@ public final class CodexSignInModel {
     public func signIn() async {
         guard !starting, polling == nil else { return }
         starting = true
+        stopped = false
+        if error != nil {
+            // An earlier try may have gone through while the server was out of reach.
+            let wasSignedIn = codex?.signedIn == true
+            await refresh()
+            if error != nil || (!wasSignedIn && codex?.signedIn == true) {
+                starting = false
+                return
+            }
+        }
         do {
             login = try await api.startCodexLogin()
             error = nil
@@ -43,13 +57,23 @@ public final class CodexSignInModel {
             return
         }
         starting = false
+        if stopped { return }
         await poll()
+        if stopped { return }
+        await refreshAfterPolling()
+    }
+
+    private func refreshAfterPolling() async {
+        let gaveUp = login == nil ? error : nil
         await refresh()
+        // The status check clears `error`. Keep it unless the sign-in went through or was started again.
+        if let gaveUp, login == nil, codex?.signedIn != true { error = gaveUp }
     }
 
     /// Polls again for a sign-in left pending by `stop()`, as when the settings window opens again.
     /// True if this saw the sign-in end.
     public func resume() async -> Bool {
+        stopped = false
         guard isPending else { return false }
         // A stopped poll can still have a request in flight, and its answer can end the sign-in.
         if let polling, polling.isCancelled { await polling.value }
@@ -58,7 +82,7 @@ public final class CodexSignInModel {
             await poll()
         }
         guard !isPending, !Task.isCancelled else { return false }
-        await refresh()
+        await refreshAfterPolling()
         return true
     }
 
@@ -66,13 +90,16 @@ public final class CodexSignInModel {
         stop()
         do {
             login = try await api.cancelCodexLogin()
+            await refresh()
         } catch {
+            login = nil  // nothing polls it now; "Sign in" picks it up if it's still pending
             self.error = Self.message(error)
         }
     }
 
     /// Stops polling, as when the settings window closes. The sign-in itself goes on.
     public func stop() {
+        stopped = true
         polling?.cancel()
     }
 
@@ -85,18 +112,31 @@ public final class CodexSignInModel {
         await task.value
     }
 
+    /// Failed polls show their error and are tried again. After `retryFor` without an answer, `login` is cleared
+    /// so "Sign in" comes back; the server answers that with the same code if it's still pending.
     private func pollUntilDone() async {
+        var lastAnswer = SuspendingClock.now  // doesn't count time asleep
         while isPending, !Task.isCancelled {
             try? await Task.sleep(for: pollInterval)
             if Task.isCancelled { return }
             do {
                 login = try await api.codexLogin()
+                error = nil
+                lastAnswer = .now
             } catch {
                 if Task.isCancelled { return }
                 self.error = Self.message(error)
-                return
+                if Self.isForgotten(error) || .now - lastAnswer >= retryFor {
+                    login = nil
+                    return
+                }
             }
         }
+    }
+
+    /// The server or this Mac's runtime restarted and no longer has the sign-in.
+    private static func isForgotten(_ error: Error) -> Bool {
+        (error as? ChatServerError)?.status == 404 || (error as? CompanionService.Failure)?.code == "not_started"
     }
 
     private static func message(_ error: Error) -> String {

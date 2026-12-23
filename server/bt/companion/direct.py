@@ -18,7 +18,7 @@ from bt.llm.codex_login import CODEX_LOGIN
 from bt.llm.codex_rpc import AppServerGone, RpcError
 from bt.llm.handoff import handoff_preamble
 from bt.llm.provider import Conversation, Failure, Provider, ProviderEvent, Session, TextDelta, TurnEnd, TurnInput, TurnIO
-from bt.llm.status import ProviderStatus
+from bt.llm.status import STATUS, ProviderStatus
 from bt.personality.system_prompt import turn_note
 
 log = logging.getLogger("bt.companion")
@@ -26,6 +26,8 @@ log = logging.getLogger("bt.companion")
 DRAIN_SECONDS = 5
 Body = dict[str, Any]
 Send = Callable[..., Awaitable[None]]
+# What to do when a sign-in is rejected mid-turn. A refusal before the turn already says it.
+SIGN_IN = {"claude": "Run `claude auth login` in Terminal.", "codex": "Sign in from BT's settings."}
 
 _PROVIDERS: dict[str, Provider] = {}
 # What each CLI version and account last said it supports.
@@ -184,22 +186,26 @@ async def start_turn(asked: Body, send: Send) -> Body:
 				tools.close()
 				end = end or await events.athrow(asyncio.CancelledError())
 	assert isinstance(end, TurnEnd)
-	ended = _ended(end, "".join(parts).strip())
+	ended = _ended(start.provider, end, "".join(parts).strip())
 	# Firefly offers the same reference again, so the app has to know to start the next turn without it.
 	if start.resume_ref and ended.get("code") == "crashed" and end.native_ref is None:
 		return ended | {"code": "resume_failed"}
 	return ended
 
 
-def _ended(end: TurnEnd, text: str) -> Body:
+def _ended(provider: str, end: TurnEnd, text: str) -> Body:
 	kept = {"text": text, "native_ref": end.native_ref}
 	if end.status == "completed" and not text:
 		return _failed("empty", "The model returned an empty reply.") | kept
 	if end.status != "failed":
 		return {"status": end.status} | kept
 	failure = end.failure or Failure("other", "failed", True)
-	# A crash's message is an exception's name, which tells the owner nothing.
-	return _failed(failure.kind, None if failure.kind == "crashed" else failure.message, failure.reset_at) | kept
+	message: str | None = failure.message
+	if failure.kind == "crashed":
+		message = None  # an exception's name, which tells the owner nothing
+	elif failure.kind == "auth":
+		message = f"{message} {SIGN_IN[provider]}"
+	return _failed(failure.kind, message, failure.reset_at) | kept
 
 
 # -- status and sign-in --
@@ -222,6 +228,9 @@ async def status(body: Body) -> Body:
 	if body.get("provider") not in PROVIDERS:
 		return {"code": "invalid"}
 	provider = provider_for(body["provider"])
+	# The owner pressed refresh: ask the CLI again, and let a turn find out whether a refused sign-in works now.
+	if body.get("refresh") is True:
+		STATUS.clear_rejected(provider.key)
 	found = await provider.status()
 	return {"provider": found.wire(), "capabilities": await capabilities(provider, found) if found.signed_in else None}
 

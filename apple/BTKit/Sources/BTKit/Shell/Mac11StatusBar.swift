@@ -79,9 +79,10 @@ struct Mac11StatusBar: View {
             if let warning = facts.warning {
                 // Calendar explains the problem and links to System Settings; BT's Settings has nothing on it yet.
                 Button { router.open(.calendar(store.calendarMode)) } label: {
-                    Mac11Warning(label: warning, compact: compact).frame(maxWidth: compact ? nil : 260)
+                    Mac11Warning(label: warning, compact: compact)
                 }
                 .buttonStyle(.plain)
+                .layoutPriority(-1)  // truncates before anything else in the bar
             }
             if !compact {
                 Text(store.now, format: .dateTime.weekday(.abbreviated).hour().minute())
@@ -118,6 +119,7 @@ struct Mac11StatusBar: View {
                 Text(focus.clock)
             }
             .mac11(.meta, semibold: true)
+            .fixedSize()  // or it wraps when the bar is tight
             .foregroundStyle(.mac11(.ink))
             .padding(.horizontal, 12)
             .frame(minHeight: 28)

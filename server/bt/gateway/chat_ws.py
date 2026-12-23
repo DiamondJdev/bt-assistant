@@ -42,7 +42,7 @@ BOTH_UNAVAILABLE = "Claude and Codex are both unavailable."
 PROVIDER_NAMES = {"claude": "Claude", "codex": "Codex", "ollama": "The local model"}
 SIGN_IN = {
 	"claude": "Run claude auth login on the server.",
-	"codex": "Sign in from BT's settings.",
+	"codex": "Sign in from BT's settings in the Mac app.",
 }
 ProviderKey = Literal["claude", "codex"]
 
@@ -379,15 +379,19 @@ async def chat_socket(websocket: WebSocket, session_id: str | None = Query(defau
 		return
 
 	conn = _Connection(websocket, session_id)
-	providers = [s.wire() for s in await STATUS.shown()]
+	await STATUS.shown()  # may run the CLIs; the read below then comes from the cache
 	provider, fallback_from = await asyncio.to_thread(store.conversation_provider, session_id)
 	provider = "ollama" if CONFIG.local else (provider or CONFIG.provider)
 	# Every client sees every pending request, whichever conversation it has open.
 	# Listen before reading, so a request made in between still reaches this client.
 	stop_listening = APPROVALS.listen(conn.on_request_event)
-	stop_status = STATUS.listen(conn.on_status)
+	stop_status = None
 	try:
 		requests = [r.wire() for r in await asyncio.to_thread(APPROVALS.pending)]
+		# Clients replace their list with this one, so read it last: a push must never arrive
+		# before an older session frame.
+		providers = [s.wire() for s in await STATUS.shown()]
+		stop_status = STATUS.listen(conn.on_status)
 		await conn.ws.send_json({
 			"type": "session", "session_id": session_id, "provider": provider,
 			"fallback_from": fallback_from if provider != "ollama" else None,
@@ -404,7 +408,8 @@ async def chat_socket(websocket: WebSocket, session_id: str | None = Query(defau
 			await conn.on_frame(raw)
 	finally:
 		stop_listening()
-		stop_status()
+		if stop_status:
+			stop_status()
 		# A dropped client cancels its turn; no reply is stored.
 		if conn.turn and not conn.turn.done():
 			conn.turn.cancel()

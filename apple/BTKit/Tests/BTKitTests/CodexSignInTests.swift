@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 import Testing
 @testable import BTKit
 
@@ -21,6 +22,42 @@ struct CodexSignInTests {
         #expect(login.verificationURL.absoluteString == "https://auth.example.invalid/device")
     }
 
+    @Test func aLimitedCodexIsStillSignedIn() {
+        let now = Date(timeIntervalSince1970: 1_796_313_600) // 2026-12-03 16:00 UTC
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        let limited = Self.status("limited", reset: now.addingTimeInterval(600))
+        #expect(CodexSignInControls.statusLine(limited, now: now, calendar: utc) == "Codex · limited until 4:10 PM")
+        #expect(CodexSignInControls.statusLine(Self.status("limited"), now: now, calendar: utc) == "Codex · limited")
+        #expect(!CodexSignInControls.offersSignIn(limited))
+        // The failed sign-in's message says to start it again.
+        #expect(CodexSignInControls.offersSignIn(limited, login: Self.login("failed")))
+    }
+
+    /// The server keeps "limited" over a failed check, with `signed_in` false and the check's message.
+    @Test(arguments: ["error", "limited"])
+    func aCodexThatIsNotSignedInOffersSignIn(status: String) {
+        let checked = Self.status(status, signedIn: false, message: "Could not check Codex's status.")
+        #expect(CodexSignInControls.statusLine(checked, now: .now, calendar: .current) == "Could not check Codex's status.")
+        #expect(CodexSignInControls.statusLine(Self.status(status, signedIn: false), now: .now, calendar: .current) == "Signed out")
+        #expect(CodexSignInControls.offersSignIn(checked))
+        #expect(CodexSignInControls.offersSignIn(nil))
+    }
+
+    /// The messages are the server's, from `bt/llm/status.py`.
+    @Test(arguments: [
+        ("Codex is signed out. Sign in from BT's settings in the Mac app.", "Codex is signed out."),
+        ("Codex is not signed in with ChatGPT. Sign in from BT's settings in the Mac app.", "Codex is not signed in with ChatGPT."),
+        ("Claude is signed out. Run `claude auth login` in Terminal.", "Claude is signed out. Run `claude auth login` in Terminal."),
+        ("Could not check Codex's status.", "Could not check Codex's status."),
+    ])
+    func settingsDropsTheHintToOpenSettings(message: String, shown: String) {
+        let status = ProviderStatus(key: "codex", installed: true, version: nil, signedIn: false, accountLabel: nil,
+                                    status: "error", resetAt: nil, message: message)
+        #expect(status.settingsMessage == shown)
+        #expect(status.message == message)
+    }
+
     @Test func signInPollsUntilSucceeded() async {
         let api = FakeSignInAPI()
         api.polls = [Self.login("pending"), Self.login("succeeded")]
@@ -39,6 +76,110 @@ struct CodexSignInTests {
         async let second: Void = model.signIn()
         _ = await (first, second)
         #expect(api.starts == 1)
+    }
+
+    @Test func signInSurvivesAFailedPoll() async {
+        let api = FakeSignInAPI()
+        api.failedPolls = 1
+        api.polls = [Self.login("pending"), Self.login("succeeded")]
+        let model = CodexSignInModel(api: api, pollInterval: .milliseconds(1))
+        await model.signIn()
+        #expect(model.login?.state == "succeeded")
+        #expect(model.error == nil)
+    }
+
+    /// The status check answers here, and must not hide why the sign-in ended.
+    @Test func signInGivesUpWithAnErrorAndCanStartAgain() async {
+        let api = FakeSignInAPI()
+        api.failedPolls = .max
+        api.codexStatus = "error"
+        api.signedIn = false
+        let model = CodexSignInModel(api: api, pollInterval: .milliseconds(1), retryFor: .milliseconds(20))
+        await model.signIn()
+        #expect(!model.isPending)
+        #expect(model.error == "Could not reach the BT server.")
+
+        api.failedPolls = 0
+        api.polls = [Self.login("succeeded")]
+        await model.signIn()
+        #expect(api.starts == 2)
+        #expect(model.login?.state == "succeeded")
+        #expect(model.error == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func pollingEndsAtOnceWhilePollsFail(cancelling: Bool) async throws {
+        let api = FakeSignInAPI()
+        api.failedPolls = .max
+        let model = CodexSignInModel(api: api, pollInterval: .milliseconds(1))
+        let signingIn = Task { await model.signIn() }
+        try await eventually { api.pollCalls >= 2 }
+        if cancelling { await model.cancel() } else { model.stop() }
+        await signingIn.value
+        let calls = api.pollCalls
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(api.pollCalls == calls)
+        #expect(model.login?.state == (cancelling ? "failed" : "pending"))
+        if cancelling { #expect(model.error == nil) }
+    }
+
+    /// The account can be at its usage limit, so its status isn't "ready".
+    @Test func signingInAgainFindsASignInFinishedDuringTheOutage() async {
+        let api = FakeSignInAPI()
+        api.failedPolls = .max
+        api.providersError = CocoaError(.featureUnsupported)
+        api.codexStatus = "limited"
+        let model = CodexSignInModel(api: api, pollInterval: .milliseconds(1), retryFor: .zero)
+        await model.signIn()
+        #expect(model.login == nil && model.error != nil)
+
+        api.providersError = nil
+        await model.signIn()
+        #expect(api.starts == 1)
+        #expect(model.codex?.signedIn == true && model.error == nil)
+    }
+
+    @Test func givingUpShowsNoErrorWhenTheAccountIsSignedIn() async {
+        let api = FakeSignInAPI()
+        api.failedPolls = .max
+        api.codexStatus = "limited"
+        let model = CodexSignInModel(api: api, pollInterval: .milliseconds(1), retryFor: .zero)
+        await model.signIn()
+        #expect(model.login == nil && model.error == nil)
+    }
+
+    @Test func failedCancelShowsAnErrorAndOffersSignInAgain() async throws {
+        let api = FakeSignInAPI()
+        api.cancelError = CocoaError(.featureUnsupported)
+        let model = CodexSignInModel(api: api, pollInterval: .seconds(60))
+        let signingIn = Task { await model.signIn() }
+        try await eventually { model.isPending }
+        await model.cancel()
+        await signingIn.value
+        #expect(!model.isPending)
+        #expect(model.error == "Could not reach the BT server.")
+    }
+
+    @Test func stopWhileStartingPreventsPolling() async throws {
+        let api = FakeSignInAPI()
+        api.polls = [Self.login("succeeded")]
+        let model = CodexSignInModel(api: api, pollInterval: .milliseconds(1))
+        api.onStart = { await model.stop() }
+        await model.signIn()
+        #expect(api.starts == 1 && api.pollCalls == 0)
+    }
+
+    /// The server restarted and lost the sign-in, so the code is dead.
+    @Test func aSignInTheServerForgotEndsAtOnce() async {
+        let api = FakeSignInAPI()
+        api.failedPolls = 1
+        api.pollError = ChatServerError(status: 404, body: Data(#"{"detail":"No Codex sign-in has been started."}"#.utf8))
+        api.polls = [Self.login("succeeded")]
+        api.signedIn = false
+        let model = CodexSignInModel(api: api, pollInterval: .milliseconds(1))
+        await model.signIn()
+        #expect(api.pollCalls == 1 && model.login == nil)
+        #expect(model.error == "No Codex sign-in has been started.")
     }
 
     @Test func cancelClearsPendingLogin() async {
@@ -61,6 +202,85 @@ struct CodexSignInTests {
         #expect(model.login == nil)
     }
 
+    // MARK: The limit's reset time, with Settings open
+
+    @Test func fetchesAgainOnceTheLimitResets() async throws {
+        let api = FakeSignInAPI()
+        api.limit = .init(resetsIn: 1, answers: 1)
+        let model = CodexSignInModel(api: api)
+        var shared = 0
+        let window = Self.show(model, api) { shared += 1 }
+        defer { window.close() }
+        try await eventually { model.codex?.status == "ready" && shared == 1 }
+        // Ready now, so there is nothing left to wait for.
+        try await Task.sleep(for: .seconds(6))
+        #expect(api.providerCalls == 2 && shared == 1)
+    }
+
+    /// The server's clock can be behind, and the network can still be down after sleep.
+    @Test(arguments: [false, true])
+    func checksAgainWhenTheFirstCheckDoesNotHelp(fails: Bool) async throws {
+        let api = FakeSignInAPI()
+        api.limit = .init(resetsIn: 1, answers: 2, lastFails: fails)
+        let model = CodexSignInModel(api: api)
+        let window = Self.show(model, api)
+        defer { window.close() }
+        try await eventually { model.codex?.status == "ready" }
+        #expect(api.providerCalls == 3 && model.error == nil)
+    }
+
+    @Test(arguments: [-60, nil] as [TimeInterval?])
+    func aPastOrMissingResetTimeIsNotWaitedFor(reset: TimeInterval?) async throws {
+        let api = FakeSignInAPI()
+        api.limit = .init(resetsIn: reset, answers: 50)
+        let window = Self.show(CodexSignInModel(api: api), api)
+        defer { window.close() }
+        try await eventually { api.providerCalls == 1 }
+        try await Task.sleep(for: .seconds(3))
+        #expect(api.providerCalls == 1)
+    }
+
+    @Test func closingSettingsStopsTheWait() async throws {
+        let api = FakeSignInAPI()
+        api.limit = .init(resetsIn: 1, answers: 1)
+        let model = CodexSignInModel(api: api)
+        let window = Self.show(model, api)
+        try await eventually { model.codex != nil }
+        try await Task.sleep(for: .milliseconds(100))
+        // The Settings scene removes its view on close; a bare NSWindow keeps it.
+        window.contentView = nil
+        window.close()
+        try await Task.sleep(for: .seconds(3))
+        #expect(api.providerCalls == 1)
+    }
+
+    @Test func aPendingSignInCarriesOnPastTheReset() async throws {
+        let api = FakeSignInAPI()
+        api.limit = .init(resetsIn: 1, answers: 1)
+        let model = CodexSignInModel(api: api, pollInterval: .milliseconds(5))
+        let window = Self.show(model, api)
+        defer { window.close() }
+        let signingIn = Task { await model.signIn() }
+        try await eventually { model.codex?.status == "ready" }
+        #expect(model.isPending)
+        api.polls = [Self.login("succeeded")]
+        await signingIn.value
+        #expect(model.login?.state == "succeeded")
+    }
+
+    private static func show(_ model: CodexSignInModel, _ api: FakeSignInAPI, onSignIn: @escaping () -> Void = {}) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: CodexSignInControls(api: api, model: model, onSignIn: { onSignIn() }))
+        window.orderBack(nil)
+        return window
+    }
+
+    private static func status(_ status: String, signedIn: Bool = true, reset: Date? = nil, message: String? = nil) -> ProviderStatus {
+        ProviderStatus(key: "codex", installed: true, version: nil, signedIn: signedIn, accountLabel: "plus",
+                       status: status, resetAt: reset, message: message)
+    }
+
     nonisolated static func login(_ state: String) -> CodexLogin {
         CodexLogin(loginID: "l1", userCode: "WXYZ-1234", verificationURL: URL(string: "https://auth.example.invalid/device")!,
                    state: state, message: state == "failed" ? "Sign-in was cancelled." : nil)
@@ -68,31 +288,63 @@ struct CodexSignInTests {
 }
 
 private final class FakeSignInAPI: CodexSignInAPI, @unchecked Sendable {
+    /// "limited" for the first `answers` status checks, then "ready".
+    struct Limit {
+        var resetsIn: TimeInterval?
+        var answers: Int
+        var lastFails = false
+    }
+
+    private var reset: Date?
     var polls: [CodexLogin] = []
+    var limit: Limit?
     var startError: Error?
+    var failedPolls = 0
+    var pollCalls = 0
+    var pollError: Error = CocoaError(.featureUnsupported)
+    var providersError: Error?
+    var cancelError: Error?
+    var onStart: () async -> Void = {}
+    var codexStatus = "ready"
+    var signedIn = true
     var starts = 0
     var cancels = 0
     var providerCalls = 0
 
     func providers() async throws -> [ProviderStatus] {
         providerCalls += 1
-        return [ProviderStatus(key: "codex", installed: true, version: "0.175.0", signedIn: true,
-                               accountLabel: "plus", status: "ready", resetAt: nil, message: nil)]
+        if let providersError { throw providersError }
+        if let limit, providerCalls <= limit.answers {
+            if limit.lastFails, providerCalls == limit.answers { throw URLError(.notConnectedToInternet) }
+            // Counted from the first answer, so a slow start can't use it up.
+            if providerCalls == 1 { reset = limit.resetsIn.map { .now + $0 } }
+            return [ProviderStatus(key: "codex", installed: true, version: "0.175.0", signedIn: true,
+                                   accountLabel: "plus", status: "limited", resetAt: reset, message: nil)]
+        }
+        return [ProviderStatus(key: "codex", installed: true, version: "0.175.0", signedIn: signedIn,
+                               accountLabel: "plus", status: codexStatus, resetAt: nil, message: nil)]
     }
 
     func startCodexLogin() async throws -> CodexLogin {
         starts += 1
         await Task.yield()
+        await onStart()
         if let startError { throw startError }
         return CodexSignInTests.login("pending")
     }
 
     func codexLogin() async throws -> CodexLogin {
-        polls.isEmpty ? CodexSignInTests.login("pending") : polls.removeFirst()
+        pollCalls += 1
+        if failedPolls > 0 {
+            failedPolls -= 1
+            throw pollError
+        }
+        return polls.isEmpty ? CodexSignInTests.login("pending") : polls.removeFirst()
     }
 
     func cancelCodexLogin() async throws -> CodexLogin {
         cancels += 1
+        if let cancelError { throw cancelError }
         return CodexSignInTests.login("failed")
     }
 }
@@ -101,9 +353,9 @@ private final class FakeSignInAPI: CodexSignInAPI, @unchecked Sendable {
 @MainActor
 struct CodexSignInResumeTests {
     /// Signs in, then closes Settings with a poll in flight that hasn't noticed yet.
-    private func closedDuringAPoll() async throws -> (CodexSignInModel, HeldPollsAPI, Task<Void, Never>) {
+    private func closedDuringAPoll(retryFor: Duration = .seconds(30)) async throws -> (CodexSignInModel, HeldPollsAPI, Task<Void, Never>) {
         let api = HeldPollsAPI()
-        let model = CodexSignInModel(api: api, pollInterval: .milliseconds(1))
+        let model = CodexSignInModel(api: api, pollInterval: .milliseconds(1), retryFor: retryFor)
         let signingIn = Task { await model.signIn() }
         try await eventually { api.waiting == 1 }
         model.stop()
@@ -197,17 +449,16 @@ struct CodexSignInResumeTests {
         #expect(model.login?.state == "failed" && model.error == nil)
     }
 
-    /// The status check runs beside the poll, and must not hide that it stopped.
-    @Test func aStatusCheckKeepsTheErrorOfAFailedPoll() async throws {
-        let (model, api, signingIn) = try await closedDuringAPoll()
+    /// The status check that follows must not hide why polling stopped.
+    @Test func aResumedPollThatGivesUpKeepsItsError() async throws {
+        let (model, api, signingIn) = try await closedDuringAPoll(retryFor: .zero)
         api.answer("pending")
         await signingIn.value
         let resuming = Task { await model.resume() }
         try await eventually { api.waiting == 1 }
         api.fail()
-        #expect(await !resuming.value)
-        await model.refresh()
-        #expect(model.isPending && model.error == "Could not reach the BT server.")
+        #expect(await resuming.value)
+        #expect(!model.isPending && model.error == "Could not reach the BT server.")
     }
 
     @Test func openingWithNoSignInDoesNotPoll() async {
