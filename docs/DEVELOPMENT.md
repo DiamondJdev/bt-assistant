@@ -63,7 +63,7 @@ macOS asks for Calendar access again after each rebuild that changes the app, be
 
 Enable **Launch BT at login** in BT's Settings. macOS owns the login item. If you revoke approval in System Settings, BT shows the approval state the next time Settings opens or becomes active. Use **Remove Login Item** to unregister it or **Open Login Items** to manage approval.
 
-For a disposable BT Dev login trial, launch the test bundle with `-BTLoginTrial YES` and enable **Launch BT at login** under Settings → General. Remove the login item in System Settings before discarding that bundle. At login, BT leaves its window closed and keeps the menu bar available. The Dock and **Open BT** open the main window. The companion stays idle at startup. The Calendar permission request and Music Automation probe run when the main window opens. The Task 8 tests drive a synthetic login event and fake Service Management status. A signed installation and logout/login are pending under Task 9.
+For a disposable BT Dev login trial, launch the test bundle with `-BTLoginTrial YES` and enable **Launch BT at login** under Settings → General. Remove the login item in System Settings before discarding that bundle. At login, BT leaves its window closed and keeps the menu bar available. The Dock and **Open BT** open the main window. The companion stays idle at startup. The Calendar permission request and Music Automation probe run when the main window opens. The Task 8 tests drive a synthetic login event and fake Service Management status. The signed installation passed under Task 9; a real restart or logout is still pending ([evidence](research/mac-11/phase-1-evidence.md)).
 
 The BT Dev menu bar shows a local glance and links to Inbox, Calendar and Settings. Open Settings with ⌘, and change Home's time boundaries under **Home schedule**. Chat's **Manage usage** opens the **Providers** section.
 
@@ -80,7 +80,7 @@ Debug and profile builds copy the last `make companion` result into BT Dev and s
 The runtime runs the CLIs installed on this Mac. It finds them on your login shell's `PATH`, then in the usual install folders. Nothing else from your shell or from BT's environment reaches it, API keys included.
 
 - Claude uses your existing sign-in. If it's signed out, run `claude auth login` in Terminal. Its session files go in `~/.claude/projects`. BT doesn't load your Claude Code settings, skills or MCP servers.
-- Codex has its own home in BT Dev's data folder, so your `~/.codex` instructions and MCP servers stay out. Sign in under Settings → Providers.
+- Codex has its own home in BT Dev's data folder, so your `~/.codex` instructions and MCP servers stay out. Sign in under Settings → Providers → Codex sign-in on this Mac. "Codex sign-in on the server" signs in the BT server instead.
 
 These turns can only read, and only through the app. `LocalToolDispatcher` in BTKit offers six tools (`safeReads`): your calendar, focus status and stats, coding stats and sessions, and a project's roadmap. It checks the turn, the grant and the arguments again each time a tool runs, and the calendar tool checks macOS's Calendar permission. A CLI that skips its own prompt still can't get past those checks.
 

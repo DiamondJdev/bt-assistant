@@ -22,6 +22,42 @@ struct CodexSignInTests {
         #expect(login.verificationURL.absoluteString == "https://auth.example.invalid/device")
     }
 
+    @Test func aLimitedCodexIsStillSignedIn() {
+        let now = Date(timeIntervalSince1970: 1_796_313_600) // 2026-12-03 16:00 UTC
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        let limited = Self.status("limited", reset: now.addingTimeInterval(600))
+        #expect(CodexSignInControls.statusLine(limited, now: now, calendar: utc) == "Codex · limited until 4:10 PM")
+        #expect(CodexSignInControls.statusLine(Self.status("limited"), now: now, calendar: utc) == "Codex · limited")
+        #expect(!CodexSignInControls.offersSignIn(limited))
+        // The failed sign-in's message says to start it again.
+        #expect(CodexSignInControls.offersSignIn(limited, login: Self.login("failed")))
+    }
+
+    /// The server keeps "limited" over a failed check, with `signed_in` false and the check's message.
+    @Test(arguments: ["error", "limited"])
+    func aCodexThatIsNotSignedInOffersSignIn(status: String) {
+        let checked = Self.status(status, signedIn: false, message: "Could not check Codex's status.")
+        #expect(CodexSignInControls.statusLine(checked, now: .now, calendar: .current) == "Could not check Codex's status.")
+        #expect(CodexSignInControls.statusLine(Self.status(status, signedIn: false), now: .now, calendar: .current) == "Signed out")
+        #expect(CodexSignInControls.offersSignIn(checked))
+        #expect(CodexSignInControls.offersSignIn(nil))
+    }
+
+    /// The messages are the server's, from `bt/llm/status.py`.
+    @Test(arguments: [
+        ("Codex is signed out. Sign in from BT's settings in the Mac app.", "Codex is signed out."),
+        ("Codex is not signed in with ChatGPT. Sign in from BT's settings in the Mac app.", "Codex is not signed in with ChatGPT."),
+        ("Claude is signed out. Run `claude auth login` in Terminal.", "Claude is signed out. Run `claude auth login` in Terminal."),
+        ("Could not check Codex's status.", "Could not check Codex's status."),
+    ])
+    func settingsDropsTheHintToOpenSettings(message: String, shown: String) {
+        let status = ProviderStatus(key: "codex", installed: true, version: nil, signedIn: false, accountLabel: nil,
+                                    status: "error", resetAt: nil, message: message)
+        #expect(status.settingsMessage == shown)
+        #expect(status.message == message)
+    }
+
     @Test func signInPollsUntilSucceeded() async {
         let api = FakeSignInAPI()
         api.polls = [Self.login("pending"), Self.login("succeeded")]
@@ -134,6 +170,11 @@ struct CodexSignInTests {
         window.contentView = NSHostingView(rootView: CodexSignInControls(api: api, model: model, onSignIn: { onSignIn() }))
         window.orderBack(nil)
         return window
+    }
+
+    private static func status(_ status: String, signedIn: Bool = true, reset: Date? = nil, message: String? = nil) -> ProviderStatus {
+        ProviderStatus(key: "codex", installed: true, version: nil, signedIn: signedIn, accountLabel: "plus",
+                       status: status, resetAt: reset, message: message)
     }
 
     nonisolated static func login(_ state: String) -> CodexLogin {

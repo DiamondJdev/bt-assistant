@@ -302,3 +302,43 @@ def test_each_ollama_turn_gets_fresh_skill_state(monkeypatch):
 
     asyncio.run(go())
     assert seen == [(set(), []), (set(), [])]
+
+
+def _run_streamed(monkeypatch, content, finish_reason):
+    from bt.llm.provider import Conversation, TurnInput, TurnIO
+    from bt.llm.turns import run_turn
+
+    async def create(**kwargs):
+        async def stream():
+            for text, reason in ((content, None), (None, finish_reason)):
+                delta = SimpleNamespace(content=text, tool_calls=None)
+                yield SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason=reason)])
+        return stream()
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr(ollama, '_PROVIDERS', {'ollama': ollama.Endpoint('ollama', 'm', client)})
+
+    async def go():
+        session = await ollama.OllamaProvider().open_session(Conversation('s1', None), None)
+        seen = []
+        async def collect(chunk):
+            seen.append(chunk)
+        result = await run_turn(session, 'ollama', TurnInput('hi', 'note', []), TurnIO(), on_delta=collect)
+        return result.text, ''.join(seen)
+
+    return asyncio.run(go())
+
+
+def test_reply_stopped_at_the_token_limit_says_so(monkeypatch):
+    stored, shown = _run_streamed(monkeypatch, '1. Eggs\n2. Mi', 'length')
+    assert stored == shown
+    assert stored.startswith('1. Eggs\n2. Mi\n\n') and 'cut off' in stored
+
+
+def test_finished_reply_is_unchanged(monkeypatch):
+    assert _run_streamed(monkeypatch, '1. Eggs\n2. Milk', 'stop') == ('1. Eggs\n2. Milk', '1. Eggs\n2. Milk')
+
+
+def test_thinking_that_hits_the_token_limit_is_still_an_empty_reply(monkeypatch):
+    from bt.llm.provider import TurnFailed
+    with pytest.raises(TurnFailed):
+        _run_streamed(monkeypatch, '<think>never ends', 'length')

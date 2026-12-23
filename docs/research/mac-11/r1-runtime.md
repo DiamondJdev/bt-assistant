@@ -1,6 +1,6 @@
 # R1. Mac interactive runtime and Firefly execution
 
-December 21, 2026 · Architecture recommended · Signed installation and two-host validation pending
+December 21, 2026 · Architecture recommended · Signed installation and two-host turns passed, real login pending ([evidence](phase-1-evidence.md))
 
 Package a text-only Python companion with the Mac app and share the provider adapters with Firefly. Keep EventKit, local tool consent and file grants in the Swift app. Run delegated jobs in the existing Firefly deployment against its authoritative store. A delegated job gets its own identity, provider session and scoped inputs. An ordinary interactive turn stays on the Mac.
 

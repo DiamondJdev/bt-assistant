@@ -53,10 +53,13 @@ struct CodexSignInSection: View {
 struct CodexSignInControls: View {
     @State private var model: CodexSignInModel
     let mac11: Bool
+    /// Codex's status as the rest of the screen shows it. Without one, this asks for its own.
+    let known: ProviderStatus?
     let onSignIn: () async -> Void
 
-    init(api: any CodexSignInAPI, mac11: Bool = false, model: CodexSignInModel? = nil, onSignIn: @escaping () async -> Void = {}) {
+    init(api: any CodexSignInAPI, mac11: Bool = false, known: ProviderStatus? = nil, model: CodexSignInModel? = nil, onSignIn: @escaping () async -> Void = {}) {
         self.mac11 = mac11
+        self.known = known
         self.onSignIn = onSignIn
         _model = State(initialValue: model ?? CodexSignInModel(api: api))
     }
@@ -89,7 +92,7 @@ struct CodexSignInControls: View {
                     Spacer()
                     action("Cancel") { Task { await model.cancel() } }
                 }
-            } else if codex?.status != "ready" {
+            } else if Self.offersSignIn(codex, login: model.login) {
                 action("Sign in", primary: true) {
                     Task {
                         await model.signIn()
@@ -121,7 +124,7 @@ struct CodexSignInControls: View {
     }
 
     /// The status on screen.
-    private var codex: ProviderStatus? { model.codex }
+    private var codex: ProviderStatus? { known ?? model.codex }
 
     /// Waits out the limit on screen, then checks until it's gone, a few times at most. A reset time already past isn't waited for.
     private func refreshAfterReset() async {
@@ -140,9 +143,24 @@ struct CodexSignInControls: View {
 
     private var statusLine: String {
         guard let codex else { return model.error == nil ? "Checking Codex…" : "Codex status unavailable" }
+        return Self.statusLine(codex, now: .now, calendar: .current)
+    }
+
+    static func offersSignIn(_ codex: ProviderStatus?, login: CodexLogin? = nil) -> Bool {
+        guard let codex else { return true }
+        return codex.status != "ready" && (!isLimited(codex) || login?.state == "failed")
+    }
+
+    /// Signed in, but out of usage. The server also says "limited" when it can't confirm the sign-in; that still needs one.
+    private static func isLimited(_ codex: ProviderStatus) -> Bool {
+        codex.status == "limited" && codex.signedIn
+    }
+
+    static func statusLine(_ codex: ProviderStatus, now: Date, calendar: Calendar) -> String {
+        if isLimited(codex) { return BTLive.optionLabel(codex, now: now, calendar: calendar) }
         if codex.status == "ready" {
             return ["Signed in", codex.accountLabel].compactMap { $0 }.joined(separator: " · ")
         }
-        return codex.message ?? "Signed out"
+        return codex.settingsMessage ?? "Signed out"
     }
 }

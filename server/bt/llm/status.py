@@ -1,12 +1,14 @@
 """Provider readiness, from the CLIs' own commands only: `claude --version` and `claude auth status --json`,
-`codex --version` and the app-server's `account/read`."""
+`codex --version`, `codex login status` and the app-server's `account/read`."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import os
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal
@@ -30,7 +32,9 @@ NOT_SUBSCRIPTION = "Claude is not signed in with a subscription."
 CHECK_FAILED = "Could not check Claude's status."
 
 CODEX_NOT_INSTALLED = "The codex CLI is not installed."
+# The Mac app's Settings drops " Sign in from BT's settings…" (`ProviderStatus.settingsMessage`); keep them in step.
 CODEX_SIGNED_OUT = "Codex is signed out. Sign in from BT's settings in the Mac app."
+CODEX_NOT_LOGGED_IN = "Not logged in"  # what `codex login status` prints
 CODEX_NOT_CHATGPT = "Codex is not signed in with ChatGPT. Sign in from BT's settings in the Mac app."
 CODEX_CHECK_FAILED = "Could not check Codex's status."
 
@@ -50,9 +54,19 @@ class ProviderStatus:
 		return asdict(self)
 
 
-async def _run(*argv: str, ok_codes: tuple[int, ...] = (0,)) -> str:
+class CliError(ValueError):
+	"""The CLI exited with an error. `output` can hold private text: never log or show it."""
+
+	def __init__(self, output: str):
+		super().__init__("cli exited with an error")
+		self.output = output
+
+
+async def _run(
+	*argv: str, ok_codes: tuple[int, ...] = (0,), env: dict[str, str] | None = None, stderr: int = asyncio.subprocess.DEVNULL
+) -> str:
 	proc = await asyncio.create_subprocess_exec(
-		*argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+		*argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=stderr, env=env
 	)
 	try:
 		out, _ = await asyncio.wait_for(proc.communicate(), CLI_TIMEOUT_SECS)
@@ -61,9 +75,10 @@ async def _run(*argv: str, ok_codes: tuple[int, ...] = (0,)) -> str:
 			proc.kill()
 			await proc.wait()
 		raise
+	output = out.decode("utf-8", "replace")
 	if proc.returncode not in ok_codes:
-		raise ValueError("cli exited with an error")
-	return out.decode("utf-8", "replace")
+		raise CliError(output)
+	return output
 
 
 async def claude_status(binary: str) -> ProviderStatus:
@@ -104,10 +119,16 @@ async def codex_status(binary: str, server: codex_rpc.AppServer | None = None) -
 	version = version_out.split()[-1] if version_out.split() else None
 	server = server or codex_rpc.APP_SERVER
 	try:
+		# A running app-server keeps the account it started with, so only the CLI knows of a sign-out made outside it.
+		# It answers on stderr, and exits 1 when signed out or when its home is missing.
+		os.makedirs(get_config().codex_home, mode=0o700, exist_ok=True)
+		await _run(binary, "login", "status", env=codex_rpc.child_env(), stderr=asyncio.subprocess.STDOUT)
 		await server.ensure()
 		reply = await server.request("account/read", {})
 		account = reply["account"]
-	except (codex_rpc.RpcError, codex_rpc.AppServerGone, asyncio.TimeoutError, KeyError, TypeError):
+	except CliError as exc:
+		return error(CODEX_SIGNED_OUT if CODEX_NOT_LOGGED_IN in exc.output else CODEX_CHECK_FAILED, version=version)
+	except (codex_rpc.RpcError, codex_rpc.AppServerGone, asyncio.TimeoutError, OSError, ValueError, KeyError, TypeError):
 		return error(CODEX_CHECK_FAILED, version=version)
 	if account is None:
 		return error(CODEX_SIGNED_OUT, version=version)
@@ -146,6 +167,10 @@ class StatusBoard:
 	def __init__(self) -> None:
 		self._cache: dict[str, tuple[float, ProviderStatus]] = {}
 		self._limited: dict[str, float | None] = {}
+		# Providers that refused their sign-in. Their CLI can still say signed in.
+		self.rejected: set[str] = set()
+		# Goes up when a provider's cached status is dropped, so a check already running isn't kept.
+		self._drops: Counter[str] = Counter()
 		self._lock = asyncio.Lock()
 		self._listeners: list[Listener] = []
 		self._shown: dict[str, dict[str, Any]] = {}
@@ -205,8 +230,12 @@ class StatusBoard:
 			hit = self._cache.get(key)
 			ttl = ERROR_SECS if hit and hit[1].status == "error" else CACHE_SECS
 			if hit is None or now - hit[0] >= ttl:
+				drops = self._drops[key]
 				hit = (now, await self._check(key))
-				self._cache[key] = hit
+				if drops == self._drops[key]:
+					self._cache[key] = hit
+			if key in self.rejected and hit[1].signed_in:
+				return replace(hit[1], signed_in=False, account_label=None, status="error", message=CODEX_SIGNED_OUT)
 			if key in self._limited:
 				reset_at = self._limited[key]
 				if reset_at is not None and reset_at <= now:
@@ -215,13 +244,26 @@ class StatusBoard:
 					return replace(hit[1], status="limited", reset_at=reset_at)
 			return hit[1]
 
-	def invalidate(self, key: str) -> None:
+	def _drop(self, key: str) -> None:
 		self._cache.pop(key, None)
+		self._drops[key] += 1
+
+	def invalidate(self, key: str) -> None:
+		self._drop(key)
 		self._refresh(key)
+
+	# Codex refused its sign-in. Lasts until clear_rejected(): a new check can't tell.
+	def mark_rejected(self, key: str) -> None:
+		self.rejected.add(key)
+		self.invalidate(key)
+
+	def clear_rejected(self, key: str) -> None:
+		self.rejected.discard(key)
+		self.invalidate(key)
 
 	def mark_limited(self, key: str, reset_at: float | None) -> None:
 		self._limited[key] = reset_at
-		self._cache.pop(key, None)
+		self._drop(key)
 		old = self._timers.pop(key, None)
 		if old:
 			old.cancel()

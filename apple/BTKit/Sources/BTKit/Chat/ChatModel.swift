@@ -586,9 +586,10 @@ public final class ChatModel {
     }
 
     /// Asks this Mac's runtime who can answer and with which models.
-    public func loadLocalProviders() async {
+    /// `refresh` checks each CLI again instead of using its recent status.
+    public func loadLocalProviders(refresh: Bool = false) async {
         guard let direct else { return }
-        for provider in Self.directProviders { runtimes[provider] = await direct.report(on: provider) }
+        for provider in Self.directProviders { runtimes[provider] = await direct.report(on: provider, refresh: refresh) }
         let found = Self.directProviders.compactMap { runtimes[$0]?.value?.status }
         if !found.isEmpty { providers = found }
     }
@@ -671,6 +672,8 @@ public final class ChatModel {
             await loadSessions()
             await reloadHistory()
         }
+        // Settings shows this too, whichever conversation is open.
+        if ["usage_limit", "auth"].contains(outcome.code) { Task { await loadLocalProviders() } }
         guard isShown() else { return }
         switch outcome.status {
         case "completed":
@@ -680,7 +683,6 @@ public final class ChatModel {
             errorMessage = BTLive.directFailure(outcome, provider: provider, now: Date(), calendar: .current)
             if outcome.code == "usage_limit" {
                 limited = (provider, text)
-                Task { await loadLocalProviders() }
             }
         }
     }
