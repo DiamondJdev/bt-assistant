@@ -27,7 +27,7 @@ extension Mac11SettingsSection {
         switch self {
         case .general: "login profile server firefly connection time zone"
         case .homeSchedule: "morning afternoon evening briefing"
-        case .providers: "claude chatgpt codex subscription usage sign in"
+        case .providers: "claude chatgpt codex subscription usage sign in server"
         case .integrations: "calendar eventkit sources access"
         case .permissions: "read changes watch"
         case .developer: "diagnostics"
@@ -223,6 +223,23 @@ public struct Mac11Settings: View {
                 Text("Provider status is unavailable.")
             }
         }
+        Section("Codex sign-in on the server") {
+            if let endpoints = ChatEndpoints(serverAddress: serverAddress) {
+                CodexSignInControls(api: URLSessionChatAPI(endpoints: endpoints), mac11: true)
+                    .id(endpoints.providersURL)
+            } else {
+                Text(Self.serverSignInProblem(address: serverAddress)).foregroundStyle(.mac11(.muted))
+            }
+        }
+    }
+
+    /// Why `address`, which this profile refused, can't be used to sign in to Codex on the server.
+    static func serverSignInProblem(address: String) -> String {
+        if address.isEmpty { return "To sign in to Codex on the server, set its address in General." }
+        if ChatEndpoints(serverAddress: address, loopbackOnly: false) != nil {
+            return "BT Dev only connects to this Mac. To sign in to Codex on another server, allow it in General."
+        }
+        return "Check the server address in General. It must start with http:// or https://."
     }
 
     private var integrations: some View {
@@ -285,12 +302,12 @@ private struct Mac11ProviderSettings: View {
             ForEach(ChatModel.directProviders, id: \.self) { key in
                 provider(key)
             }
-            Button("Refresh provider status") { Task { await chat.loadLocalProviders() } }
+            Button("Refresh provider status") { Task { await chat.loadLocalProviders(refresh: true) } }
         }
         .task { await chat.loadLocalProviders() }
         if let local {
-            Section("Sign-in") {
-                CodexSignInControls(api: local, mac11: true, onSignIn: { await chat.loadLocalProviders() })
+            Section("Codex sign-in on this Mac") {
+                CodexSignInControls(api: local, mac11: true, known: chat.runtimes["codex"]?.value?.status, onSignIn: { await chat.loadLocalProviders() })
                 Text("Claude sign-in is managed outside Settings.")
                     .foregroundStyle(.mac11(.muted))
             }
@@ -306,7 +323,7 @@ private struct Mac11ProviderSettings: View {
             if report.status.status == "ready" {
                 ["Ready", report.status.accountLabel].compactMap { $0 }.joined(separator: " · ")
             } else {
-                report.status.message ?? BTLive.optionLabel(report.status, now: .now, calendar: .current)
+                report.status.settingsMessage ?? BTLive.optionLabel(report.status, now: .now, calendar: .current)
             }
         case .stale?: "Status may be out of date"
         }

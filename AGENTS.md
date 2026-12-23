@@ -36,7 +36,7 @@ Paths below are relative to `server/`.
 | `bt/voice/` | Streaming voice pipeline, WebSocket audio, and transcript persistence |
 | `bt/stt/`, `bt/tts/` | Direct speech recognition and playback helpers |
 | `bt/client/`, `bt/devui/` | Browser client and developer dashboard |
-| `bt/personality/` | Personality text in `SOUL.md` and system prompt loading |
+| `bt/personality/` | Personality text in `SOUL.md`; system prompt loading and the voice and text output rules in `system_prompt.py` |
 
 ## Learned mistakes/behaviors
 
@@ -60,6 +60,8 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - A conversation's revision is its full turn count. Ask the server for it; `/history` stops at 200 turns.
 - A `Task {}` body runs later, so check state inside it, not before it. `await Task.yield()` and `await task.value` leave the main actor, so in tests they don't fix the order of main-actor work.
 - Mac 11's variable font has no bold for `Text` to find, so Markdown bold draws as regular. Set the font on those runs, as `ChatBubble.markdown` does.
+- Never put `accessibilityLabel` on a `Text` with `textSelection`: reading it recursed until BT crashed. Label a container with `.accessibilityElement(children: .contain)`.
+- `SMAppService.mainApp.status` is `.notFound`, not `.notRegistered`, until an app is first registered. Registering still works.
 - EventKit returns no events, not an error, once Calendar access is off. Check access before saying a day is free. Pass what a source knows as `SourceState`; only `.available` may mean "there is nothing".
 - `bt/gateway/mcp.py` also runs in the companion, so it imports `bt.llm.turns` only inside the function that needs it.
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
@@ -67,11 +69,13 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - A direct turn stays open after its socket closes and after a restart, and web chat and voice see that conversation as busy until the same `profile_id` finishes or cancels it. Its `native_ref` stays in `direct_turns`, never `provider_refs`, or Firefly would try to resume a session that lives on the Mac.
 - `BT_PROVIDER` is only the default for new conversations; the stored `sessions.provider` wins (see README for switching and fallback).
 - Claude sessions must keep `setting_sources=[]` and `tools=[]`, or the owner's own Claude Code settings and built-in tools load into BT.
+- A running `codex app-server` keeps the account it started with, even after `codex logout`. `codex_status` asks `codex login status` first; never restart the app-server to find out, a turn may be running on it.
 - Codex's app-server runs with `CODEX_HOME=<state dir>/codex-home`; sign in there through BT, never with the owner's `~/.codex`. Tests block the real `codex` through `BT_CODEX_BIN` and replay `tests/fixtures/codex/` through `tests/fakes/codex`.
 - Tests block the real `claude` binary through `BT_CLAUDE_BIN`; record new fixtures with `scripts/record_claude_fixture.py` and scrub them before committing.
 - `/mcp` is a Route, not a Mount (a mount redirects `/mcp` to `/mcp/`), and its session manager runs from BT's lifespan because a mounted app's own lifespan never runs. A manager's `run()` works once, so each lifespan builds a new one.
 - Claude Code agent worktrees branch from `main`, not the current branch. Reset a fresh worktree onto the intended base before building on it.
 - Checking SwiftUI screens offscreen with `ImageRenderer` leaves `ScrollView`s blank and draws `TextField`s as yellow boxes. Check those in the running app.
+- In tests, closing a bare `NSWindow` keeps its SwiftUI view mounted and its `.task`s running. Set `contentView = nil` to act like closing the Settings scene.
 - `claude auth status --json` exits 1 when signed out but still prints the JSON; `bt/llm/status.py` accepts exit 1 for that call.
 - On `firefly-pi`, BT uses `hostNetwork` and binds 127.0.0.1, so its probes need `host: 127.0.0.1`. `ship.sh` tags the image with the build folder's commit: ship from a clean tree. The Pi has no `openssl`; make secrets on the Mac and pipe them over `ssh` on stdin.
 - `ship.sh` can exit with an error while the rollout is fine: pulling a changed BT image on the Pi can outlast its two-minute wait. Check the pod's events before rolling back.
