@@ -9,7 +9,7 @@ import pytest
 
 from bt import config
 from bt.llm import status as status_mod
-from bt.llm.status import STATUS, claude_status
+from bt.llm.status import STATUS, StatusBoard, claude_status
 
 def sync(fn):
 	@functools.wraps(fn)
@@ -113,6 +113,45 @@ async def test_concurrent_gets_share_one_check(monkeypatch, tmp_path):
 	results = await asyncio.gather(*(STATUS.get('claude') for _ in range(5)))
 	assert all(r.status == 'ready' for r in results)
 	assert len(count.read_text().splitlines()) == 2  # --version and auth status, once
+
+
+def _sign_in(monkeypatch, email, org):
+	monkeypatch.setenv('FAKE_CLAUDE_AUTH', json.dumps({
+		'loggedIn': True, 'authMethod': 'claude.ai', 'subscriptionType': 'pro', 'email': email, 'orgId': org,
+	}))
+
+
+@pytest.mark.parametrize('checked_before_limit', [True, False])
+@pytest.mark.parametrize('email, org', [('b@example.com', 'org-b'), ('a@example.com', 'org-b')])
+@sync
+async def test_a_limit_applies_only_to_the_claude_account_that_hit_it(monkeypatch, checked_before_limit, email, org):
+	board = StatusBoard()
+	reset = time.time() + 60
+	_sign_in(monkeypatch, 'a@example.com', 'org-a')
+	if checked_before_limit:
+		await board.get('claude')
+		board.mark_limited('claude', reset)
+	else:
+		board.mark_limited('claude', reset)
+		assert (await board.get('claude')).status == 'limited'
+	_sign_in(monkeypatch, email, org)
+	board.invalidate('claude')
+	s = await board.get('claude')
+	assert (s.status, s.reset_at) == ('ready', None)
+	_sign_in(monkeypatch, 'a@example.com', 'org-a')
+	board.invalidate('claude')
+	s = await board.get('claude')
+	assert (s.status, s.reset_at) == ('limited', reset)
+
+
+@sync
+async def test_the_account_stays_out_of_what_clients_and_logs_see(monkeypatch):
+	_sign_in(monkeypatch, 'a@example.com', 'org-a')
+	s = await claude_status(FAKE)
+	assert set(s.wire()) == {
+		'key', 'installed', 'version', 'signed_in', 'account_label', 'status', 'reset_at', 'message',
+	}
+	assert 'account=' not in repr(s) and 'a@example.com' not in repr(s) and 'org-a' not in repr(s)
 
 
 # -- codex --
@@ -223,7 +262,7 @@ def test_all_lists_claude_then_codex(codex_server, monkeypatch):
 
 # ---- phase 5: pushing status changes ----
 
-from bt.llm.status import ProviderStatus, StatusBoard
+from bt.llm.status import ProviderStatus
 
 
 def _board(monkeypatch, statuses):

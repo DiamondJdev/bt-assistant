@@ -8,7 +8,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal
 
 import httpx
@@ -45,9 +45,11 @@ class ProviderStatus:
 	status: Literal["ready", "limited", "error"]
 	reset_at: float | None = None
 	message: str | None = None
+	# Tells accounts apart within this process. A salted hash, never sent, logged or stored.
+	account: int | None = field(default=None, repr=False)
 
 	def wire(self) -> dict[str, Any]:
-		return asdict(self)
+		return {k: v for k, v in asdict(self).items() if k != "account"}
 
 
 async def _run(*argv: str, ok_codes: tuple[int, ...] = (0,)) -> str:
@@ -81,13 +83,16 @@ async def claude_status(binary: str) -> ProviderStatus:
 		# Signed out, the CLI still prints the JSON but exits 1.
 		auth = json.loads(await _run(binary, "auth", "status", "--json", ok_codes=(0, 1)))
 		logged_in, method, label = auth["loggedIn"], auth.get("authMethod"), auth.get("subscriptionType")
+		email, org = auth.get("email"), auth.get("orgId")
 	except (asyncio.TimeoutError, ValueError, OSError, KeyError, TypeError, AttributeError):
 		return error(CHECK_FAILED, version=version)
 	if logged_in is not True:
 		return error(SIGNED_OUT_ON_MAC if get_config().direct else SIGNED_OUT, version=version)
 	if method != "claude.ai":
 		return error(NOT_SUBSCRIPTION, version=version)
-	return ProviderStatus("claude", True, version, True, label if isinstance(label, str) else None, "ready")
+	# One email can belong to several organizations, each with its own limits.
+	account = hash((str(email), str(org))) if email or org else None
+	return ProviderStatus("claude", True, version, True, label if isinstance(label, str) else None, "ready", account=account)
 
 
 # account/read runs on the one app-server (started if needed) and opens no thread. The email is never kept.
@@ -146,6 +151,8 @@ class StatusBoard:
 	def __init__(self) -> None:
 		self._cache: dict[str, tuple[float, ProviderStatus]] = {}
 		self._limited: dict[str, float | None] = {}
+		self._accounts: dict[str, int | None] = {}  # last one each check saw
+		self._limited_accounts: dict[str, int | None] = {}
 		self._lock = asyncio.Lock()
 		self._listeners: list[Listener] = []
 		self._shown: dict[str, dict[str, Any]] = {}
@@ -207,11 +214,14 @@ class StatusBoard:
 			if hit is None or now - hit[0] >= ttl:
 				hit = (now, await self._check(key))
 				self._cache[key] = hit
+				self._accounts[key] = hit[1].account or self._accounts.get(key)
 			if key in self._limited:
 				reset_at = self._limited[key]
+				# With no check before the limit, the first account seen after it is taken as its owner.
+				owner = self._limited_accounts[key] = self._limited_accounts.get(key) or hit[1].account
 				if reset_at is not None and reset_at <= now:
 					del self._limited[key]
-				else:
+				elif hit[1].account in (None, owner):
 					return replace(hit[1], status="limited", reset_at=reset_at)
 			return hit[1]
 
@@ -221,6 +231,7 @@ class StatusBoard:
 
 	def mark_limited(self, key: str, reset_at: float | None) -> None:
 		self._limited[key] = reset_at
+		self._limited_accounts[key] = self._accounts.get(key)
 		self._cache.pop(key, None)
 		old = self._timers.pop(key, None)
 		if old:
