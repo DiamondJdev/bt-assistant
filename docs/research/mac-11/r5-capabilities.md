@@ -1,6 +1,6 @@
 # R5 · Claude and Codex capabilities
 
-December 21, 2026 · Architecture recommendation ready · Claude's signed-in checks done December 23 · Codex and temporary-chat checks pending · [Research register](../../superpowers/specs/2026-12-20-mac-11-research.md)
+December 21, 2026 · Architecture recommendation ready · Claude's signed-in checks done December 23, Codex pending · [Temporary-chat audit](temporary-chat-audit.md): Claude passed, Codex pending · [Research register](../../superpowers/specs/2026-12-20-mac-11-research.md)
 
 Keep both adapters and let BT own the conversation branch, attachment references and recorded outcomes. Treat native provider sessions as host-local resume state. Start with provider-managed compaction and a bounded handoff when a conversation actually needs a fresh session. Enable temporary chat per provider only after a signed-in artifact audit passes.
 

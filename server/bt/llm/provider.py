@@ -119,6 +119,8 @@ class Conversation:
 	summaries: bool = False  # ask for reasoning summaries
 	# Where Codex reaches client_tools on a direct turn: address and bearer token. Kept out of repr, so out of logs.
 	tool_server: tuple[str, str] | None = field(default=None, repr=False)
+	# Set for a temporary chat: the only folder its CLI may keep files in, removed after the turn.
+	private_dir: str | None = None
 
 
 class Session(Protocol):

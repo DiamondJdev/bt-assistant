@@ -64,6 +64,7 @@ extension AppStore {
     func editRoadmap(projectID: String) async -> Bool {
         guard let project = project(projectID), !project.stages.isEmpty else { return false }
         route = .bt
+        temporary?.hide()
         guard chat?.canChangeRoadmaps(orSay: "BT can read roadmaps on this Mac but can't change them yet. Edit this one in Projects.") != false else { return false }
         guard let chat, btIsLive, !chat.isSending,
               chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }

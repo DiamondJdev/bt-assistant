@@ -20,6 +20,8 @@ public struct RuntimeReport: Equatable, Sendable {
     public let models: [RuntimeModel]?
     /// What the provider can do and how much of it is used. Nil when the runtime sent no record.
     public let capabilities: ProviderCapabilities?
+    /// Why it can't run a temporary chat. Nil only when the runtime said it can.
+    public var temporaryProblem: String? = "This build's runtime can't run temporary chats."
 
     var defaultModel: String? { models?.first(where: \.isDefault)?.id }
 }

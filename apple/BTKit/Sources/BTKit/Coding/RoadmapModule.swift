@@ -252,6 +252,7 @@ extension AppStore {
     func draftRoadmap(projectID: String) async -> Bool {
         guard let project = project(projectID), project.stages.isEmpty else { return false }
         route = .bt
+        temporary?.hide()
         guard chat?.canChangeRoadmaps(orSay: "BT can't draft roadmaps on this Mac yet.") != false else { return false }
         guard let chat, btIsLive, !chat.isSending,
               chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }

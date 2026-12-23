@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from bt.companion import direct as companion
+from bt.llm.provider import TurnInput
 from bt.llm.handoff import actions_note
 from bt.llm.turns import prepare_turn
 from bt.transcript import actions
@@ -88,8 +89,8 @@ def test_the_note_says_nothing_when_there_is_nothing():
 
 def test_outcomes_take_room_before_history(store):
 	some = [{'state': 'succeeded', 'summary': 'x' * 300, 'outcome': None}]
-	with_them = companion._budget({}, 'Hi', actions_note(some), ())
-	assert with_them.needed - companion._budget({}, 'Hi', '', ()).needed >= 100
+	with_them = companion._budget({}, TurnInput('Hi', actions_note(some), []), ())
+	assert with_them.needed - companion._budget({}, TurnInput('Hi', '', []), ()).needed >= 100
 
 
 def _start(**extra):

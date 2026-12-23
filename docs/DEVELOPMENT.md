@@ -145,6 +145,8 @@ uv run python scripts/record_claude_fixture.py OUT.ndjson "prompt" ["prompt" ...
 
 The smoke script uses a temporary database, sends one short prompt, and prints the provider status, reply, elapsed time and tools used. It exits 0 after a completed turn. The recorder writes a scrubbed replay fixture for `tests/test_claude.py`; read the output before committing it.
 
+Temporary chat runs only on Claude versions that passed `scripts/audit_temporary_chat.py`. After a Claude update, [run the audit](research/mac-11/temporary-chat-audit.md#allowing-a-new-claude-version) before allowing the new version.
+
 ## Codex provider checks
 
 `BT_PROVIDER` (`claude` or `codex`, default `claude`) only picks the provider for new conversations. Each conversation stores its own, which the composer's switch or an "ask Codex …" / "ask Claude …" message changes.

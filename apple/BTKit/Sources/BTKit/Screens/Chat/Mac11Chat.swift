@@ -18,9 +18,13 @@ struct Mac11Chat: View {
                 divider
             }
             VStack(spacing: 0) {
-                ChatHeader(chat: chat)
-                ChatMessages(store: store, chat: chat, router: router)
-                composer
+                if let temporary = store.temporary, temporary.isShown {
+                    TemporaryChatPane(temporary: temporary, chat: chat)
+                } else {
+                    ChatHeader(chat: chat)
+                    ChatMessages(store: store, chat: chat, router: router)
+                    composer
+                }
             }
             .frame(maxWidth: .infinity)
         }
@@ -107,7 +111,11 @@ private struct ChatSideList: View {
                 HStack(spacing: 8) {
                     Button { router.newChat() } label: { Label("New chat", systemImage: "square.and.pencil").frame(maxWidth: .infinity) }
                         .buttonStyle(.mac11(.secondary))
-                    unavailable("Temporary chat", icon: "timer")
+                    Button { router.newTemporaryChat() } label: { Image(systemName: "timer") }
+                        .buttonStyle(.mac11(.ghost))
+                        .disabled(store.temporary == nil)
+                        .help("Temporary chat (⇧⌘N)")
+                        .accessibilityLabel("Temporary chat")
                     unavailable("New project", icon: "folder.badge.plus")
                 }
                 HStack(spacing: 8) {
@@ -140,6 +148,7 @@ private struct ChatSideList: View {
                 if let note = note(isEmpty: shown.isEmpty) {
                     Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).padding(8)
                 }
+                if let temporary = store.temporary, temporary.isOpen { temporaryRow(temporary) }
                 ForEach(shown) { row($0) }
             }
             .padding(.horizontal, 8)
@@ -154,8 +163,20 @@ private struct ChatSideList: View {
         return query.isEmpty ? "No conversations yet." : "No titles match."
     }
 
+    private func temporaryRow(_ temporary: TemporaryChat) -> some View {
+        Button { router.newTemporaryChat() } label: {
+            Label("Temporary chat", systemImage: "timer")
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(temporary.isShown ? .mac11(.raise) : .clear, in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(temporary.isShown ? .isSelected : [])
+    }
+
     private func row(_ session: ChatSessionSummary) -> some View {
-        let selected = session.id == chat.selectedSessionID
+        let selected = session.id == chat.selectedSessionID && store.temporary?.isShown != true
         return Button { router.open(.chat(sessionID: session.id)) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(session.label.isEmpty ? "Untitled" : session.label).lineLimit(1)

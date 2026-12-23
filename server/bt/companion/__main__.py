@@ -14,7 +14,7 @@ import sys
 from contextlib import suppress
 from pathlib import Path
 
-from bt.companion import wire
+from bt.companion import temporary, wire
 from bt.companion.profiles import profile_env
 from bt.config import get_config
 
@@ -56,6 +56,7 @@ async def _serve_stdio() -> None:
 	transport.set_write_buffer_limits(0)  # drain() then means written
 	await wire.serve(reader, asyncio.StreamWriter(transport, protocol, None, loop))
 	await _close_providers()
+	temporary.sweep()  # a turn cut off by the exit had no time to clean up
 	# asyncio.run would wait forever for a turn that ignores cancellation.
 	os._exit(0)
 
