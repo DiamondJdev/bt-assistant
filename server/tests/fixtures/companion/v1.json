@@ -1,5 +1,5 @@
 {
-  "about": "Frames between the Mac app and its Python companion, one JSON object per line. The server and Swift tests both read this file. It is separate from direct/v1.json, which is the network contract with Firefly.",
+  "about": "Frames between the Mac app and its Python companion, one JSON object per line. The server and Swift tests both read this file. It is separate from direct/v2.json, which is the network contract with Firefly.",
   "exchanges": [
     {"name": "ready", "send": null, "receive": [{"v": 1, "type": "ready", "id": "", "body": {}}]},
     {"name": "idle status", "send": {"v": 1, "type": "status", "id": "s1", "body": {}}, "receive": [{"v": 1, "type": "status", "id": "s1", "body": {"active": []}}]},

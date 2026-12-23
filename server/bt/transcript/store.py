@@ -9,13 +9,14 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from bt.config import CONFIG
+from bt.transcript import changes
 from bt.llm.streaming import CUT_OFF_NOTICE
 
 if TYPE_CHECKING:
@@ -88,6 +89,17 @@ CREATE TABLE IF NOT EXISTS direct_turns (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_direct_running ON direct_turns(session_id) WHERE state = 'running';
+
+-- What each app command did (transcript/commands.py), so a repeat gets the same answer.
+CREATE TABLE IF NOT EXISTS command_receipts (
+	profile_id TEXT NOT NULL,
+	request_id TEXT NOT NULL,
+	name TEXT NOT NULL,
+	fingerprint TEXT NOT NULL,   -- a hash of the command's name and fields
+	result TEXT NOT NULL,
+	created_at REAL NOT NULL,
+	PRIMARY KEY (profile_id, request_id)
+);
 """
 
 # Data Class for a single turn in a session.
@@ -123,6 +135,8 @@ class RequestRow:
 		return {k: v for k, v in self.__dict__.items() if k != "arguments"}
 
 
+# A request's revisions in the change feed: it settles once.
+REQUEST_PENDING, REQUEST_SETTLED = 1, 2
 _REQUEST_COLUMNS = "id, conversation_id, provider, kind, summary, status, decision, created_at, arguments"
 
 
@@ -135,6 +149,7 @@ class TranscriptStore:
 		# proceed while a write is in flight.
 		self._lock = threading.Lock()
 		self._busy: set[str] = set()
+		self._listeners: tuple[Callable[[], None], ...] = ()
 		self._conn.execute("PRAGMA foreign_keys=ON")
 		self._conn.execute("PRAGMA journal_mode=WAL")
 		self._conn.executescript(SCHEMA)
@@ -142,6 +157,7 @@ class TranscriptStore:
 		if "context" not in columns:
 			self._conn.execute("ALTER TABLE turns ADD COLUMN context TEXT")
 		self._migrate_providers()
+		changes.open_feed(self._conn)
 		self._conn.commit()
 
 	# Phase 5 columns for databases made before them. An old ref saw up to its provider's last reply.
@@ -161,11 +177,28 @@ class TranscriptStore:
 		with self._lock:
 			self._conn.close()
 
-	# One atomic write: everything commits together or not at all.
+	# One atomic write: everything commits together or not at all. Listeners hear about it if the feed moved.
 	@contextmanager
 	def transaction(self) -> Iterator[sqlite3.Connection]:
-		with self._lock, self._conn:
-			yield self._conn
+		with self._lock:
+			before = changes.head(self._conn)
+			with self._conn:
+				yield self._conn
+			moved = changes.head(self._conn) != before
+		if moved:
+			for listener in self._listeners:
+				listener()
+
+	# `fn` runs after each commit that moves the change feed, on the writer's thread. Returns the way to stop.
+	def listen(self, fn: Callable[[], None]) -> Callable[[], None]:
+		with self._lock:
+			self._listeners = (*self._listeners, fn)
+
+		def stop() -> None:
+			with self._lock:
+				self._listeners = tuple(each for each in self._listeners if each is not fn)
+
+		return stop
 
 	# Call inside transaction(). True while a socket's lease or the Mac app's open turn holds it.
 	def is_busy(self, session_id: str) -> bool:
@@ -221,12 +254,12 @@ class TranscriptStore:
 
 	def new_session(self, label: str | None = None) -> str:
 		session_id = str(uuid.uuid4())
-		with self._lock:
-			self._conn.execute(
+		with self.transaction() as conn:
+			conn.execute(
 				"INSERT INTO sessions (id, started_at, label) VALUES (?, ?, ?)",
 				(session_id, time.time(), label),
 			)
-			self._conn.commit()
+			changes.record(conn, "branch", changes.branch_key(session_id), 0)
 		return session_id
 
 	def add_turn(
@@ -259,6 +292,8 @@ class TranscriptStore:
 					VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
 			(turn.id, turn.session_id, turn.ts, turn.role, turn.text, turn.input_mode, turn.compute, turn.context),
 		)
+		count = self._conn.execute("SELECT COUNT(*) FROM turns WHERE session_id = ?", (turn.session_id,)).fetchone()[0]
+		changes.record(self._conn, "branch", changes.branch_key(turn.session_id), count)
 
 	# Returns the most recent 'limit' turns for a given session with session id equal to 'session_id'
 	def history(self, session_id: str, limit: int = 200) -> list[Turn]:
@@ -345,12 +380,12 @@ class TranscriptStore:
 			self._conn.commit()
 
 	def add_request(self, row: RequestRow) -> None:
-		with self._lock:
-			self._conn.execute(
+		with self.transaction() as conn:
+			conn.execute(
 				f"INSERT INTO requests ({_REQUEST_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 				tuple(row.__dict__.values()),
 			)
-			self._conn.commit()
+			changes.record(conn, "request", row.id, REQUEST_PENDING)
 
 	def get_request(self, request_id: str) -> RequestRow | None:
 		with self._lock:
@@ -359,12 +394,13 @@ class TranscriptStore:
 
 	# Settles a pending row; returns the settled row, or None if it was not pending.
 	def settle_request(self, request_id: str, status: str, decision: str | None) -> RequestRow | None:
-		with self._lock:
-			changed = self._conn.execute(
+		with self.transaction() as conn:
+			changed = conn.execute(
 				"UPDATE requests SET status = ?, decision = ? WHERE id = ? AND status = 'pending'",
 				(status, decision, request_id),
 			).rowcount
-			self._conn.commit()
+			if changed:
+				changes.record(conn, "request", request_id, REQUEST_SETTLED)
 		return self.get_request(request_id) if changed else None
 
 	def pending_requests(self) -> list[RequestRow]:
@@ -376,12 +412,13 @@ class TranscriptStore:
 
 	# Live waits die with the process; queued agent calls keep waiting.
 	def expire_pending(self) -> int:
-		with self._lock:
-			count = self._conn.execute(
-				"UPDATE requests SET status = 'expired' WHERE status = 'pending' AND arguments IS NULL"
-			).rowcount
-			self._conn.commit()
-		return count
+		with self.transaction() as conn:
+			expired = conn.execute(
+				"UPDATE requests SET status = 'expired' WHERE status = 'pending' AND arguments IS NULL RETURNING id"
+			).fetchall()
+			for (request_id,) in expired:
+				changes.record(conn, "request", request_id, REQUEST_SETTLED)
+		return len(expired)
 
 	# Same as history(), but formatted for an LLM chat call (role/content only)
 	def as_chat_messages(self, session_id: str, limit: int = 50) -> list[LLMContextMessage]:

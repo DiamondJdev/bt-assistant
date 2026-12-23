@@ -11,9 +11,9 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
+from bt.transcript.changes import MAIN_BRANCH
 from bt.transcript.store import TranscriptStore, Turn
 
-BRANCH = "main"  # conversations have one branch until Phase 2
 HISTORY_TURNS = 50
 HISTORY_BYTES = 64_000
 RESULTS = ("completed", "failed", "interrupted")
@@ -47,6 +47,7 @@ class Ticket:
 class Receipt:
 	turn_id: str
 	session_id: str
+	branch_id: str
 	status: str
 	revision: int
 	reply_id: str | None
@@ -55,6 +56,7 @@ class Receipt:
 @dataclass(frozen=True)
 class Status:
 	session_id: str
+	branch_id: str
 	revision: int
 	ticket: Ticket | None
 	receipt: Receipt | None
@@ -69,9 +71,12 @@ class DirectTurns:
 		self._store = store
 
 	def begin(
-		self, session_id: str, request_id: str, revision: int, provider: str, text: str, profile_id: str
+		self, session_id: str, request_id: str, revision: int, provider: str, text: str, profile_id: str,
+		branch_id: str = MAIN_BRANCH,
 	) -> Ticket:
 		with self._store.transaction() as conn:
+			if branch_id != MAIN_BRANCH:  # the only one until conversations can fork
+				raise DirectError("not_found", "Branch not found.")
 			known = _find(conn, "d.profile_id = ? AND d.request_id = ?", profile_id, request_id)
 			if known:
 				same = (known["provider"], known["text"], known["revision"] - 1) == (provider, text, revision)
@@ -141,7 +146,7 @@ class DirectTurns:
 			target = row["session_id"] if row else session_id
 			ended = row and row["state"] != "running"
 			return Status(
-				target, _revision(conn, target), _ticket(conn, row) if row else None, _receipt(row) if ended else None
+				target, MAIN_BRANCH, _revision(conn, target), _ticket(conn, row) if row else None, _receipt(row) if ended else None
 			)
 
 	def require_owner(self, turn_id: str, profile_id: str) -> None:
@@ -204,14 +209,14 @@ def _history(conn: sqlite3.Connection, row: dict) -> tuple[dict[str, str], ...]:
 
 def _ticket(conn: sqlite3.Connection, row: dict) -> Ticket:
 	return Ticket(
-		request_id=row["request_id"], turn_id=row["turn_id"], session_id=row["session_id"], branch_id=BRANCH,
+		request_id=row["request_id"], turn_id=row["turn_id"], session_id=row["session_id"], branch_id=MAIN_BRANCH,
 		revision=row["revision"], provider=row["provider"], profile_id=row["profile_id"], state=row["state"],
 		history=_history(conn, row), resume_ref=row["resume_ref"], seen_revision=row["seen_revision"],
 	)
 
 
 def _receipt(row: dict) -> Receipt:
-	return Receipt(row["turn_id"], row["session_id"], row["state"], row["final_revision"], row["reply_id"])
+	return Receipt(row["turn_id"], row["session_id"], MAIN_BRANCH, row["state"], row["final_revision"], row["reply_id"])
 
 
 def _close(
