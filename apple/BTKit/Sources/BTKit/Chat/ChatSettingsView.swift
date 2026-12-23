@@ -69,6 +69,8 @@ struct CodexSignInControls: View {
                 .foregroundStyle(mac11 ? Color.mac11(.muted) : Color.btMuted)
                 .task { await model.refresh() }
                 .onDisappear { model.stop() }
+                // The settings window keeps this model while it's closed.
+                .task { if await model.resume() { await onSignIn() } }
             if let login = model.login, model.isPending {
                 Text(login.userCode)
                     .font(.mono(28, .medium))

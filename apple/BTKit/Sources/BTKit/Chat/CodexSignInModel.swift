@@ -23,7 +23,8 @@ public final class CodexSignInModel {
     public func refresh() async {
         do {
             codex = try await api.providers().first { $0.key == "codex" }
-            error = nil
+            // A pending sign-in that nothing polls ended on an error; keep it.
+            if !isPending || polling != nil { error = nil }
         } catch {
             self.error = Self.message(error)
         }
@@ -42,11 +43,23 @@ public final class CodexSignInModel {
             return
         }
         starting = false
-        let task = Task { await self.pollUntilDone() }
-        polling = task
-        await task.value
-        polling = nil
+        await poll()
         await refresh()
+    }
+
+    /// Polls again for a sign-in left pending by `stop()`, as when the settings window opens again.
+    /// True if this saw the sign-in end.
+    public func resume() async -> Bool {
+        guard isPending else { return false }
+        // A stopped poll can still have a request in flight, and its answer can end the sign-in.
+        if let polling, polling.isCancelled { await polling.value }
+        if isPending {
+            guard !starting, polling == nil, !Task.isCancelled else { return false }
+            await poll()
+        }
+        guard !isPending, !Task.isCancelled else { return false }
+        await refresh()
+        return true
     }
 
     public func cancel() async {
@@ -63,6 +76,15 @@ public final class CodexSignInModel {
         polling?.cancel()
     }
 
+    private func poll() async {
+        let task = Task {
+            await self.pollUntilDone()
+            self.polling = nil  // here, not after the wait below, where it could clear a newer poll
+        }
+        polling = task
+        await task.value
+    }
+
     private func pollUntilDone() async {
         while isPending, !Task.isCancelled {
             try? await Task.sleep(for: pollInterval)
@@ -70,6 +92,7 @@ public final class CodexSignInModel {
             do {
                 login = try await api.codexLogin()
             } catch {
+                if Task.isCancelled { return }
                 self.error = Self.message(error)
                 return
             }
