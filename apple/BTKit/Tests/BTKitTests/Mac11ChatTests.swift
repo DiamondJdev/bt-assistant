@@ -233,6 +233,12 @@ import Testing
         ("1. Run:\n   ```sh\n   ls\n     -l\n   ```", "1. Run:\nls\n  -l"),
         ("Use ```x``` here", "Use x here"),
         ("```x``` first\n**b**", "x first\nb"),
+        // After a list marker, in a quote, and with a fence line inside the code.
+        ("- ```sh\n  ls\n  ```\n**b**", "- \nls\nb"),
+        ("> ```python\n> a = 1\n>\n>   b\n> ```\n**c**", "a = 1\n\n  b\nc"),
+        ("```python\ndef f():\n    ```\n    __x__\n```\n**b**", "def f():\n    ```\n    __x__\nb"),
+        // Code on the fence line, with nothing below it.
+        ("```ls -la\n```", "ls -la"),
         // Still streaming.
         ("a\n```pyth", "a"),
         ("a\n```python\n", "a"),
@@ -242,6 +248,12 @@ import Testing
     func fencedCodeIsKeptAsWritten(source: String, shown: String) {
         #expect(String(BTMessageView.markdown(source).characters) == shown)
         #expect(String(ChatBubble.markdown(source, size: 15).characters) == shown)
+    }
+
+    /// Otherwise a reply that opens with code starts as an empty bubble.
+    @Test(arguments: [("", false), ("```", false), ("```python\n", false), ("```python\nx", true), ("Hi", true)])
+    func aStreamingBubbleWaitsForSomethingToShow(text: String, shows: Bool) {
+        #expect(ChatText.hasSomethingToShow(text) == shows)
     }
 
     @Test func markdownAroundAFenceStillWorks() {

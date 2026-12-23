@@ -2,7 +2,7 @@ import Foundation
 
 /// A stretch of a reply that is all prose or all fenced code. Foundation's inline Markdown parser
 /// reads a fence as a code span, which loses the line breaks and shows the language tag.
-struct MarkdownPart: Equatable {
+struct MarkdownPart {
     let text: String
     let isCode: Bool
 
@@ -20,13 +20,17 @@ struct MarkdownPart: Equatable {
         // Swift reads CRLF as one character.
         for line in text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
             if let open = fence {
+                let line = open.unquote(line)
                 if open.isClosed(by: line) {
+                    // Code written on the fence line itself, not a language.
+                    if lines.isEmpty, !open.info.isEmpty { lines = [open.info] }
                     endPart()
                     fence = nil
                 } else {
                     lines.append(open.unindent(line))
                 }
             } else if let open = Fence(opening: line) {
+                if let marker = open.listMarker { lines.append(marker) }
                 endPart()
                 fence = open
             } else {
@@ -41,27 +45,41 @@ struct MarkdownPart: Equatable {
 }
 
 /// The line that opens a code block: three or more backticks or tildes, then an optional language.
+/// It may follow quote and list markers, at any indent.
 private struct Fence {
-    let mark: Character
-    let length: Int
-    let indent: Int
+    /// What comes before the marks, when that includes a list marker.
+    let listMarker: Substring?
+    let info: Substring
+    private let marks: Substring
+    private let quotes: Int
+    private let indent: Int
 
-    /// Any indent counts, because fences inside lists are indented.
     init?(opening line: Substring) {
-        let body = line.drop(while: \.isWhitespace)
-        guard let mark = body.first, mark == "`" || mark == "~" else { return nil }
-        let length = body.prefix { $0 == mark }.count
+        // Cheap check first: a streaming reply is read again with every delta.
+        guard line.contains("```") || line.contains("~~~"),
+              let match = line.wholeMatch(of: /((?:[\s>]|[-*+]\s|\d{1,9}[.)]\s)*)(`{3,}|~{3,})(.*)/) else { return nil }
+        let (_, lead, marks, info) = match.output
         // "```x``` text" is inline code.
-        guard length >= 3, mark == "~" || !body.dropFirst(length).contains("`") else { return nil }
-        self.mark = mark
-        self.length = length
-        indent = line.count - body.count
+        guard marks.first == "~" || !info.contains("`") else { return nil }
+        self.marks = marks
+        self.info = info
+        listMarker = lead.contains { !$0.isWhitespace && $0 != ">" } ? lead : nil
+        quotes = lead.count { $0 == ">" }
+        indent = lead.reversed().prefix { $0 != ">" }.count
     }
 
+    func unquote(_ line: Substring) -> Substring {
+        (0..<quotes).reduce(line) { rest, _ in
+            let body = rest.drop(while: \.isWhitespace)
+            return body.first == ">" ? body.dropFirst() : rest
+        }
+    }
+
+    /// A fence indented four or more spaces past the opening one belongs to the code.
     func isClosed(by line: Substring) -> Bool {
         let body = line.drop(while: \.isWhitespace)
-        let marks = body.prefix { $0 == mark }.count
-        return marks >= length && body.dropFirst(marks).allSatisfy(\.isWhitespace)
+        return line.count - body.count <= indent + 3 && body.hasPrefix(marks)
+            && body.drop { $0 == marks.first }.allSatisfy(\.isWhitespace)
     }
 
     /// Removes the fence's own indent, never more.
