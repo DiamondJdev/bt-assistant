@@ -11,6 +11,7 @@ struct PendingTurn: Codable, Equatable, Sendable {
     let hub: String
     let profileID: String
     let sessionID: String
+    var branchID = DirectRequest.mainBranch
     let revision: Int
     let choice: ModelChoice
     let text: String
@@ -20,6 +21,35 @@ struct PendingTurn: Codable, Equatable, Sendable {
     var result: Result?
 }
 
+extension PendingTurn {
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            requestID: try values.decode(String.self, forKey: .requestID), hub: try values.decode(String.self, forKey: .hub),
+            profileID: try values.decode(String.self, forKey: .profileID), sessionID: try values.decode(String.self, forKey: .sessionID),
+            // Missing from a record saved before branches.
+            branchID: try values.decodeIfPresent(String.self, forKey: .branchID) ?? DirectRequest.mainBranch,
+            revision: try values.decode(Int.self, forKey: .revision), choice: try values.decode(ModelChoice.self, forKey: .choice),
+            text: try values.decode(String.self, forKey: .text), reserved: try values.decodeIfPresent(Reserved.self, forKey: .reserved),
+            result: try values.decodeIfPresent(Result.self, forKey: .result)
+        )
+    }
+}
+
+/// Files only this account can read, in the profile's `direct` folder.
+enum PrivateFile {
+    static func directFolder(_ root: URL) -> URL { root.appendingPathComponent("direct", isDirectory: true) }
+
+    static func write(_ data: Data, to url: URL) throws {
+        // The folder is private first, so the file is never readable by others, not even while it's written.
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+        )
+        try data.write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+}
+
 /// This install's name on Firefly and its unacknowledged turn: two private files in the profile's own folder.
 struct PendingTurnStore: Sendable {
     private let folder: URL
@@ -27,7 +57,7 @@ struct PendingTurnStore: Sendable {
     private var profileURL: URL { folder.appendingPathComponent("profile-id") }
 
     init(root: URL) {
-        folder = root.appendingPathComponent("direct", isDirectory: true)
+        folder = PrivateFile.directFolder(root)
     }
 
     /// Made once. Firefly keeps apart the turns of every install, so a copy of the app must not share it.
@@ -36,7 +66,7 @@ struct PendingTurnStore: Sendable {
             return try String(contentsOf: profileURL, encoding: .utf8)
         }
         let made = "\(prefix)-\(UUID().uuidString.lowercased())"
-        try write(Data(made.utf8), to: profileURL)
+        try PrivateFile.write(Data(made.utf8), to: profileURL)
         return made
     }
 
@@ -47,18 +77,11 @@ struct PendingTurnStore: Sendable {
     }
 
     func save(_ turn: PendingTurn) throws {
-        try write(JSONEncoder().encode(turn), to: recordURL)
+        try PrivateFile.write(JSONEncoder().encode(turn), to: recordURL)
     }
 
     func clear() throws {
         guard FileManager.default.fileExists(atPath: recordURL.path) else { return }
         try FileManager.default.removeItem(at: recordURL)
-    }
-
-    private func write(_ data: Data, to url: URL) throws {
-        // The folder is private first, so the file is never readable by others, not even while it's written.
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try data.write(to: url, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 }
