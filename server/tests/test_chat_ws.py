@@ -668,7 +668,7 @@ def test_both_unavailable_error_lists_each_provider(client, monkeypatch):
     assert error['message'] == 'Claude and Codex are both unavailable.'
     assert error['failures'] == [
         {'provider': 'claude', 'kind': 'usage_limit', 'message': "Claude's usage limit was reached.", 'reset_at': reset},
-        {'provider': 'codex', 'kind': 'auth', 'message': 'Codex is signed out. Sign in from BT\'s settings.'},
+        {'provider': 'codex', 'kind': 'auth', 'message': 'Codex is signed out. Sign in from BT\'s settings in the Mac app.'},
     ]
 
 

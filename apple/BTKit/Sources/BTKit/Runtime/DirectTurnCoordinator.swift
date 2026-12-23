@@ -25,7 +25,8 @@ public struct RuntimeReport: Equatable, Sendable {
 
 /// The runtime that runs a turn on this Mac. `CompanionService`, or a fake in tests.
 public protocol DirectRuntime: Sendable {
-    func report(on provider: String) async throws -> RuntimeReport
+    /// `refresh` asks the CLI again instead of using what it said in the last few minutes.
+    func report(on provider: String, refresh: Bool) async throws -> RuntimeReport
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, Error>
     func interrupt(id: String) async
     func answerTool(id: String, ok: Bool, content: String) async
@@ -220,15 +221,15 @@ public final class DirectTurnCoordinator {
     }
 
     /// What `provider` can do on this Mac, or why that isn't known.
-    func report(on provider: String) async -> SourceState<RuntimeReport> {
-        do { return .available(try await runtime.report(on: provider)) } catch { return .unavailable(error.localizedDescription) }
+    func report(on provider: String, refresh: Bool = false) async -> SourceState<RuntimeReport> {
+        do { return .available(try await runtime.report(on: provider, refresh: refresh)) } catch { return .unavailable(error.localizedDescription) }
     }
 
     /// `wanted`, unchanged, or else the runtime's default model, once `provider` is ready to answer.
     func choice(for provider: String, wanted: ModelChoice? = nil) async throws -> ModelChoice {
         try await reconnect()
         let report: RuntimeReport
-        do { report = try await runtime.report(on: provider) } catch { throw Failure.refused(error.localizedDescription) }
+        do { report = try await runtime.report(on: provider, refresh: false) } catch { throw Failure.refused(error.localizedDescription) }
         let name = BTLive.providerName(provider) ?? provider
         // A limit may have passed without saying when, and only a turn that works clears it.
         guard report.status.status != "error" else {

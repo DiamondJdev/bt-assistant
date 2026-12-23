@@ -20,9 +20,31 @@ log = logging.getLogger("bt.personality")
 SOUL_PATH = Path(__file__).with_name("SOUL.md")
 TOOLS_MARKER = "<!-- bt:tools -->"
 CONTEXT_MARKER = "<!-- bt:context -->"
+OUTPUT_MARKER = "<!-- bt:output -->"
 NO_TOOLS = "No tools are available."
 RECALL_LIMIT = 3
 RECALL_TURNS = 2
+
+# How to write the reply. Only this part of SOUL.md's output contract depends on the surface.
+VOICE_OUTPUT = """Your output is spoken aloud by a text-to-speech engine and mirrored into a live
+transcript. Write for the ear.
+
+Plain prose only. No markdown, no headers, no bullet points, no numbered lists,
+no bold, no tables. If you must enumerate, do it in a sentence. For example:"Three options. First, cache the result. Second, batch the writes. Third, move it off the hot path."
+Earlier replies may be formatted for a screen. Do not copy that format.
+
+Write symbols and units the way they are spoken. "Eight gigabytes," not "8GB."
+"Port eighty-eighty," not ":8080." "Roughly thirty percent," not "~30%."\
+"""
+TEXT_OUTPUT = """Your output is read on a screen. Write for the eye.
+
+Match the format to the request. Use prose for an answer, and put lists and steps
+on separate lines, starting with "- " or a number. When the Pilot asks for a list
+or for detail, give all of it; the default length does not apply.
+
+Put commands, paths and short code in backticks. Put code longer than one line on
+its own lines, without a fence. No headers, bold or tables; not every screen shows
+them. Write numbers, symbols and units the usual way: "8 GB," ":8080," "30%"."""
 
 _SOUL: str | None = None
 
@@ -43,8 +65,12 @@ def render_system_prompt(
 		tools = _tool_lines(surface)
 	if context is None:
 		context = situation(surface)
-	return _soul().replace(TOOLS_MARKER, "\n".join(tools) or NO_TOOLS).replace(
-		CONTEXT_MARKER, "\n".join(context)
+	# Our own text goes in first, so a marker inside a memory title is never expanded.
+	return (
+		_soul()
+		.replace(OUTPUT_MARKER, VOICE_OUTPUT if surface == "voice" else TEXT_OUTPUT)
+		.replace(TOOLS_MARKER, "\n".join(tools) or NO_TOOLS)
+		.replace(CONTEXT_MARKER, "\n".join(context))
 	)
 
 

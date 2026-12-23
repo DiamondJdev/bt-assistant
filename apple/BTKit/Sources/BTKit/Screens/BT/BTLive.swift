@@ -65,7 +65,7 @@ enum BTLive {
         if let message = outcome.message { return BTFormat.usageLimit(message, resetAt: outcome.resetAt, now: now, calendar: calendar) }
         let name = providerName(provider) ?? provider
         return switch outcome.code {
-        case "auth": "\(name) is signed out on this Mac."
+        case "auth": "\(name) is signed out on this Mac. \(provider == "claude" ? "Run `claude auth login` in Terminal." : "Sign in from BT's settings.")"
         case "usage_limit": BTFormat.usageLimit("\(name)'s usage limit was reached.", resetAt: outcome.resetAt, now: now, calendar: calendar)
         case "unsupported_model", "unsupported_effort": "\(name) no longer offers that model."
         default: "\(name) stopped before it finished. Try again."

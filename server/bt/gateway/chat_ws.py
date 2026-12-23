@@ -42,7 +42,7 @@ BOTH_UNAVAILABLE = "Claude and Codex are both unavailable."
 PROVIDER_NAMES = {"claude": "Claude", "codex": "Codex", "ollama": "The local model"}
 SIGN_IN = {
 	"claude": "Run claude auth login on the server.",
-	"codex": "Sign in from BT's settings.",
+	"codex": "Sign in from BT's settings in the Mac app.",
 }
 ProviderKey = Literal["claude", "codex"]
 
