@@ -210,7 +210,10 @@ private struct Mac11SettingsScene: View {
         #endif
     }
 
-    private var canRegister: Bool { UserDefaults.standard.bool(forKey: "BTLoginTrial") }
+    /// macOS starts BT Dev at login without the trial flag, so an item that is already registered stays manageable.
+    private var canRegister: Bool {
+        UserDefaults.standard.bool(forKey: "BTLoginTrial") || loginState == .enabled || loginState == .requiresApproval
+    }
 
     private var loginBinding: Binding<Bool>? {
         guard canRegister, loginState == .enabled || loginState == .notRegistered else { return nil }
@@ -233,7 +236,7 @@ private struct Mac11SettingsScene: View {
     }
 
     private func refresh() {
-        loginState = canRegister ? (try? login.start(register: false)) ?? .unavailable : .unavailable
+        loginState = (try? login.start(register: false)) ?? .unavailable
     }
 }
 

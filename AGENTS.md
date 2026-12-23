@@ -60,6 +60,8 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - A conversation's revision is its full turn count. Ask the server for it; `/history` stops at 200 turns.
 - A `Task {}` body runs later, so check state inside it, not before it. `await Task.yield()` and `await task.value` leave the main actor, so in tests they don't fix the order of main-actor work.
 - Mac 11's variable font has no bold for `Text` to find, so Markdown bold draws as regular. Set the font on those runs, as `ChatBubble.markdown` does.
+- Never put `accessibilityLabel` on a `Text` with `textSelection`: reading it recursed until BT crashed. Label a container with `.accessibilityElement(children: .contain)`.
+- `SMAppService.mainApp.status` is `.notFound`, not `.notRegistered`, until an app is first registered. Registering still works.
 - EventKit returns no events, not an error, once Calendar access is off. Check access before saying a day is free. Pass what a source knows as `SourceState`; only `.available` may mean "there is nothing".
 - `bt/gateway/mcp.py` also runs in the companion, so it imports `bt.llm.turns` only inside the function that needs it.
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.

@@ -45,6 +45,8 @@ The phases share one release decision. Start technical validation with R1 to R5.
 | 5. Home and proactive work | Fold Mac 8 and Triage 4 into the new Home and Inbox. Connect event tagging, event-to-focus, scheduled briefings, significant changes, custom schedules, notification priority, quiet hours and usage-aware routing. Exercise weekly review and undo for a week. | Test live as capabilities land. Verify real briefing data, bounded retries and behavior on a sleeping Mac. |
 | 6. Cutover and evaluation | Verify updates, portable exports and recovery. Back up before an authorized clean start. Evaluate the integrated candidate with both runtimes. | All functional checks and five adoption targets pass with no release blockers. |
 
+Phase 1 status, December 22, 2026: local turns with both providers and safe reconnection passed in the installed BT Dev and against an isolated Pi pod. Launch at login passed only with a simulated login event. A real restart, login item revocation and running beside the production app are still open. See the [evidence](research/mac-11/phase-1-evidence.md).
+
 The review week can overlap the integrated trial if the full candidate is ready. Research and implementation still need evidence. Do not use sample records as proof of a working integration.
 
 ## After Mac 11
