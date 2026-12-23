@@ -14,7 +14,9 @@ import pytest
 from bt import config
 from bt.companion import direct
 from bt.companion.profiles import login_path, profile_env
+from bt.llm import capabilities
 from bt.llm.claude import ClaudeProvider
+from bt.llm.capabilities import Model
 from bt.llm.codex import CodexProvider
 from bt.llm.codex_rpc import AppServer, default_argv
 from bt.llm.provider import Conversation, TextDelta, TurnEnd, TurnInput, TurnIO
@@ -57,7 +59,7 @@ def root(monkeypatch, tmp_path):
         STATUS._cache.clear()
         STATUS._limited.clear()
         STATUS.rejected.clear()
-        direct._CAPABILITIES.clear()
+        capabilities._LISTED.clear()
 
     reset()
     yield root
@@ -447,14 +449,13 @@ async def test_cancelling_while_sending_keeps_the_partial_reply(monkeypatch, tmp
 async def test_status_reports_capabilities(claude):
     body = await direct.status({'provider': 'claude'})
     assert body['provider']['signed_in'] is True and body['provider']['version'] == '2.1.330'
-    assert body['capabilities'] == {
-        'provider': 'claude', 'version': '2.1.330', 'usage': None,
-        'models': [
-            {'id': 'default', 'name': 'Default', 'default': True, 'efforts': ['low', 'high'], 'context': None},
-            {'id': 'opus', 'name': 'Opus', 'default': False, 'efforts': ['low', 'high'], 'context': None},
-            {'id': 'plain', 'name': 'Plain', 'default': False, 'efforts': [], 'context': None},
-        ],
-    }
+    found = body['capabilities']
+    assert (found['host'], found['provider'], found['version'], found['usage']) == ('mac', 'claude', '2.1.330', [])
+    assert [(m['id'], m['name'], m['default'], m['efforts'], m['context']) for m in found['models']] == [
+        ('default', 'Default', True, ('low', 'high'), None),
+        ('opus', 'Opus', False, ('low', 'high'), None),
+        ('plain', 'Plain', False, None, None),
+    ]
 
 
 @sync
@@ -480,7 +481,7 @@ async def test_codex_lists_every_page_of_models(monkeypatch, tmp_path):
         {'replay': 'expect', 'method': 'model/list'}, {'id': '@', 'result': {'data': [{'id': 'b'}], 'nextCursor': None}},
     ])
     server = AppServer()
-    assert [m['id'] for m in await CodexProvider(server).models()] == ['a', 'b']
+    assert [m.id for m in await CodexProvider(server).models()] == ['a', 'b']
     assert [m['params'] for m in sent(log, 'model/list')] == [{}, {'cursor': 'more'}]
     await server.close()
 
@@ -522,7 +523,7 @@ async def test_codex_lists_its_models(monkeypatch, tmp_path):
     ])
     server = AppServer()
     models = await CodexProvider(server).models()
-    assert models == [{'id': 'gpt-x', 'name': 'GPT-X', 'default': True, 'efforts': ['low', 'high'], 'context': None}]
+    assert models == [Model('gpt-x', 'GPT-X', True, efforts=('low', 'high'))]
     await server.close()
 
 

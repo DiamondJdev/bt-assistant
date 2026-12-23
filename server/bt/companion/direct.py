@@ -12,13 +12,14 @@ from typing import Any
 
 from bt.companion.tools import parse_tools, turn_tools
 from bt.config import PROVIDERS
+from bt.llm import capabilities
 from bt.llm.claude import ClaudeProvider
 from bt.llm.codex import CodexProvider
 from bt.llm.codex_login import CODEX_LOGIN
 from bt.llm.codex_rpc import AppServerGone, RpcError
 from bt.llm.handoff import handoff_preamble
 from bt.llm.provider import Conversation, Failure, Provider, ProviderEvent, Session, TextDelta, TurnEnd, TurnInput, TurnIO
-from bt.llm.status import STATUS, ProviderStatus
+from bt.llm.status import STATUS
 from bt.personality.system_prompt import turn_note
 
 log = logging.getLogger("bt.companion")
@@ -30,8 +31,6 @@ Send = Callable[..., Awaitable[None]]
 SIGN_IN = {"claude": "Run `claude auth login` in Terminal.", "codex": "Sign in from BT's settings."}
 
 _PROVIDERS: dict[str, Provider] = {}
-# What each CLI version and account last said it supports.
-_CAPABILITIES: dict[tuple[str, str | None, str | None], Body] = {}
 
 
 def provider_for(key: str) -> Provider:
@@ -144,13 +143,13 @@ async def _refusal(asked: _Start, provider: Provider) -> Body | None:
 		return _failed("auth" if status.installed and not status.signed_in else "unavailable", status.message)
 	if asked.model is None and asked.effort is None:
 		return None
-	found = await capabilities(provider, status)
+	found = await capabilities.models(provider, status)
 	if found is None:
 		return _failed("unavailable", "Could not check which models are available.")
-	model = next((m for m in found["models"] if (m["id"] == asked.model if asked.model else m["default"])), None)
+	model = next((m for m in found if (m.id == asked.model if asked.model else m.default)), None)
 	if model is None:
 		return _failed("unsupported_model")
-	if asked.effort is not None and asked.effort not in model["efforts"]:
+	if asked.effort is not None and asked.effort not in (model.efforts or ()):
 		return _failed("unsupported_effort")
 	return None
 
@@ -211,28 +210,15 @@ def _ended(provider: str, end: TurnEnd, text: str) -> Body:
 # -- status and sign-in --
 
 
-async def capabilities(provider: Provider, status: ProviderStatus) -> Body | None:
-	key = (provider.key, status.version, status.account_label)
-	if key not in _CAPABILITIES:
-		try:
-			models = await provider.models()
-		except Exception as error:
-			log.warning("model list failed provider=%s error_type=%s", provider.key, type(error).__name__)
-			return None
-		# Neither CLI reports a window or what is left without a turn, so both stay unknown.
-		_CAPABILITIES[key] = {"provider": provider.key, "version": status.version, "models": models, "usage": None}
-	return _CAPABILITIES[key]
-
-
 async def status(body: Body) -> Body:
 	if body.get("provider") not in PROVIDERS:
 		return {"code": "invalid"}
 	provider = provider_for(body["provider"])
 	# The owner pressed refresh: ask the CLI again, and let a turn find out whether a refused sign-in works now.
-	if body.get("refresh") is True:
+	refresh = body.get("refresh") is True
+	if refresh:
 		STATUS.clear_rejected(provider.key)
-	found = await provider.status()
-	return {"provider": found.wire(), "capabilities": await capabilities(provider, found) if found.signed_in else None}
+	return await capabilities.answer(provider, refresh)
 
 
 # Claude has no sign-in here: it uses the owner's own `claude auth login`.

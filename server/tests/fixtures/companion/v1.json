@@ -12,7 +12,18 @@
   "live": {
     "start": {"v": 1, "type": "start", "id": "t1", "body": {"provider": "claude", "session_id": "session-1", "history": [{"role": "user", "text": "Hello"}], "revision": 1, "seen_revision": 0, "resume_ref": null, "model": "opus", "effort": "high", "tools": [{"name": "calendar_list_events", "description": "List events.", "parameters": {"type": "object", "properties": {"start": {"type": "string"}}, "required": ["start"], "additionalProperties": false}}]}},
     "ended": {"v": 1, "type": "ended", "id": "t1", "body": {"status": "failed", "code": "usage_limit", "message": "Claude's usage limit was reached.", "reset_at": 1900000000, "text": "Ol", "native_ref": "native-1"}},
-    "status": {"v": 1, "type": "status", "id": "s1", "body": {"provider": {"key": "codex", "installed": true, "version": "0.175.0", "signed_in": true, "account_label": "plus", "status": "ready", "reset_at": null, "message": null}, "capabilities": {"provider": "codex", "version": "0.175.0", "models": [{"id": "gpt-x", "name": "GPT-X", "default": true, "efforts": ["low", "high"], "context": null}], "usage": null}}},
+    "status": {"v": 1, "type": "status", "id": "s1", "body": {"provider": {"key": "codex", "installed": true, "version": "0.175.0", "signed_in": true, "account_label": "plus", "status": "ready", "reset_at": null, "message": null}, "capabilities": {
+      "host": "mac", "profile": "mac-dev", "provider": "codex", "version": "0.175.0",
+      "models": [
+        {"id": "gpt-x", "name": "GPT-X", "default": true, "efforts": ["low", "high"], "default_effort": "low", "input_types": ["text", "image"], "context": 475000, "file_limits": null},
+        {"id": "gpt-y", "name": "GPT-Y", "default": false, "efforts": null, "default_effort": null, "input_types": null, "context": null, "file_limits": null}
+      ],
+      "controls": {"compaction": "supported", "reasoning_summary": "unknown"},
+      "usage": [
+        {"limit_id": "codex", "window": "primary", "window_minutes": 300, "used_percent": 61.0, "resets_at": 1900003600.0, "source": "account", "checked_at": 1900000000.0, "status": "current"},
+        {"limit_id": "codex", "window": "secondary", "window_minutes": 10080, "used_percent": null, "resets_at": null, "source": "session", "checked_at": 1900000000.0, "status": "current"}
+      ]
+    }}},
     "auth": {"v": 1, "type": "auth", "id": "a1", "body": {"login_id": "l1", "user_code": "WXYZ-1234", "verification_url": "https://auth.example.invalid/device", "state": "pending", "message": null}}
   },
   "later": [

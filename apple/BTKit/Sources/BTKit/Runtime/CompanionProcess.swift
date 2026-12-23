@@ -122,6 +122,7 @@ public actor CompanionProcess {
         run.process.environment = [
             "HOME": NSHomeDirectory(), "USER": NSUserName(), "LOGNAME": NSUserName(), "SHELL": Self.loginShell,
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": NSTemporaryDirectory(),
+            "BT_PROFILE": profile.id,
         ]
         run.process.standardInput = input
         run.process.standardOutput = output

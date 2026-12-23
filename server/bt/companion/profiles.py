@@ -18,7 +18,7 @@ log = logging.getLogger("bt.companion")
 
 SHELL_SECONDS = 10  # a first login after a restart can take over 5; the app waits 20 for the companion
 # Nothing else gets through, so a stray setting can't redirect a CLI or change its account.
-KEPT = ("HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG")
+KEPT = ("HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "BT_PROFILE")
 # Where the CLIs' installers put them, for a login shell that says nothing useful.
 USUAL = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
 _MARK = "__BT_PATH__"

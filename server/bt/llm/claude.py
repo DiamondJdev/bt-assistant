@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 import warnings
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -21,6 +22,7 @@ from claude_agent_sdk import (
 	PermissionResultAllow,
 	PermissionResultDeny,
 	RateLimitEvent,
+	RateLimitInfo,
 	ResultMessage,
 	StreamEvent,
 	SystemMessage,
@@ -30,6 +32,7 @@ from claude_agent_sdk import (
 
 from bt.approvals import APPROVALS
 from bt.config import get_config
+from bt.llm.capabilities import Controls, Model, Observed, Reading, number
 from bt.llm.claude_tools import PREFIX, bt_mcp_server
 from bt.llm.provider import Conversation, EventStream, Failure, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
 from bt.llm.status import STATUS, ProviderStatus
@@ -118,15 +121,45 @@ def _failure(result: ResultMessage, reset_at: float | None, limited: bool) -> Fa
 	return Failure("other", OTHER_ERROR, True)
 
 
-def model_info(model: dict[str, Any]) -> dict[str, Any]:
-	return {
-		"id": model["value"], "name": model.get("displayName") or model["value"], "default": model["value"] == "default",
-		"efforts": model.get("supportedEffortLevels") or [], "context": None,
-	}
+# The CLI doesn't say which effort is the default, what input a model takes or how large a file may be.
+def model_info(model: dict[str, Any]) -> Model:
+	efforts = model.get("supportedEffortLevels")
+	if efforts is None and model.get("supportsEffort") is False:
+		efforts = []
+	return Model(
+		model["value"], model.get("displayName") or model["value"], model["value"] == "default",
+		efforts=None if efforts is None else tuple(efforts), native=model.get("resolvedModel"),
+	)
+
+
+# Nothing it says at startup tells whether a turn will bring a reasoning summary.
+def controls_from(info: dict[str, Any]) -> Controls:
+	commands = info.get("commands")
+	if not isinstance(commands, list):
+		return Controls()
+	return Controls("supported" if any(c.get("name") == "compact" for c in commands) else "unsupported")
+
+
+# Limit and window behind each of the CLI's names, with the window's minutes.
+_LIMITS = {
+	"five_hour": ("claude", "five_hour", 300),
+	"seven_day": ("claude", "seven_day", 10080),
+	"seven_day_opus": ("opus", "seven_day", 10080),
+	"seven_day_sonnet": ("sonnet", "seven_day", 10080),
+}
+
+
+def usage_reading(info: RateLimitInfo, now: float) -> Reading | None:
+	if not info.rate_limit_type:
+		return None
+	limit, window, minutes = _LIMITS.get(info.rate_limit_type, (info.rate_limit_type, info.rate_limit_type, None))
+	used = number(info.utilization)  # a fraction, and often missing
+	return Reading(limit, window, minutes, None if used is None else used * 100, number(info.resets_at), "session", now)
 
 
 class ClaudeSession:
-	def __init__(self, model: str):
+	def __init__(self, model: str, observed: Observed):
+		self._observed = observed
 		self.native_ref: str | None = None
 		self.dead = False
 		self.io = TurnIO()
@@ -218,10 +251,17 @@ class ClaudeSession:
 				if isinstance(block, ToolUseBlock) and block.id not in self._tool_ids:
 					self._tool_ids.add(block.id)
 					self._events.put(ToolItem(block.name.removeprefix(PREFIX)))
-		elif isinstance(message, RateLimitEvent) and message.rate_limit_info.status == "rejected":
-			self._limited = True
-			self._reset_at = message.rate_limit_info.resets_at
+		elif isinstance(message, RateLimitEvent):
+			info = message.rate_limit_info
+			if reading := usage_reading(info, time.time()):
+				self._observed.belongs_to(STATUS.account("claude"))
+				self._observed.record(reading)
+			if info.status == "rejected":
+				self._limited = True
+				self._reset_at = info.resets_at
 		elif isinstance(message, ResultMessage) and self._in_turn:
+			for model, used in (message.model_usage or {}).items():
+				self._observed.note_window(model, used.get("contextWindow"))
 			if self._call:
 				usage = message.usage or {}
 				self._call.usage(SimpleNamespace(
@@ -273,6 +313,9 @@ class ClaudeProvider:
 
 	def __init__(self, transport_factory: Callable[[], Transport] | None = None):
 		self._transport_factory = transport_factory
+		self.controls = Controls()
+		# Only turns say how much is used, so there is nothing to ask in between.
+		self.observed = Observed()
 
 	@property
 	def model(self) -> str:
@@ -280,7 +323,7 @@ class ClaudeProvider:
 
 	async def open_session(self, conv: Conversation, resume_ref: str | None) -> ClaudeSession:
 		Path(get_config().claude_cwd).mkdir(parents=True, exist_ok=True)
-		session = ClaudeSession(conv.model or self.model)
+		session = ClaudeSession(conv.model or self.model, self.observed)
 		server, allowed = bt_mcp_server(conv, lambda: session.io)
 		options = claude_options(conv, resume_ref, server, allowed, ask_owner(conv.session_id))
 		transport = self._transport_factory() if self._transport_factory else None
@@ -292,10 +335,12 @@ class ClaudeProvider:
 		return session
 
 	# The CLI lists its models when it starts, before any message.
-	async def models(self) -> list[dict[str, Any]]:
+	async def models(self) -> list[Model]:
 		session = await self.open_session(Conversation("models", None), None)
 		try:
-			return [model_info(m) for m in (await session.server_info()).get("models", [])]
+			info = await session.server_info()
+			self.controls = controls_from(info)
+			return [model_info(m) for m in info["models"]]  # raises when it didn't say, which isn't "none"
 		finally:
 			await session.close()
 

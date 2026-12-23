@@ -327,24 +327,39 @@ private struct Mac11ProviderSettings: View {
             }
         case .stale?: "Status may be out of date"
         }
-        let usage = chat.usage(of: key)
+        let record = chat.capabilities(of: key)
         return VStack(alignment: .leading, spacing: 8) {
             LabeledContent(BTLive.providerName(key) ?? key, value: status)
-            usageRow("Session usage", percent: usage?.session)
-            usageRow("Weekly usage", percent: usage?.week)
+            // Readings go out of date while they're on screen.
+            TimelineView(.everyMinute) { _ in
+                VStack(alignment: .leading, spacing: 8) {
+                    if let usage = record?.usage, !usage.isEmpty {
+                        ForEach(usage, id: \.id) { usageRow($0.title(for: key), $0) }
+                    } else {
+                        LabeledContent("Usage", value: "Unknown")
+                    }
+                }
+            }
+            if let controls = record?.controls {
+                LabeledContent("Compact conversation", value: controls.compaction.label)
+                LabeledContent("Reasoning summaries", value: controls.reasoningSummary.label)
+            }
         }
     }
 
-    @ViewBuilder private func usageRow(_ label: String, percent: Double?) -> some View {
-        if let usage = UsageLevel(percent: percent) {
-            ProgressView(value: usage.fraction) {
-                LabeledContent(label, value: usage.label)
+    private func usageRow(_ label: String, _ reading: UsageReading) -> some View {
+        let level = UsageLevel(reading, now: Date(), calendar: .current)
+        let reset = BTFormat.resetText(reading.resetsAt, now: Date(), calendar: .current).map { "Resets \($0)" }
+        return VStack(alignment: .leading, spacing: 4) {
+            if let fraction = level.fraction {
+                ProgressView(value: fraction) { LabeledContent(label, value: level.label) }
+                    .tint(.mac11(level.isHigh ? .warn : .ink))
+                    .accessibilityLabel(label)
+                    .accessibilityValue(level.label)
+            } else {
+                LabeledContent(label, value: level.label)
             }
-            .tint(.mac11(usage.isHigh ? .warn : .ink))
-            .accessibilityLabel(label)
-            .accessibilityValue(usage.label)
-        } else {
-            LabeledContent(label, value: "Unknown")
+            if let reset { Text(reset).mac11(.small).foregroundStyle(.mac11(.muted)) }
         }
     }
 }

@@ -267,6 +267,10 @@ class StatusBoard:
 		self._cache.pop(key, None)
 		self._drops[key] += 1
 
+	# The account the last check saw, when it could tell.
+	def account(self, key: str) -> int | None:
+		return self._accounts.get(key)
+
 	def invalidate(self, key: str) -> None:
 		self._drop(key)
 		self._refresh(key)

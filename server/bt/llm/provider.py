@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from bt.llm.capabilities import Model
 from bt.llm.status import ProviderStatus
 from bt.llm.telemetry import TurnMetrics
 from bt.tools.registry import ToolContext
@@ -99,7 +100,7 @@ class Provider(Protocol):
 
 	async def open_session(self, conv: Conversation, resume_ref: str | None) -> Session: ...
 	async def status(self) -> ProviderStatus: ...
-	async def models(self) -> list[dict[str, Any]]: ...  # id, name, default, efforts, context
+	async def models(self) -> list[Model]: ...
 
 
 class TurnFailed(Exception):

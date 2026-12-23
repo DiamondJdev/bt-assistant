@@ -27,6 +27,7 @@ Paths below are relative to `server/`.
 | `bt/llm/sessions.py` | `SESSIONS`: one live provider session per conversation |
 | `bt/llm/handoff.py` | What a provider gets of turns it hasn't seen (per-provider markers, 64 KB budget) and the `bt_conversation_read` tool |
 | `bt/llm/status.py` | `STATUS`: provider readiness from the CLI, cached |
+| `bt/llm/capabilities.py` | One provider's record on this host (models, controls, usage readings), for the Mac's runtime and `GET /providers/capabilities`; `ProviderCapabilities.swift` decodes it |
 | `bt/llm/tool_catalog.py`, `bt/llm/tokens.py` | One conversation's tools for every MCP server; `/mcp` bearer tokens |
 | `bt/approvals.py` | `APPROVALS`: saved approval requests, live waits and queued agent calls |
 | `bt/gateway/mcp.py` | The `/mcp` endpoint (official `mcp` package, stateless) |
@@ -67,6 +68,8 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - EventKit returns no events, not an error, once Calendar access is off. Check access before saying a day is free. Pass what a source knows as `SourceState`; only `.available` may mean "there is nothing".
 - `bt/gateway/mcp.py` also runs in the companion, so it imports `bt.llm.turns` only inside the function that needs it.
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.
+- `AppServer.request` kills the app-server, and any turn on it, when an answer takes too long. For anything optional, such as reading usage, pass `timeout`, which only raises.
+- Codex stamps notifications with `emittedAtMs`. Date a usage reading from that, not from when BT reads it, or an old update looks new.
 - `answer_turn` stores the reply and moves the provider's marker; callers must not add the `bt` turn again.
 - A direct turn stays open after its socket closes and after a restart, and web chat and voice see that conversation as busy until the same `profile_id` finishes or cancels it. Its `native_ref` stays in `direct_turns`, never `provider_refs`, or Firefly would try to resume a session that lives on the Mac.
 - `BT_PROVIDER` is only the default for new conversations; the stored `sessions.provider` wins (see README for switching and fallback).
