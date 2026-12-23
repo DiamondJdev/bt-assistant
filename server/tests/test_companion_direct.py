@@ -56,6 +56,7 @@ def root(monkeypatch, tmp_path):
         config._config = None
         STATUS._cache.clear()
         STATUS._limited.clear()
+        STATUS.rejected.clear()
         direct._CAPABILITIES.clear()
 
     reset()
@@ -395,6 +396,22 @@ async def test_a_signed_out_provider_says_so_before_sending(monkeypatch, claude)
     assert claude.opened == []
 
 
+@pytest.mark.parametrize('selected, message', [
+    ('claude', 'Claude rejected the sign-in. Run `claude auth login` in Terminal.'),
+    ('codex', "Codex rejected the sign-in. Sign in from BT's settings."),
+])
+@sync
+async def test_a_sign_in_rejected_during_the_turn_says_where_to_sign_in(monkeypatch, tmp_path, selected, message):
+    use_fixture(monkeypatch, tmp_path, codex_lines(error='unauthorized'))
+    server = AppServer()
+    monkeypatch.setattr('bt.llm.codex_rpc.APP_SERVER', server)  # the status check uses the shared one
+    provider = Claude(tmp_path, claude_lines(error=401)) if selected == 'claude' else CodexProvider(server)
+    monkeypatch.setattr(direct, 'provider_for', lambda key: provider)
+    ended, _ = await start(provider=selected)
+    await server.close()
+    assert (ended['status'], ended['code'], ended['message']) == ('failed', 'auth', message)
+
+
 @sync
 async def test_a_dead_pipe_stops_the_provider(monkeypatch, tmp_path):
     rows = claude_lines(text='half')
@@ -438,6 +455,22 @@ async def test_status_reports_capabilities(claude):
             {'id': 'plain', 'name': 'Plain', 'default': False, 'efforts': [], 'context': None},
         ],
     }
+
+
+@sync
+async def test_status_is_checked_again_only_on_refresh(monkeypatch, claude):
+    assert (await direct.status({'provider': 'claude'}))['provider']['signed_in'] is True
+    monkeypatch.setenv('FAKE_CLAUDE_AUTH', '{"loggedIn": false}')
+    assert (await direct.status({'provider': 'claude'}))['provider']['signed_in'] is True
+    body = await direct.status({'provider': 'claude', 'refresh': True})
+    assert body['provider']['signed_in'] is False and body['capabilities'] is None
+
+
+@sync
+async def test_refresh_gives_a_refused_sign_in_another_chance(claude):
+    STATUS.mark_rejected('claude')
+    assert (await direct.status({'provider': 'claude'}))['provider']['signed_in'] is False
+    assert (await direct.status({'provider': 'claude', 'refresh': True}))['provider']['signed_in'] is True
 
 
 @sync

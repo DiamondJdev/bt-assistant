@@ -171,6 +171,7 @@ final class FakeRuntime: DirectRuntime {
     var ready = true
     var limited = false
     var signedOut: Set<String> = []
+    var refreshes: [Bool] = []
     var usage: RuntimeUsage?
     var interrupts = 0
     var answers: [String: String] = [:]
@@ -182,7 +183,8 @@ final class FakeRuntime: DirectRuntime {
     }
     static func delta(_ text: String) -> RuntimeFrame { RuntimeFrame(.delta, id: "t", body: ["text": .string(text)]) }
 
-    func report(on provider: String) async throws -> RuntimeReport {
+    func report(on provider: String, refresh: Bool) async throws -> RuntimeReport {
+        refreshes.append(refresh)
         let ready = ready && !signedOut.contains(provider)
         return RuntimeReport(status: ProviderStatus(
             key: provider, installed: true, version: "1", signedIn: ready, accountLabel: nil, status: !ready ? "error" : limited ? "limited" : "ready",
