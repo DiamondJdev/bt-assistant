@@ -139,7 +139,7 @@ import Testing
         let (inbox, _) = try await inbox([pitch(), action("a")])
         hub.onCommand = { _ in ["type": "error", "code": "conflict", "message": "Nothing was decided: Do a."] }
         await inbox.decide(.approve, inbox.pitches[0].actions)
-        #expect(inbox.problem == .init(pitchID: "p", text: "Nothing was decided: Do a.") && inbox.canDecide)
+        #expect(inbox.problem == .init(about: "p", text: "Nothing was decided: Do a.") && inbox.canDecide)
         hub.onCommand = { receipt($0) }
         await inbox.decide(.decline, inbox.pitches[0].actions)
         #expect(inbox.problem == nil)

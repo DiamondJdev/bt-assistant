@@ -47,6 +47,8 @@ def _tools(caller: Caller) -> list[CatalogTool]:
 	if live is None:
 		return catalog(default_context(sid, "text"), (), TurnIO, conversation_tool=True)
 	conv, io = live
+	if conv.tools is not None:
+		return list(conv.tools)
 	return catalog(conv.ctx, conv.client_tools, lambda: io, conversation_tool=True)
 
 

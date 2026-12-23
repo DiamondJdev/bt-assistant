@@ -92,11 +92,12 @@ CanUseTool = Callable[[str, dict[str, Any], Any], Awaitable[PermissionResultAllo
 
 
 # Anything Claude wants beyond BT's own tools becomes a saved request the owner answers.
-def ask_owner(conversation_id: str) -> CanUseTool:
+# None is a delegated job, which has nobody to ask while it runs.
+def ask_owner(conversation_id: str | None) -> CanUseTool:
 	async def can_use_tool(tool_name: str, input: dict[str, Any], context: Any) -> PermissionResultAllow | PermissionResultDeny:
 		if tool_name.startswith(PREFIX):
 			return PermissionResultAllow()
-		if get_config().direct:
+		if conversation_id is None or get_config().direct:
 			return PermissionResultDeny(message=DECLINED)
 		summary = summarize(tool_name, input)
 		answer = await APPROVALS.ask(conversation_id, "claude", tool_name, summary)
@@ -351,7 +352,7 @@ class ClaudeProvider:
 		Path(get_config().claude_cwd).mkdir(parents=True, exist_ok=True)
 		session = ClaudeSession(conv.model or self.model, self.observed)
 		server, allowed = bt_mcp_server(conv, lambda: session.io)
-		options = claude_options(conv, resume_ref, server, allowed, ask_owner(conv.session_id))
+		options = claude_options(conv, resume_ref, server, allowed, ask_owner(None if conv.tools is not None else conv.session_id))
 		transport = self._transport_factory() if self._transport_factory else None
 		try:
 			await session.connect(ClaudeSDKClient(options, transport=transport))

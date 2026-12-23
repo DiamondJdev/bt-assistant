@@ -18,7 +18,7 @@ from bt.llm.claude import ClaudeProvider
 from bt.llm.codex import CodexProvider
 from bt.llm.codex_login import CODEX_LOGIN
 from bt.llm.codex_rpc import AppServerGone, RpcError
-from bt.llm.handoff import HANDOFF_BYTES, READ_TOOL, Budget, budget, handoff_preamble
+from bt.llm.handoff import HANDOFF_BYTES, READ_TOOL, Budget, actions_note, budget, handoff_preamble
 from bt.llm.provider import Conversation, Failure, Provider, ProviderEvent, Session, TextDelta, TurnEnd, TurnInput, TurnIO
 from bt.llm.status import STATUS
 from bt.personality.system_prompt import render_system_prompt, turn_note
@@ -100,6 +100,7 @@ class _Start:
 	effort: str | None
 	context: str | None
 	tools: tuple[Body, ...]
+	actions: str  # the outcomes on the ticket, as the model reads them
 
 	def preamble(self, limit_bytes: int | None) -> str | None:
 		return handoff_preamble(
@@ -115,6 +116,19 @@ def _optional(body: Body, name: str) -> str | None:
 	if value is not None and (not isinstance(value, str) or not value):
 		raise ValueError(name)
 	return value
+
+
+def _actions(body: Body) -> str:
+	actions = body.get("actions", [])
+	if not isinstance(actions, list) or not all(
+		isinstance(a, dict) and isinstance(a.get("state"), str) and isinstance(a.get("summary"), str) for a in actions
+	):
+		raise ValueError("actions")
+	return actions_note(actions)
+
+
+def _with_actions(note: str, actions: str) -> str:
+	return f"{note}\n\n{actions}" if actions else note
 
 
 def _parse(body: Body) -> _Start:
@@ -137,7 +151,7 @@ def _parse(body: Body) -> _Start:
 	return _Start(
 		provider, session_id, history[-1]["text"], unseen, revision, seen,
 		_optional(body, "resume_ref"), _optional(body, "model"), _optional(body, "effort"), _optional(body, "context"),
-		parse_tools(body.get("tools", [])),
+		parse_tools(body.get("tools", [])), _actions(body),
 	)
 
 
@@ -173,6 +187,7 @@ async def fit(body: Body) -> Body:
 	try:
 		text, model = _optional(body, "text"), _optional(body, "model")
 		context, tools = _optional(body, "context"), parse_tools(body.get("tools", []))
+		actions = _actions(body)
 		if text is None or body.get("provider") not in PROVIDERS:
 			raise ValueError("text or provider")
 	except ValueError:
@@ -180,7 +195,7 @@ async def fit(body: Body) -> Body:
 	found = await _model(model, None, provider_for(body["provider"]))
 	if "code" in found:
 		return {"code": found["code"]}
-	room = _budget(found, text, turn_note(text, context=context), tools)
+	room = _budget(found, text, _with_actions(turn_note(text, context=context), actions), tools)
 	return {"fits": room.fits, "needed": room.needed, "window": room.window}
 
 
@@ -194,7 +209,7 @@ async def start_turn(asked: Body, send: Send) -> Body:
 	model = await _model(start.model, start.effort, provider)
 	if "code" in model:
 		return model
-	note = turn_note(start.text, session_id=start.session_id, context=start.context)
+	note = _with_actions(turn_note(start.text, session_id=start.session_id, context=start.context), start.actions)
 	parts: list[str] = []
 	end: ProviderEvent | None = None
 	room = _budget(model, start.text, note, start.tools)

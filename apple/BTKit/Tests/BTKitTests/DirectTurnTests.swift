@@ -27,6 +27,8 @@ final class FakeHub {
     /// Answers the next request of this type with an error of this code.
     var refuse: (type: String, code: String)?
     var version = 2
+    /// On every ticket and status.
+    var actions: [JSONValue]?
     /// Answers to `sync`, in order. Once they run out, there is nothing new.
     var pages: [JSONValue] = []
     var syncs: [JSONValue] = []
@@ -164,7 +166,7 @@ final class FakeHub {
             let key = byRequest ? row!.value.key : string("branch_id").isEmpty ? activeKey(session) : key(session, string("branch_id"))
             guard let turns = history[key] else { return error("not_found") }
             return ["type": "status", "session_id": .string(session), "branch_id": .string(branch(key)), "revision": .number(Double(turns.count)),
-                    "ticket": row.map { .object(ticket($0.value)) } ?? .null,
+                    "actions": actions.map(JSONValue.array) ?? .null, "ticket": row.map { .object(ticket($0.value)) } ?? .null,
                     "receipt": row.flatMap { $0.value.state == "running" ? nil : .object(receipt($0.key)) } ?? .null]
         case "read":
             guard let row = rows[string("turn_id")], row.state == "running" else { return error("conflict") }
@@ -192,7 +194,7 @@ final class FakeHub {
     }
 
     private func ticket(_ row: Row) -> [String: JSONValue] {
-        row.ticket.merging(["type": "ticket", "state": .string(row.state)]) { $1 }
+        row.ticket.merging(["type": "ticket", "state": .string(row.state), "actions": actions.map(JSONValue.array) ?? .null]) { $1 }
     }
 
     private func receipt(_ id: String) -> [String: JSONValue] {
@@ -274,7 +276,8 @@ final class FakeRuntime: DirectRuntime {
     }
 
     var onFit: (() async -> Void)?
-    func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit { await onFit?(); return fit }
+    var fitted: [String: JSONValue]?
+    func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit { fitted = body; await onFit?(); return fit }
 
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, any Error> {
         bodies.append(body)
@@ -356,6 +359,18 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     private var hub: FakeHub { setup.hub }
     private var provider: FakeRuntime { setup.provider }
 
+    @Test func theModelHearsWhatBTAlreadyDid() async throws {
+        let direct = try await setup.connected()
+        hub.history["s-1"] = [("user", "Hi"), ("bt", "Hello")]
+        let done: JSONValue = ["id": "a-1", "kind": "ledger", "summary": "Move Gym", "state": "succeeded", "outcome": .null, "branch_id": "b-1"]
+        hub.actions = [done]
+        #expect(try await direct.place(in: "s-1").actions == [done])
+        var measured: JSONValue?
+        provider.onFit = { [provider] in measured = provider.fitted?["actions"] }
+        try await direct.send(sessionID: "s-1", revision: 2, choice: setup.claude, text: "Again", actions: [done])
+        #expect(measured == [done] && provider.bodies.first?["actions"] == [done])
+    }
+
     @Test func framesMatchTheSharedFixture() throws {
         struct Fixture: Decodable { struct Exchange: Decodable { let name: String, send: JSONValue, receive: JSONValue }; let exchanges: [Exchange] }
         let root = URL(fileURLWithPath: #filePath).pathComponents.dropLast(5).joined(separator: "/")
@@ -397,7 +412,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
             case "unsupported version":
                 // Sent in the asker's version, so an app of any version can read why.
                 #expect(reply == .error(DirectRefusal(code: "unsupported_version", message: "This server speaks version 2.")))
-            case "busy": #expect(reply == .error(DirectRefusal(code: "busy", message: "Another reply is still open in this conversation.")))
+            case "busy": #expect(reply == .error(DirectRefusal(code: "busy", message: "Another reply is still open in this conversation.", revision: 1)))
             default: break
             }
         }

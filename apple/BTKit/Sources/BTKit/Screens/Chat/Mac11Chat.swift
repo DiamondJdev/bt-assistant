@@ -79,6 +79,7 @@ struct Mac11Chat: View {
                 send: { Task { await chat.send() } }
             )
             ComposerTray(chat: chat, router: router)
+            if let inbox = store.inbox, chat.selectedSessionID != nil { DelegateButton(inbox: inbox, chat: chat) }
         }
         .padding(.horizontal, 32)
         .padding(.bottom, 16)
@@ -261,7 +262,7 @@ struct ChatMessages: View {
             ScrollView { thread }
                 // Not a bottom scroll anchor, which would also push a short thread down.
                 .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: [chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last]) {
+                .onChange(of: [chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last, store.inbox?.jobs.last { $0.sessionID == chat.selectedSessionID }?.id]) {
                     BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
         }
@@ -290,6 +291,7 @@ struct ChatMessages: View {
                 if shows { ChatBubble(text: text, isOwner: false, note: nil) }
             }
             ForEach(chat.serverRequests.filter { store.inbox?.holds($0.id) != true }) { ChatRequestCard(request: $0, chat: chat) }
+            if let inbox = store.inbox { ChatJobs(store: store, inbox: inbox, chat: chat) }
             problems
             Color.clear.frame(height: 1).id("bottom")
         }

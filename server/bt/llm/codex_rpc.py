@@ -51,15 +51,17 @@ class ThreadSink(Protocol):
 _DISABLED_FEATURES = ("plugins", "browser_use", "computer_use", "image_generation")
 
 
-# A Mac turn gets only the tools the app offers, and Codex runs commands that only read files without asking.
+# A Mac turn or a delegated job gets only the tools BT offers it, and Codex runs commands that only read files
+# without asking.
 _DIRECT_DISABLED = ("shell_tool", "unified_exec", "apps", "view_image", "goals", "hooks", "in_app_browser")
 
 
-def default_argv() -> list[str]:
+def default_argv(locked: bool = False) -> list[str]:
+	locked = locked or get_config().direct
 	argv = [get_config().codex_bin, "app-server", "-c", "thread_unload_delay_secs=0"]
-	for feature in _DISABLED_FEATURES + (_DIRECT_DISABLED if get_config().direct else ()):
+	for feature in _DISABLED_FEATURES + (_DIRECT_DISABLED if locked else ()):
 		argv += ["-c", f"features.{feature}=false"]
-	if get_config().direct:
+	if locked:
 		argv += ["-c", "agents.enabled=false"]  # the multi_agent feature no longer turns sub-agents off
 	return argv
 
@@ -75,10 +77,10 @@ def _bt_version() -> str:
 _CHILD_STRIPPED = (*_API_KEY_VARS, "CODEX_API_KEY")
 
 
-def child_env() -> dict[str, str]:
+def child_env(locked: bool = False) -> dict[str, str]:
 	env = {k: v for k, v in os.environ.items() if k not in _CHILD_STRIPPED}
 	env["CODEX_HOME"] = get_config().codex_home
-	if get_config().direct:
+	if locked or get_config().direct:
 		env["HOME"] = get_config().codex_home  # Codex also reads skills from the real one
 	return env
 
@@ -89,7 +91,9 @@ class AppServer:
 		argv_factory: Callable[[], list[str]] = default_argv,
 		timeout_secs: float = 30.0,
 		tap: Callable[[str, dict], None] | None = None,
+		locked: bool = False,
 	):
+		self._locked = locked
 		self._argv_factory = argv_factory
 		self._timeout = timeout_secs
 		self._tap = tap
@@ -118,7 +122,7 @@ class AppServer:
 					stdin=asyncio.subprocess.PIPE,
 					stdout=asyncio.subprocess.PIPE,
 					stderr=asyncio.subprocess.PIPE,
-					env=child_env(),
+					env=child_env(self._locked),
 					limit=_LINE_LIMIT,
 				)
 			except OSError as exc:
