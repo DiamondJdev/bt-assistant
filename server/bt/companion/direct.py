@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, suppress
@@ -17,10 +18,10 @@ from bt.llm.claude import ClaudeProvider
 from bt.llm.codex import CodexProvider
 from bt.llm.codex_login import CODEX_LOGIN
 from bt.llm.codex_rpc import AppServerGone, RpcError
-from bt.llm.handoff import handoff_preamble
+from bt.llm.handoff import HANDOFF_BYTES, READ_TOOL, Budget, budget, handoff_preamble
 from bt.llm.provider import Conversation, Failure, Provider, ProviderEvent, Session, TextDelta, TurnEnd, TurnInput, TurnIO
 from bt.llm.status import STATUS
-from bt.personality.system_prompt import turn_note
+from bt.personality.system_prompt import render_system_prompt, turn_note
 
 log = logging.getLogger("bt.companion")
 
@@ -91,12 +92,22 @@ class _Start:
 	provider: str
 	session_id: str
 	text: str
-	preamble: str | None
+	unseen: tuple[Any, ...]  # the turns before the message that the session hasn't read, as far as the ticket has them
+	revision: int
+	seen: int
 	resume_ref: str | None
 	model: str | None
 	effort: str | None
 	context: str | None
 	tools: tuple[Body, ...]
+
+	def preamble(self, limit_bytes: int | None) -> str | None:
+		return handoff_preamble(
+			self.unseen, first=self.seen == 0, start=self.revision - len(self.unseen),
+			omitted=self.revision - 1 - self.seen - len(self.unseen),
+			limit_bytes=HANDOFF_BYTES if limit_bytes is None else limit_bytes,
+			reader=any(tool["function"]["name"] == READ_TOOL for tool in self.tools),
+		)
 
 
 def _optional(body: Body, name: str) -> str | None:
@@ -122,10 +133,9 @@ def _parse(body: Body) -> _Start:
 	if history[-1]["role"] != "user" or not history[-1]["text"].strip():
 		raise ValueError("history")
 	# `revision` is the new message's position; the session has already read up to `seen`.
-	unseen = [SimpleNamespace(**item) for item in history[-(revision - seen):-1]]
-	preamble = handoff_preamble(unseen, first=seen == 0, start=revision - len(unseen), reader=False)
+	unseen = tuple(SimpleNamespace(role=item["role"], text=item["text"]) for item in history[-(revision - seen):-1])
 	return _Start(
-		provider, session_id, history[-1]["text"], preamble,
+		provider, session_id, history[-1]["text"], unseen, revision, seen,
 		_optional(body, "resume_ref"), _optional(body, "model"), _optional(body, "effort"), _optional(body, "context"),
 		parse_tools(body.get("tools", [])),
 	)
@@ -136,22 +146,42 @@ def _failed(code: str, message: str | None = None, reset_at: float | None = None
 	return {"status": "failed", "code": code} | {k: v for k, v in extra.items() if v is not None}
 
 
-async def _refusal(asked: _Start, provider: Provider) -> Body | None:
-	"""Why this turn can't be sent, found out before anything is."""
+async def _model(name: str | None, effort: str | None, provider: Provider) -> Body:
+	"""The model a turn would use, or a body with the `code` that says why it can't be sent."""
 	status = await provider.status()
 	if status.status == "error":
 		return _failed("auth" if status.installed and not status.signed_in else "unavailable", status.message)
-	if asked.model is None and asked.effort is None:
-		return None
+	if name is None and effort is None:
+		return {"context": None}  # the CLI's own default, whatever that is
 	found = await capabilities.models(provider, status)
 	if found is None:
 		return _failed("unavailable", "Could not check which models are available.")
-	model = next((m for m in found if (m.id == asked.model if asked.model else m.default)), None)
+	model = next((m for m in found if (m.id == name if name else m.default)), None)
 	if model is None:
 		return _failed("unsupported_model")
-	if asked.effort is not None and asked.effort not in (model.efforts or ()):
+	if effort is not None and effort not in (model.efforts or ()):
 		return _failed("unsupported_effort")
-	return None
+	return {"context": model.context}
+
+
+def _budget(model: Body, text: str, note: str, tools: tuple[Body, ...]) -> Budget:
+	return budget(model.get("context"), render_system_prompt(surface="text"), json.dumps(tools), text, note)
+
+
+async def fit(body: Body) -> Body:
+	"""Whether a message fits its model, asked before Firefly stores it. History doesn't count: it gives way."""
+	try:
+		text, model = _optional(body, "text"), _optional(body, "model")
+		context, tools = _optional(body, "context"), parse_tools(body.get("tools", []))
+		if text is None or body.get("provider") not in PROVIDERS:
+			raise ValueError("text or provider")
+	except ValueError:
+		return {"code": "invalid"}
+	found = await _model(model, None, provider_for(body["provider"]))
+	if "code" in found:
+		return {"code": found["code"]}
+	room = _budget(found, text, turn_note(text, context=context), tools)
+	return {"fits": room.fits, "needed": room.needed, "window": room.window}
 
 
 async def start_turn(asked: Body, send: Send) -> Body:
@@ -161,12 +191,14 @@ async def start_turn(asked: Body, send: Send) -> Body:
 	except ValueError:
 		return _failed("invalid")
 	provider = provider_for(start.provider)
-	if refusal := await _refusal(start, provider):
-		return refusal
+	model = await _model(start.model, start.effort, provider)
+	if "code" in model:
+		return model
 	note = turn_note(start.text, session_id=start.session_id, context=start.context)
 	parts: list[str] = []
 	end: ProviderEvent | None = None
-	turn = TurnInput(start.text, note, [], start.preamble)
+	room = _budget(model, start.text, note, start.tools)
+	turn = TurnInput(start.text, note, [], start.preamble(room.history_bytes))
 	async with turn_tools(asked["id"], start.tools, send, listen=start.provider == "codex") as tools:
 		conv = Conversation(
 			start.session_id, None, tools.declared, model=start.model, effort=start.effort, tool_server=tools.server,

@@ -6,6 +6,7 @@
     {"name": "start", "send": {"v": 1, "type": "start", "id": "t1", "body": {}}, "receive": [{"v": 1, "type": "ended", "id": "t1", "body": {"status": "failed", "code": "invalid"}}]},
     {"name": "interrupt after the end", "send": {"v": 1, "type": "interrupt", "id": "t1", "body": {}}, "receive": []},
     {"name": "sign-in", "send": {"v": 1, "type": "auth", "id": "a1", "body": {}}, "receive": [{"v": 1, "type": "error", "id": "a1", "body": {"code": "unsupported"}}]},
+    {"name": "fit", "send": {"v": 1, "type": "fit", "id": "f1", "body": {}}, "receive": [{"v": 1, "type": "error", "id": "f1", "body": {"code": "invalid"}}]},
     {"name": "tool result nobody waits for", "send": {"v": 1, "type": "tool_result", "id": "c1", "body": {"ok": true, "content": "none"}}, "receive": []},
     {"name": "shutdown", "send": {"v": 1, "type": "shutdown", "id": "x", "body": {}}, "receive": []}
   ],
@@ -24,6 +25,7 @@
         {"limit_id": "codex", "window": "secondary", "window_minutes": 10080, "used_percent": null, "resets_at": null, "source": "session", "checked_at": 1900000000.0, "status": "current"}
       ]
     }}},
+    "fit": {"v": 1, "type": "fit", "id": "f1", "body": {"fits": false, "needed": 130000, "window": 128000}},
     "auth": {"v": 1, "type": "auth", "id": "a1", "body": {"login_id": "l1", "user_code": "WXYZ-1234", "verification_url": "https://auth.example.invalid/device", "state": "pending", "message": null}}
   },
   "later": [

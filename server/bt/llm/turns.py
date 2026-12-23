@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -12,7 +13,7 @@ from dataclasses import dataclass, replace
 from bt.approvals import APPROVALS
 from bt.config import get_config
 from bt.llm import sessions
-from bt.llm.handoff import handoff_preamble
+from bt.llm.handoff import HANDOFF_BYTES, Budget, budget, handoff_preamble
 from bt.llm.provider import (
 	BothUnavailable,
 	Conversation,
@@ -27,7 +28,8 @@ from bt.llm.provider import (
 	TurnIO,
 )
 from bt.llm.status import STATUS
-from bt.personality.system_prompt import recent_user_text, turn_note
+from bt.personality.system_prompt import recent_user_text, render_system_prompt, turn_note
+from bt.tools.registry import specs
 from bt.transcript.store import TranscriptStore, get_store
 
 
@@ -37,6 +39,8 @@ INTERRUPT_DRAIN_SECS = 5
 # Failures that can mean a stale resume ref; limits and sign-in are not.
 RETRY_KINDS = ("crashed", "other")
 PREAMBLE_TURNS = 10_000
+HISTORY_TURNS = 50
+TOO_LARGE = "This message is too large: it needs about {needed:,} tokens and the model holds {window:,}. Send a shorter one."
 SWITCHABLE = ("claude", "codex")
 # Failures still there next turn move the conversation; a crash or empty reply falls back once.
 STICKY_KINDS = ("usage_limit", "auth")
@@ -127,15 +131,26 @@ def _user_turns(history: list) -> int:
 	return sum(1 for m in history if m.get("role") == "user")
 
 
-# Stores the user turn, loads history and builds the turn note.
+# What a turn must carry, against what a model holds. A turn here doesn't name its model, so the window is the default one.
+def _budget(conv: Conversation, text: str, note: str) -> Budget:
+	tools = conv.client_tools + tuple({"name": s.name, "description": s.description, "parameters": s.properties} for s in specs())
+	return budget(None, render_system_prompt(surface="text"), json.dumps(tools), text, note)
+
+
+# Loads history, builds the turn note and stores the user turn, unless it is too large to send.
 async def prepare_turn(
-	session_id: str, text: str, context: str | None, *, store: TranscriptStore | None = None
+	session_id: str, text: str, context: str | None, *, store: TranscriptStore | None = None,
+	conv: Conversation | None = None,
 ) -> TurnInput:
 	store = store or get_store()
-	user = await asyncio.to_thread(store.add_turn, session_id, "user", text, input_mode="text", context=context)
-	history = await asyncio.to_thread(store.as_chat_messages, session_id)
+	earlier = await asyncio.to_thread(store.as_chat_messages, session_id, HISTORY_TURNS - 1)
+	history = [*earlier, {"role": "user", "content": text}]
 	note = turn_note(recent_user_text(history), session_id=session_id, turns=_user_turns(history), context=context)
-	return TurnInput(text, note, history, turn_id=user.id)
+	room = _budget(conv or Conversation(session_id, None), text, note)
+	if not room.fits and not get_config().local:
+		raise TurnFailed(Failure("too_large", TOO_LARGE.format(needed=room.needed, window=room.window), False))
+	user = await asyncio.to_thread(store.add_turn, session_id, "user", text, input_mode="text", context=context)
+	return TurnInput(text, note, history, turn_id=user.id, history_bytes=room.history_bytes)
 
 
 # Answers through the conversation's live session, stores the reply and moves the provider's marker.
@@ -158,7 +173,7 @@ async def answer_turn(
 			await asyncio.to_thread(store.set_conversation_provider, session_id, provider, None)
 	stored, _ = await asyncio.to_thread(store.conversation_provider, session_id)
 	key, sticky = choose(stored, provider, text)
-	turn = await prepare_turn(session_id, text, context, store=store)
+	turn = await prepare_turn(session_id, text, context, store=store, conv=conv)
 	if io.telemetry:
 		io.telemetry.history_turns = len(turn.history)
 	manager = sessions.SESSIONS
@@ -242,7 +257,7 @@ async def _attempt(
 	sid = conv.session_id
 	manager = sessions.SESSIONS
 	session, resumed = await _open(conv, key, store)
-	turn = replace(turn, preamble=await _handoff(store, sid, key))
+	turn = replace(turn, preamble=await _handoff(store, sid, key, turn.history_bytes))
 	streamed = False
 
 	async def seen(chunk: str) -> None:
@@ -261,7 +276,7 @@ async def _attempt(
 			log.warning("resumed session failed, retrying fresh error_type=%s", exc.failure.kind)
 			await manager.discard(sid, forget_ref=True, store=store)
 			session, _ = await _open(conv, key, store)
-			turn = replace(turn, preamble=await _handoff(store, sid, key))
+			turn = replace(turn, preamble=await _handoff(store, sid, key, turn.history_bytes))
 			return await run_turn(session, key, turn, io, seen), session
 	except TurnFailed as exc:
 		# Output means the provider took the message; don't hand it the same message again.
@@ -294,7 +309,9 @@ async def _save_ref(store: TranscriptStore, session_id: str, key: str, ref: str 
 
 
 # The turns this provider has not seen, before the new message. Ollama gets its history another way.
-async def _handoff(store: TranscriptStore, session_id: str, key: str) -> str | None:
+async def _handoff(
+	store: TranscriptStore, session_id: str, key: str, limit_bytes: int = HANDOFF_BYTES
+) -> str | None:
 	if get_config().local:
 		return None
 	seen = await asyncio.to_thread(store.seen_turn, session_id, key)
@@ -303,4 +320,6 @@ async def _handoff(store: TranscriptStore, session_id: str, key: str) -> str | N
 	if len(unseen) < 2:
 		return None
 	start = await asyncio.to_thread(store.turn_position, session_id, unseen[0].id)
-	return handoff_preamble(unseen[:-1], first=seen is None, start=start or 1, reader=get_config().tools_enabled)
+	return handoff_preamble(
+		unseen[:-1], first=seen is None, start=start or 1, limit_bytes=limit_bytes, reader=get_config().tools_enabled
+	)

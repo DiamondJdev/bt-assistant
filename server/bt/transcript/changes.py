@@ -12,7 +12,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-MAIN_BRANCH = "main"  # every conversation's first branch
+from bt.transcript import branches
+from bt.transcript.branches import MAIN_BRANCH
+
 PAGE = 200
 
 SCHEMA = """
@@ -50,8 +52,8 @@ def branch_key(session_id: str, branch_id: str = MAIN_BRANCH) -> str:
 
 def _load_branch(conn: sqlite3.Connection, key: str) -> dict[str, Any]:
 	session_id, _, branch_id = key.rpartition("/")
-	count = conn.execute("SELECT COUNT(*) FROM turns WHERE session_id = ?", (session_id,)).fetchone()[0]
-	return {"session_id": session_id, "branch_id": branch_id, "revision": count}
+	revision = branches.revision(conn, session_id, branch_id)
+	return {"session_id": session_id, "branch_id": branch_id, "revision": revision}
 
 
 # Leaves out the queued arguments, which stay on the server.
@@ -111,11 +113,16 @@ def open_feed(conn: sqlite3.Connection) -> None:
 	conn.execute("UPDATE feed SET epoch = ? WHERE epoch IS NULL", (str(uuid.uuid4()),))
 	missed = conn.execute(
 		"""SELECT o.kind, o.id, o.revision FROM (
-			SELECT 'branch' AS kind, s.id || '/' || ? AS id, COUNT(t.id) AS revision, s.started_at AS made
-			FROM sessions s LEFT JOIN turns t ON t.session_id = s.id GROUP BY s.id
+			SELECT 'branch' AS kind, s.id || '/' || ?1 AS id, COUNT(t.id) AS revision, s.started_at AS made
+			FROM sessions s LEFT JOIN turns t ON t.session_id = s.id AND t.branch_id = ?1 GROUP BY s.id
 			UNION ALL SELECT 'request', id, CASE status WHEN 'pending' THEN 1 ELSE 2 END, created_at FROM requests
 		) o LEFT JOIN changes c ON c.kind = o.kind AND c.object_id = o.id
 		WHERE c.revision IS NOT o.revision ORDER BY o.made""", (MAIN_BRANCH,),
 	).fetchall()
 	for kind, object_id, revision in missed:
 		record(conn, kind, object_id, revision)
+	for session_id, branch_id in conn.execute("SELECT session_id, branch_id FROM branches ORDER BY created_at").fetchall():
+		key, revision = branch_key(session_id, branch_id), branches.revision(conn, session_id, branch_id)
+		held = conn.execute("SELECT revision FROM changes WHERE kind = 'branch' AND object_id = ?", (key,)).fetchone()
+		if held != (revision,):
+			record(conn, "branch", key, revision)

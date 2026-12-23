@@ -6,11 +6,14 @@ import Testing
 /// finish answers as the first did, and one that differs is a conflict.
 @MainActor
 final class FakeHub {
-    struct Row { var ticket: [String: JSONValue]; let profile, request, session, text: String; let revision: Int
+    struct Row { var ticket: [String: JSONValue]; let profile, request, session, text: String; let revision: Int; let key: String
         var state = "running", reply: String?, ref: String?, final: Int? }
 
     var history: [String: [(role: String, text: String)]] = [:]
+    /// Branches other than main, whose paths are in `history` under `key(session, branch)`.
+    var forks: [String: (parent: String, at: Int)] = [:]
     var rows: [String: Row] = [:]
+    var commands: [String: String] = [:]
     var received: [String] = []
     var isUp = true
     /// Acts on the next request of this type, then loses the connection instead of answering.
@@ -31,6 +34,30 @@ final class FakeHub {
     var pushAfterSync: JSONValue?
     private(set) var sockets: [FakeSocket] = []
     private(set) var urls: [URL] = []
+
+    func key(_ session: String, _ branch: String) -> String { branch == "main" ? session : "\(session)#\(branch)" }
+    func branch(_ key: String) -> String { key.split(separator: "#").dropFirst().first.map(String.init) ?? "main" }
+    /// The branch the last message went to.
+    func activeKey(_ session: String) -> String {
+        rows.filter { $0.value.session == session }.max { $0.key.localizedStandardCompare($1.key) == .orderedAscending }?.value.key ?? session
+    }
+    /// A turn a branch inherited keeps its id.
+    func turnID(_ key: String, _ index: Int) -> String {
+        guard let fork = forks[key], index < fork.at else { return "\(key)-\(index)" }
+        return turnID(fork.parent, index)
+    }
+    func turns(_ key: String) -> [ChatTurn] {
+        history[key, default: []].enumerated().map { index, turn in
+            let last = index == 0 ? nil : turnID(key, index - 1)
+            let others = forks.filter { ($0.value.at == 0 ? nil : turnID($0.value.parent, $0.value.at - 1)) == last }.keys.sorted().map(branch)
+            let origin = last.map { branch(String($0[..<$0.lastIndex(of: "-")!])) } ?? "main"
+            let id = turnID(key, index)
+            return ChatTurn(
+                id: id, ts: 1, role: turn.role, text: turn.text, compute: turn.role == "bt" ? "claude" : nil,
+                branchID: branch(String(id[..<id.lastIndex(of: "-")!])), alternatives: others.isEmpty ? [] : [origin] + others
+            )
+        }
+    }
 
     func count(_ type: String) -> Int { received.count { $0 == type } }
 
@@ -83,22 +110,31 @@ final class FakeHub {
             if !pages.isEmpty, case .object(let page) = pages.removeFirst() { return page }
             return ["type": "changes", "live": false, "epoch": asked["epoch"]!, "seq": asked["after"]!, "reset": false, "more": false, "entries": []]
         case "begin":
-            guard string("branch_id") == "main" else { return error("not_found") }
             if let known = rows.values.first(where: { $0.profile == socket.profile && $0.request == string("request_id") }) {
                 return known.text == string("text") ? ticket(known) : error("conflict")
             }
             let session = string("session_id").isEmpty ? "s-\(history.count + 1)" : string("session_id")
+            var key = key(session, string("branch_id"))
+            guard key == session || history[key] != nil else { return error("not_found") }
             if rows.values.contains(where: { $0.session == session && $0.state == "running" }) { return error("busy") }
-            guard asked["revision"] == .number(Double(history[session, default: []].count)) else { return error("conflict") }
-            history[session, default: []].append(("user", string("text")))
+            if case .object(let fork)? = asked["fork"], case .number(let at)? = asked["revision"] {
+                let expected = at == 0 ? JSONValue.null : .string(turnID(key, Int(at) - 1))
+                guard fork["turn_id"] == expected, Int(at) < history[key, default: []].count else { return error("not_found") }
+                let made = self.key(session, "b-\(forks.count + 1)")
+                forks[made] = (key, Int(at))
+                history[made] = Array(history[key]!.prefix(Int(at)))
+                key = made
+            }
+            guard asked["revision"] == .number(Double(history[key, default: []].count)) else { return error("conflict") }
+            history[key, default: []].append(("user", string("text")))
             let turn = "turn-\(rows.count + 1)"
-            let earlier = rows.values.filter { $0.session == session && $0.ref != nil }.max { $0.final! < $1.final! }
+            let earlier = rows.values.filter { $0.key == key && $0.ref != nil }.max { $0.final! < $1.final! }
             rows[turn] = Row(ticket: [
-                "turn_id": .string(turn), "session_id": .string(session), "branch_id": "main", "revision": .number(Double(history[session]!.count)),
+                "turn_id": .string(turn), "session_id": .string(session), "branch_id": .string(branch(key)), "revision": .number(Double(history[key]!.count)),
                 "provider": .string(string("provider")),
-                "history": .array(history[session]!.map { ["role": .string($0.role), "text": .string($0.text)] }),
+                "history": .array(history[key]!.map { ["role": .string($0.role), "text": .string($0.text)] }),
                 "resume_ref": earlier?.ref.map(JSONValue.string) ?? .null, "seen_revision": .number(Double(earlier?.final ?? 0)),
-            ], profile: socket.profile, request: string("request_id"), session: session, text: string("text"), revision: history[session]!.count)
+            ], profile: socket.profile, request: string("request_id"), session: session, text: string("text"), revision: history[key]!.count, key: key)
             return ticket(rows[turn]!)
         case "finish", "cancel":
             let id = string("turn_id")
@@ -113,21 +149,41 @@ final class FakeHub {
             if type == "finish" {
                 guard asked["revision"] == .number(Double(row.revision)) else { return error("conflict") }
                 (row.state, row.reply, row.ref) = (string("status"), string("text"), ref)
-                if row.state == "completed" { history[row.session]!.append(("bt", row.reply!)) }
+                if row.state == "completed" { history[row.key]!.append(("bt", row.reply!)) }
             } else { row.state = "cancelled" }
-            row.final = history[row.session]!.count
+            row.final = history[row.key]!.count
             rows[id] = row
             return receipt(id)
         case "status":
             let byRequest = !string("request_id").isEmpty
             let row = rows.first { $0.value.profile == socket.profile
                 && (byRequest ? $0.value.request == string("request_id") : $0.value.session == string("session_id") && $0.value.state == "running") }
-            guard let session = row?.value.session ?? (byRequest ? nil : string("session_id")), let turns = history[session] else { return error("not_found") }
-            return ["type": "status", "session_id": .string(session), "branch_id": "main", "revision": .number(Double(turns.count)),
+            guard let session = row?.value.session ?? (byRequest ? nil : string("session_id")) else { return error("not_found") }
+            let key = byRequest ? row!.value.key : string("branch_id").isEmpty ? activeKey(session) : key(session, string("branch_id"))
+            guard let turns = history[key] else { return error("not_found") }
+            return ["type": "status", "session_id": .string(session), "branch_id": .string(branch(key)), "revision": .number(Double(turns.count)),
                     "ticket": row.map { .object(ticket($0.value)) } ?? .null,
                     "receipt": row.flatMap { $0.value.state == "running" ? nil : .object(receipt($0.key)) } ?? .null]
+        case "read":
+            guard let row = rows[string("turn_id")], row.state == "running" else { return error("conflict") }
+            return ["type": "read", "turn_id": asked["turn_id"]!, "text": .string("read \(branch(row.key))")]
+        case "command":
+            guard case .object(let args)? = asked["args"], case .string(let session)? = args["session_id"], case .string(let branch)? = args["branch_id"],
+                  case .string(let turn)? = args["turn_id"] else { return error("invalid") }
+            let key = key(session, branch), id = string("request_id")
+            guard let at = turns(key).firstIndex(where: { $0.id == turn }) else { return error("not_found") }
+            if commands[id] == nil {
+                commands[id] = "copy-\(commands.count + 1)"
+                history[commands[id]!] = Array(history[key]!.prefix(at + 1))
+            }
+            return commandReceipt(id)
+        case "command_status": return commands[string("request_id")] == nil ? error("not_found") : commandReceipt(string("request_id"))
         default: return error("invalid")
         }
+    }
+
+    private func commandReceipt(_ id: String) -> [String: JSONValue] {
+        ["type": "command_receipt", "request_id": .string(id), "name": "fork_conversation", "result": ["session_id": .string(commands[id]!)]]
     }
 
     private func ticket(_ row: Row) -> [String: JSONValue] {
@@ -136,7 +192,7 @@ final class FakeHub {
 
     private func receipt(_ id: String) -> [String: JSONValue] {
         let row = rows[id]!
-        return ["type": "receipt", "turn_id": .string(id), "session_id": .string(row.session), "branch_id": "main", "status": .string(row.state),
+        return ["type": "receipt", "turn_id": .string(id), "session_id": .string(row.session), "branch_id": .string(branch(row.key)), "status": .string(row.state),
                 "revision": .number(Double(row.final!))]
     }
 }
@@ -187,6 +243,8 @@ final class FakeRuntime: DirectRuntime {
     var signedOut: Set<String> = []
     var refreshes: [Bool] = []
     var capabilities: ProviderCapabilities?
+    var onReport: (() async -> Void)?
+    var fit = RuntimeFit(fits: true, needed: 1, window: 2)
     var interrupts = 0
     var answers: [String: String] = [:]
     var onStart: (() -> Void)?
@@ -199,6 +257,7 @@ final class FakeRuntime: DirectRuntime {
 
     func report(on provider: String, refresh: Bool) async throws -> RuntimeReport {
         refreshes.append(refresh)
+        await onReport?()
         let ready = ready && !signedOut.contains(provider)
         return RuntimeReport(status: ProviderStatus(
             key: provider, installed: true, version: "1", signedIn: ready, accountLabel: nil, status: !ready ? "error" : limited ? "limited" : "ready",
@@ -208,6 +267,9 @@ final class FakeRuntime: DirectRuntime {
             RuntimeModel(id: "sonnet", name: "Sonnet", isDefault: false, efforts: ["low", "high"], context: nil),
         ] : nil, capabilities: capabilities)
     }
+
+    var onFit: (() async -> Void)?
+    func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit { await onFit?(); return fit }
 
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, any Error> {
         bodies.append(body)
@@ -295,6 +357,10 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: URL(fileURLWithPath: root + "/server/tests/fixtures/direct/v2.json")))
         let ours: [String: DirectRequest] = [
             "hello": .hello(profileID: "mac-dev-1"),
+            "begin a branch": .begin(
+                sessionID: "session-1", branchID: "main", requestID: "req-6", revision: 0, provider: "claude", text: "Hello again", fork: DirectFork(turnID: nil)
+            ),
+            "read": .read(turnID: "turn-3", at: 1, count: 1, textOffset: 0), "status of a branch": .sessionStatus(sessionID: "session-1", branchID: "main"),
             "begin a new conversation": .begin(sessionID: "", branchID: "main", requestID: "req-1", revision: 0, provider: "claude", text: "Hello"),
             "finish": .finish(turnID: "turn-1", revision: 1, status: "completed", text: "Hi there", nativeRef: "native-1"),
             "cancel": .cancel(turnID: "turn-2"), "status of a request": .requestStatus(requestID: "req-1"),
@@ -312,11 +378,15 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
                 guard case .ticket(let ticket) = reply else { Issue.record("not a ticket"); break }
                 #expect(ticket.branchID == "main" && ticket.resumeRef == "native-1" && ticket.seenRevision == 2 && ticket.history.count == 3)
             case "finish", "cancel": if case .receipt = reply {} else { Issue.record("not a receipt") }
-            case "status of a request", "status of a conversation": if case .status = reply {} else { Issue.record("not a status") }
+            case "begin a branch":
+                guard case .ticket(let ticket) = reply else { Issue.record("not a ticket"); break }
+                #expect(ticket.branchID == "branch-2" && ticket.revision == 1 && ticket.resumeRef == nil)
+            case "read": #expect(reply == .read("[message 1] Pilot: Hello again\n(This is the start of the conversation.)"))
+            case "status of a request", "status of a conversation", "status of a branch": if case .status = reply {} else { Issue.record("not a status") }
             case "first sync":
                 guard case .changes(let page) = reply else { Issue.record("not changes"); break }
-                #expect(page.epoch == "epoch-1" && page.seq == 3 && page.reset && !page.more && !page.live)
-                #expect(page.entries.map(\.id) == ["session-1/main"] && page.entries.first?.revision == 3)
+                #expect(page.epoch == "epoch-1" && page.seq == 4 && page.reset && !page.more && !page.live)
+                #expect(page.entries.map(\.id) == ["session-1/main", "session-1/branch-2"] && page.entries.first?.revision == 3)
             case "command", "status of a command":
                 #expect(reply == .commandReceipt(DirectCommandReceipt(requestID: "cmd-1", name: "example", result: ["noted": "Hi"])))
             case "unsupported version":
@@ -474,7 +544,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         let second = try await setup.connected()
         try await eventually { setup.pending == nil }
         #expect(provider.starts == 0 && hub.rows.values.allSatisfy { $0.state == "cancelled" })
-        #expect(setup.settled == [reserved ? .closed(sessionID: "s-1") : .neverSent(sessionID: "", text: "Hi")])
+        #expect(setup.settled == [reserved ? .closed(sessionID: "s-1") : .neverSent(sessionID: "", text: "Hi", edit: nil)])
         _ = second
     }
 
@@ -575,7 +645,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     @Test func aChangedConversationKeepsNothingPending() async throws {
         hub.history["s-1"] = [("user", "x"), ("bt", "y"), ("user", "z")]
         let turns = try await setup.connected()
-        #expect(try await turns.revision(of: "s-1") == 3)
+        #expect(try await turns.place(in: "s-1").revision == 3)
         await #expect(throws: DirectTurnCoordinator.Failure.changed) {
             try await turns.send(sessionID: "s-1", revision: 2, choice: setup.claude, text: "Hi")
         }

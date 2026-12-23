@@ -292,6 +292,12 @@ public struct ChatTurn: Decodable, Identifiable, Equatable, Sendable {
     public let role: String
     public let text: String
     public let compute: String?
+    /// The branch it was written on. Nil until the server has sent it.
+    public var branchID: String? = nil
+    /// The branch of every version of this turn, oldest first. Empty when there is only this one.
+    public var alternatives: [String]? = nil
+
+    private enum CodingKeys: String, CodingKey { case id, ts, role, text, compute, branchID = "branchId", alternatives }
 }
 
 /// URLs for one server address, such as `https://bt.example.ts.net`.
@@ -331,8 +337,9 @@ public struct ChatEndpoints: Equatable, Sendable {
         url(path: "/requests/\(id)")
     }
 
-    public func historyURL(sessionID: String) -> URL {
-        url(path: "/history", query: [URLQueryItem(name: "session_id", value: sessionID)])
+    public func historyURL(sessionID: String, branchID: String? = nil) -> URL {
+        let branch = branchID.map { [URLQueryItem(name: "branch_id", value: $0)] } ?? []
+        return url(path: "/history", query: [URLQueryItem(name: "session_id", value: sessionID)] + branch)
     }
 
     public func socketURL(sessionID: String?) -> URL {

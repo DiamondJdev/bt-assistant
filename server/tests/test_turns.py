@@ -111,3 +111,19 @@ def test_empty_reply_after_a_tool_reports_output():
     with pytest.raises(TurnFailed) as err:
         asyncio.run(go())
     assert err.value.output
+
+
+def test_a_message_too_large_for_the_model_is_not_stored(monkeypatch):
+    from bt.gateway.chat_ws import failure_reply
+    from bt.llm import handoff, turns
+    from bt.transcript.store import TranscriptStore
+
+    db = TranscriptStore(':memory:')
+    sid = db.new_session()
+    db.add_turn(sid, 'user', 'earlier')
+    monkeypatch.setattr(handoff, 'WINDOW_TOKENS', handoff.OUTPUT_TOKENS + 1)
+    with pytest.raises(TurnFailed) as caught:
+        asyncio.run(turns.answer_turn(sid, 'x' * 9_000, None, Conversation(sid, None), TurnIO(), None, store=db))
+    assert caught.value.failure.kind == 'too_large' and 'shorter' in caught.value.failure.message
+    assert [t.text for t in db.history(sid)] == ['earlier']
+    assert failure_reply(caught.value) == (caught.value.failure.message, {})

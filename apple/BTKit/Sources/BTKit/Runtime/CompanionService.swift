@@ -42,6 +42,10 @@ public actor CompanionService: CodexSignInAPI, DirectRuntime {
         return RuntimeReport(status: try decode(body["provider"] ?? .null), models: known?.models, capabilities: known)
     }
 
+    public func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit {
+        try decode(.object(try await request(.fit, body)))
+    }
+
     /// The turn's frames, tool calls included. Ends after `ended`, and throws if the runtime stops first.
     public func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, Error> {
         try await start()

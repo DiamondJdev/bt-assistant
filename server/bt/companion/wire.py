@@ -17,7 +17,7 @@ VERSION = 1
 MAX_LINE_BYTES = 8 * 1024 * 1024  # the same in CompanionProcess.swift
 MAX_ID_CHARS = 128
 SHUTDOWN_SECONDS = 1.0  # less than the app waits before it sends a signal
-COMMANDS = frozenset({"start", "status", "auth", "tool_result", "interrupt", "shutdown"})
+COMMANDS = frozenset({"start", "status", "auth", "fit", "tool_result", "interrupt", "shutdown"})
 
 Frame = dict[str, Any]
 Send = Callable[..., Awaitable[None]]
@@ -35,11 +35,11 @@ async def start_turn(asked: Frame, send: Send) -> Frame:
 
 
 async def answer(asked: Frame) -> Frame:
-	"""Answer a status or sign-in frame. A body with a `code` is an error."""
+	"""Answer a status, sign-in or fit frame. A body with a `code` is an error."""
 	from bt.companion import direct
 
 	try:
-		return await (direct.status if asked["type"] == "status" else direct.auth)(asked["body"])
+		return await {"status": direct.status, "auth": direct.auth, "fit": direct.fit}[asked["type"]](asked["body"])
 	except Exception as error:
 		log.error("answer failed kind=%s error_type=%s", asked["type"], type(error).__name__)
 		return {"code": "failed"}
@@ -104,7 +104,7 @@ class _Connection:
 				self._cancel(id)
 			case "status" if "provider" not in asked["body"]:
 				await self.send("status", id, active=list(self._turns))
-			case "status" | "auth":
+			case "status" | "auth" | "fit":
 				# These run a CLI, so a turn or an interrupt can't be left waiting behind them.
 				work = asyncio.create_task(self._answer(asked))
 				self._answers.add(work)

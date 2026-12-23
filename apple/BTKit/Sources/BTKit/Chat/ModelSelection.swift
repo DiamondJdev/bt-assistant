@@ -68,6 +68,37 @@ struct SwitchOffer: Equatable {
 extension ChatModel {
     static let directProviders = ["claude", "codex"]
 
+    /// Both subscriptions, in server order, for the composer switch; nil when there is nothing to switch.
+    public var switchOptions: [ProviderStatus]? {
+        // Local mode lists ollama, and every turn goes to it whatever the switch says.
+        if provider == "ollama" || providers.contains(where: { $0.key == "ollama" }) { return nil }
+        let options = providers.filter { ["claude", "codex"].contains($0.key) }
+        return options.count == 2 ? options : nil
+    }
+
+    /// Asks this Mac's runtime who can answer and with which models.
+    /// `refresh` checks each CLI again instead of using its recent status.
+    public func loadLocalProviders(refresh: Bool = false) async {
+        guard let direct else { return }
+        providerLoads += 1
+        let load = providerLoads
+        var overtaken = false
+        for provider in Self.directProviders {
+            let report = await direct.report(on: provider, refresh: refresh)
+            // An answer to an older question must not replace a newer one, or bring back what a sign-out dropped.
+            guard load > shownLoads[provider, default: 0] else {
+                overtaken = true
+                continue
+            }
+            shownLoads[provider] = load
+            runtimes[provider] = report
+        }
+        let found = Self.directProviders.compactMap { runtimes[$0]?.value?.status }
+        if !found.isEmpty { providers = found }
+        // The load that overtook a refresh may show what was known before it. The runtime has the new answer now.
+        if refresh, overtaken { await loadLocalProviders() }
+    }
+
     /// Who answers the next message. The conversation's own provider wins over the owner's usual one.
     var answering: String {
         [provider, selection.provider].compactMap { $0 }.first(where: Self.directProviders.contains) ?? "claude"
@@ -180,6 +211,7 @@ enum ChatText {
         case "focus_get_status": "Checked the focus timer"
         case "focus_get_stats": "Read your focus history"
         case "coding_get_stats", "coding_list_sessions": "Read your coding history"
+        case ConversationReader.name: "Read earlier messages"
         case "roadmap_get": "Read a project's roadmap"
         default: tool
         }

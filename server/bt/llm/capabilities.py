@@ -202,7 +202,9 @@ async def _listed(provider: Subscription, status: ProviderStatus) -> tuple[tuple
 			except Exception as error:
 				log.warning("model list failed provider=%s error_type=%s", provider.key, type(error).__name__)
 				return None, Controls()
-		return _LISTED[key]
+		listed, controls = _LISTED[key]
+	windows = provider.observed.windows  # turns report the size of models whose list doesn't
+	return tuple(replace(m, context=m.context or windows.get(m.native or m.id)) for m in listed), controls
 
 
 async def models(provider: Subscription, status: ProviderStatus) -> tuple[Model, ...] | None:
@@ -219,8 +221,6 @@ async def report(provider: Subscription, status: ProviderStatus, refresh: bool =
 	observed.belongs_to(status.account)
 	listed, controls = await _listed(provider, status)
 	await observed.refresh(force=refresh)
-	if listed is not None:
-		listed = tuple(replace(m, context=m.context or observed.windows.get(m.native or m.id)) for m in listed)
 	cfg = get_config()
 	return Capabilities(
 		"mac" if cfg.direct else "firefly", cfg.profile, provider.key, status.version, listed, controls, observed.usage,
