@@ -324,6 +324,20 @@ async def test_mark_limited_pushes_limited_then_ready_at_reset(monkeypatch):
 
 
 @sync
+async def test_an_error_shows_through_a_stored_limit(monkeypatch):
+	signed_out = ProviderStatus('claude', True, '1', False, None, 'error', message='signed out')
+	statuses = {'claude': signed_out}
+	board, _ = _board(monkeypatch, statuses)
+	reset = time.time() + 60
+	board.mark_limited('claude', reset)
+	assert await board.get('claude') == signed_out
+	statuses['claude'] = _ready('claude')
+	board.invalidate('claude')
+	s = await board.get('claude')
+	assert s.status == 'limited' and s.reset_at == reset
+
+
+@sync
 async def test_past_reset_time_schedules_no_timer(monkeypatch):
 	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
 	board.listen(lambda statuses: None)
