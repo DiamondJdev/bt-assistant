@@ -186,7 +186,7 @@ final class FakeRuntime: DirectRuntime {
     var limited = false
     var signedOut: Set<String> = []
     var refreshes: [Bool] = []
-    var usage: RuntimeUsage?
+    var capabilities: ProviderCapabilities?
     var interrupts = 0
     var answers: [String: String] = [:]
     var onStart: (() -> Void)?
@@ -206,7 +206,7 @@ final class FakeRuntime: DirectRuntime {
         ), models: ready ? [
             RuntimeModel(id: "opus", name: "Opus", isDefault: true, efforts: ["low", "high", "max"], context: nil),
             RuntimeModel(id: "sonnet", name: "Sonnet", isDefault: false, efforts: ["low", "high"], context: nil),
-        ] : nil, usage: usage)
+        ] : nil, capabilities: capabilities)
     }
 
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, any Error> {

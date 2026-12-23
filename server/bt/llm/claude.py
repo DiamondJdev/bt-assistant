@@ -154,6 +154,8 @@ def usage_reading(info: RateLimitInfo, now: float) -> Reading | None:
 		return None
 	limit, window, minutes = _LIMITS.get(info.rate_limit_type, (info.rate_limit_type, info.rate_limit_type, None))
 	used = number(info.utilization)  # a fraction, and often missing
+	if used is None and info.status == "rejected":
+		used = 1.0  # refused because all of it is spent
 	return Reading(limit, window, minutes, None if used is None else used * 100, number(info.resets_at), "session", now)
 
 
@@ -314,7 +316,7 @@ class ClaudeProvider:
 	def __init__(self, transport_factory: Callable[[], Transport] | None = None):
 		self._transport_factory = transport_factory
 		self.controls = Controls()
-		# Only turns say how much is used, so there is nothing to ask in between.
+		# The Python SDK has no usage request (the CLI does, as `get_usage`), so readings come from turns.
 		self.observed = Observed()
 
 	@property

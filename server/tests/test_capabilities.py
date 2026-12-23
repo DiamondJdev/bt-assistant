@@ -25,7 +25,7 @@ from fakes.codex_replay import FIXTURES, fake_argv, sent, use_fixture
 CLAUDE = FIXTURES.parent / 'claude'
 SIGNED_IN = ProviderStatus('codex', True, '0.175.0', True, 'plus', 'ready')
 SIGNED_OUT = ProviderStatus('codex', True, '0.175.0', False, None, 'error')
-NOW = 1_800_000_000.0
+NOW = 1_700_000_000.0
 
 
 def sync(fn):
@@ -181,11 +181,32 @@ def test_a_reading_replaces_only_its_own_limit_and_window():
 	}
 
 
-def test_a_newer_reading_without_a_percentage_does_not_keep_the_old_one():
+@pytest.mark.parametrize('held_reset, new_reset, later, percent, reset', [
+	(NOW + 60, NOW + 60, 10, 82.0, NOW + 60),
+	(NOW + 60, None, 10, 82.0, NOW + 60),
+	(NOW + 60, NOW + 9000, 10, None, NOW + 9000),  # another window: nobody has said how much of it is used
+	(NOW + 5, None, 10, None, None),  # its window has ended
+	# With no reset time known, a 300-minute window ends within 300 minutes.
+	(None, NOW + 60, 10, 82.0, NOW + 60),
+	(None, None, 10, 82.0, None),
+	(None, NOW + 18_001, 10, None, NOW + 18_001),
+	(None, None, 18_000, None, None),
+])
+def test_an_update_without_a_percentage_keeps_the_last_one_until_the_reset(held_reset, new_reset, later, percent, reset):
 	observed = Observed()
-	observed.record(reading(40.0))
-	observed.record(reading(None, NOW + 1))
-	assert observed.usage[0].used_percent is None
+	observed.record(reading(82.0, NOW, resets_at=held_reset))
+	observed.record(reading(None, NOW + later, resets_at=new_reset))
+	[kept] = observed.usage
+	assert (kept.used_percent, kept.resets_at) == (percent, reset)
+	assert kept.checked_at == (NOW if percent else NOW + later)  # an old percentage never looks new
+
+
+def test_a_clock_set_back_does_not_block_new_readings():
+	observed, now = Observed(), time.time()
+	observed.record(reading(40.0, now + 3600))
+	assert usage_status(observed.usage[0], now) == 'stale'
+	observed.record(reading(50.0, now))
+	assert [r.used_percent for r in observed.usage] == [50.0]
 
 
 @sync
@@ -414,7 +435,8 @@ async def claude_usage(tmp_path, info, model_usage=None):
 	({'status': 'allowed', 'resetsAt': 4_000_000_000, 'rateLimitType': 'five_hour'}, ('claude', 'five_hour', 300, None)),
 	({'status': 'allowed_warning', 'rateLimitType': 'seven_day', 'utilization': 0.82}, ('claude', 'seven_day', 10080, 82.0)),
 	({'status': 'allowed', 'rateLimitType': 'seven_day_opus', 'utilization': 0}, ('opus', 'seven_day', 10080, 0.0)),
-	({'status': 'rejected', 'rateLimitType': 'five_hour', 'utilization': 'x'}, ('claude', 'five_hour', 300, None)),
+	({'status': 'allowed', 'rateLimitType': 'five_hour', 'utilization': 'x'}, ('claude', 'five_hour', 300, None)),
+	({'status': 'rejected', 'rateLimitType': 'five_hour'}, ('claude', 'five_hour', 300, 100.0)),  # all of it is spent
 	({'status': 'allowed', 'rateLimitType': 'new_kind'}, ('new_kind', 'new_kind', None, None)),
 	({'status': 'allowed'}, None),
 ])

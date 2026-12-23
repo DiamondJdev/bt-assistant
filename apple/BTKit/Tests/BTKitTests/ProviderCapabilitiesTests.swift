@@ -53,6 +53,7 @@ import Testing
         #expect(UsageReading.status(of: reading(5), now: Self.checked + 300) == .stale)
         #expect(UsageReading.status(of: reading(5, resets: 10), now: Self.checked + 9) == .current)
         #expect(UsageReading.status(of: reading(5, resets: 10), now: Self.checked + 10) == .stale)
+        #expect(UsageReading.status(of: reading(5), now: Self.checked - 3600) == .stale) // the clock was set back
     }
 
     @Test func usageIsShownWithoutGuessing() {

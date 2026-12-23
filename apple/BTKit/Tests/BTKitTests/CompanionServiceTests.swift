@@ -93,8 +93,8 @@ import Testing
         let service = try service(answering("status", fixtureBody("status")))
         let report = try await service.report(on: "codex", refresh: false)
         #expect(report.status.status == "ready" && report.defaultModel == "gpt-x")
-        #expect(report.models?.map(\.id) == ["gpt-x", "gpt-y"] && report.models == report.usage?.models)
-        #expect(report.usage?.profile == "mac-dev" && report.usage?.session?.usedPercent == 61)
+        #expect(report.models?.map(\.id) == ["gpt-x", "gpt-y"] && report.models == report.capabilities?.models)
+        #expect(report.capabilities?.profile == "mac-dev" && report.capabilities?.session?.usedPercent == 61)
         await service.stop()
     }
 

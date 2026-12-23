@@ -146,7 +146,7 @@ import Testing
     @Test func unknownUsageStaysUnknown() async throws {
         let chat = try await connected()
         #expect(chat.capabilities(of: "claude") == nil && chat.chosenModel?.context == nil)
-        provider.usage = Self.record(61)
+        provider.capabilities = Self.record(61)
         await chat.loadLocalProviders()
         #expect(chat.capabilities(of: "claude")?.session?.usedPercent == 61 && chat.capabilities(of: "claude")?.week == nil)
     }
@@ -160,7 +160,7 @@ import Testing
     /// Claude says how much is used only while it answers.
     @Test func aReplyBringsNewUsage() async throws {
         let chat = try await connected()
-        provider.usage = Self.record(12)
+        provider.capabilities = Self.record(12)
         await send("Hi", in: chat)
         try await eventually { chat.capabilities(of: "claude")?.session?.usedPercent == 12 }
     }
@@ -179,6 +179,26 @@ import Testing
         await second.value
         runtime.waiting[0].resume(returning: Self.record(20))
         await first.value
+        #expect(chat.capabilities(of: "claude")?.session?.usedPercent == 50)
+    }
+
+    /// A reply finishing during a refresh loads what was known before it.
+    @Test func aRefreshOvertakenByALoadStillShowsItsUsage() async throws {
+        let runtime = SlowRuntime()
+        let chat = ChatModel(direct: DirectTurnCoordinator(
+            runtime: runtime, dispatcher: LocalToolDispatcher(modules: []),
+            profile: try RuntimeProfile.resolve(bundleID: "com.diamondjdev.bt.dev", support: setup.root)
+        ))
+        let refresh = Task { await chat.loadLocalProviders(refresh: true) }
+        try await eventually { runtime.waiting.count == 1 }
+        let load = Task { await chat.loadLocalProviders() }
+        try await eventually { runtime.waiting.count == 2 }
+        runtime.waiting[1].resume(returning: Self.record(20))
+        await load.value
+        runtime.waiting[0].resume(returning: Self.record(50))
+        try await eventually { runtime.waiting.count == 3 }
+        runtime.waiting[2].resume(returning: Self.record(50))
+        await refresh.value
         #expect(chat.capabilities(of: "claude")?.session?.usedPercent == 50)
     }
 
@@ -421,7 +441,7 @@ private final class SlowRuntime: DirectRuntime {
         let record = provider == "claude" ? await withCheckedContinuation { waiting.append($0) } : nil
         return RuntimeReport(status: ProviderStatus(
             key: provider, installed: true, version: "1", signedIn: true, accountLabel: nil, status: "ready", resetAt: nil, message: nil
-        ), models: nil, usage: record)
+        ), models: nil, capabilities: record)
     }
 
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, any Error> { throw CancellationError() }

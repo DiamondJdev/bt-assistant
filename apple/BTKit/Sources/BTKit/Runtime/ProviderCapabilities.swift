@@ -51,9 +51,6 @@ public struct ProviderCapabilities: Decodable, Equatable, Sendable {
     }
 }
 
-/// `RuntimeReport` carries the whole record in its `usage`.
-public typealias RuntimeUsage = ProviderCapabilities
-
 public enum ControlSupport: String, Sendable {
     case supported, unsupported, unknown
 
@@ -108,7 +105,7 @@ public struct UsageReading: Decodable, Equatable, Sendable {
     /// Worked out here, because it changes while the record is on screen.
     static func status(of reading: UsageReading?, now: Date) -> Status {
         guard let reading else { return .unavailable }
-        return reading.hasReset(by: now) || now.timeIntervalSince(reading.checkedAt) >= currentSeconds ? .stale : .current
+        return reading.hasReset(by: now) || abs(now.timeIntervalSince(reading.checkedAt)) >= currentSeconds ? .stale : .current
     }
 
     func hasReset(by now: Date) -> Bool { resetsAt.map { $0 <= now } ?? false }

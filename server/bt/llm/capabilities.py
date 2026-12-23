@@ -68,7 +68,15 @@ def usage_status(reading: Reading | None, now: float) -> UsageStatus:
 	if reading is None:
 		return "unavailable"
 	reset = reading.resets_at is not None and reading.resets_at <= now
-	return "stale" if reset or now - reading.checked_at >= CURRENT_SECS else "current"
+	return "stale" if reset or abs(now - reading.checked_at) >= CURRENT_SECS else "current"
+
+
+def _same_window(held: Reading, reading: Reading) -> bool:
+	if held.resets_at is not None:
+		return held.resets_at > reading.checked_at and reading.resets_at in (None, held.resets_at)
+	# It ends within its own length, whenever it began.
+	ends = held.checked_at + (held.window_minutes or 0) * 60
+	return ends > reading.checked_at and (reading.resets_at is None or reading.resets_at <= ends)
 
 
 def number(value: Any) -> float | None:
@@ -99,8 +107,11 @@ class Observed:
 		for reading in readings:
 			key = (reading.limit_id, reading.window)
 			held = self._readings.get(key)
-			if held is None or reading.checked_at > held.checked_at:
-				self._readings = {**self._readings, key: reading}
+			if held and reading.checked_at <= held.checked_at <= time.time():  # later than now: the clock was set back
+				continue
+			if held and reading.used_percent is None and held.used_percent is not None and _same_window(held, reading):
+				reading = replace(held, resets_at=held.resets_at or reading.resets_at)  # most of Claude's updates
+			self._readings = {**self._readings, key: reading}
 
 	def record_all(self, readings: list[Reading], asked_at: float) -> None:
 		"""Every limit the account has. One that's missing is gone, unless it was reported since."""

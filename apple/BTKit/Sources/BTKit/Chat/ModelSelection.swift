@@ -102,7 +102,7 @@ extension ChatModel {
         }
     }
 
-    func capabilities(of provider: String) -> ProviderCapabilities? { runtimes[provider]?.value?.usage }
+    func capabilities(of provider: String) -> ProviderCapabilities? { runtimes[provider]?.value?.capabilities }
 
     /// Switches model, keeping the reasoning level when the new one has it too.
     func pick(model id: String, of provider: String) {

@@ -594,15 +594,21 @@ public final class ChatModel {
         guard let direct else { return }
         providerLoads += 1
         let load = providerLoads
+        var overtaken = false
         for provider in Self.directProviders {
             let report = await direct.report(on: provider, refresh: refresh)
             // An answer to an older question must not replace a newer one, or bring back what a sign-out dropped.
-            guard load > shownLoads[provider, default: 0] else { continue }
+            guard load > shownLoads[provider, default: 0] else {
+                overtaken = true
+                continue
+            }
             shownLoads[provider] = load
             runtimes[provider] = report
         }
         let found = Self.directProviders.compactMap { runtimes[$0]?.value?.status }
         if !found.isEmpty { providers = found }
+        // The load that overtook a refresh may show what was known before it. The runtime has the new answer now.
+        if refresh, overtaken { await loadLocalProviders() }
     }
 
     /// Stops the running turn. What BT had said is not kept in the conversation.
