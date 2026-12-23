@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from bt.config import CONFIG
+from bt.llm.streaming import CUT_OFF_NOTICE
 
 if TYPE_CHECKING:
 	from pipecat.processors.aggregators.llm_context import LLMContextMessage
@@ -389,7 +390,8 @@ class TranscriptStore:
 		return cast(
 			"list[LLMContextMessage]",
 			[
-				{"role": "user" if t.role == "user" else "assistant", "content": t.text}
+				# The notice is for the user; a model that reads it as its own words may repeat it.
+				{"role": "user" if t.role == "user" else "assistant", "content": t.text.removesuffix(CUT_OFF_NOTICE)}
 				for t in turns
 			],
 		)
