@@ -139,11 +139,12 @@ class AppServer:
 			# Only now can request() reach it.
 			self._process = process
 
-	async def request(self, method: str, params: dict | None) -> dict:
+	# With a timeout, a missing answer raises TimeoutError and leaves the process, and any turn on it, running.
+	async def request(self, method: str, params: dict | None, timeout: float | None = None) -> dict:
 		process = self._process
 		if process is None or process.returncode is not None:
 			raise AppServerGone("codex app-server is not running")
-		return await self._call(process, method, params)
+		return await self._call(process, method, params, timeout)
 
 	def attach(self, thread_id: str, sink: ThreadSink) -> None:
 		self._sinks[thread_id] = sink
@@ -175,14 +176,18 @@ class AppServer:
 		self._tasks.add(task)
 		task.add_done_callback(self._tasks.discard)
 
-	async def _call(self, process: asyncio.subprocess.Process, method: str, params: dict | None) -> dict:
+	async def _call(
+		self, process: asyncio.subprocess.Process, method: str, params: dict | None, timeout: float | None = None
+	) -> dict:
 		request_id = next(self._ids)
 		future = asyncio.get_running_loop().create_future()
 		self._pending[request_id] = (process, future)
 		try:
 			await self._write(process, {"id": request_id, "method": method, "params": params})
-			return await asyncio.wait_for(future, self._timeout)
+			return await asyncio.wait_for(future, timeout or self._timeout)
 		except TimeoutError:
+			if timeout is not None:
+				raise
 			# Spec: a request with no answer kills the process; the next turn starts a new one.
 			logger.warning("codex app-server request timed out (%s); restarting it", method)
 			if process.returncode is None:
@@ -248,8 +253,10 @@ class AppServer:
 		if "id" in message:
 			self._spawn(self._answer(process, message["id"], method, params, sink))
 			return
+		# When Codex sent it, which can be well before it's read here.
+		sent = {"emittedAtMs": message["emittedAtMs"]} if "emittedAtMs" in message else {}
 		for fn in self._globals.get(method, ()):
-			self._safely(fn, params)
+			self._safely(fn, {**params, **sent})
 		if sink is not None:
 			self._safely(lambda p: sink.on_notification(method, p), params)
 

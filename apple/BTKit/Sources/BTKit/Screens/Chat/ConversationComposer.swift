@@ -80,7 +80,7 @@ private struct EffortChip: View {
         let current = chat.choice?.effort
         Menu {
             Picker("Reasoning", selection: Binding(get: { current }, set: pick)) {
-                Text("Model default").tag(String?.none)
+                Text(model.defaultEffort.map { "Model default (\(ChatText.effort($0)))" } ?? "Model default").tag(String?.none)
                 ForEach(model.efforts, id: \.self) { Text(ChatText.effort($0)).tag(Optional($0)) }
             }
             .pickerStyle(.inline)

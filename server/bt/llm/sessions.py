@@ -40,6 +40,9 @@ class SessionManager:
 		# never races the old session's unsubscribe.
 		self._closing: dict[str, asyncio.Task] = {}
 
+	def provider(self, key: str) -> Provider:
+		return self._providers[key]
+
 	# Returns the session, whether it was just opened without a resume ref (fresh),
 	# and whether it was just opened with one (resumed). A reused session is neither.
 	async def acquire(

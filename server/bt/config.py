@@ -97,6 +97,9 @@ class Config:
 	# The Mac's own runtime: no BT tools, no approvals and no shell for Codex, until the app can grant them.
 	direct: bool = field(default_factory=lambda: _env_flag("BT_DIRECT"))
 
+	# Which BT this is on its host. The Mac app passes its own profile's ID.
+	profile: str = field(default_factory=lambda: os.environ.get("BT_PROFILE", "").strip() or "default")
+
 	# Claude, through the owner's subscription (the `claude` CLI). No API keys.
 	claude_bin: str = field(default_factory=lambda: os.environ.get("BT_CLAUDE_BIN", "").strip() or "claude")
 	claude_model: str | None = field(default_factory=lambda: os.environ.get("BT_CLAUDE_MODEL", "").strip() or None)

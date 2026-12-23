@@ -220,7 +220,7 @@ private let sayReady = "echo '\(ready)'; "
         let state = profile.root.appendingPathComponent("companion", isDirectory: true)
         let env = try String(contentsOf: state.appendingPathComponent("env.txt"), encoding: .utf8)
         let names = Set(env.split(separator: "\n").compactMap { $0.split(separator: "=").first.map(String.init) })
-        #expect(names.subtracting(["PWD", "SHLVL", "_", "OLDPWD", "__CF_USER_TEXT_ENCODING"]) == ["HOME", "USER", "LOGNAME", "SHELL", "PATH", "TMPDIR"])
+        #expect(names.subtracting(["PWD", "SHLVL", "_", "OLDPWD", "__CF_USER_TEXT_ENCODING"]) == ["HOME", "USER", "LOGNAME", "SHELL", "PATH", "TMPDIR", "BT_PROFILE"])
         // Claude finds the owner's login through these two.
         #expect(env.contains("HOME=\(NSHomeDirectory())\n") && env.contains("USER=\(NSUserName())\n"))
         #expect(FileManager.default.fileExists(atPath: state.appendingPathComponent("cwd.txt").path))

@@ -46,7 +46,8 @@ Home in BT Dev shows no sample data. Each part comes from a real source or says 
 
 Chat in BT Dev shows no sample data. These parts wait for something else:
 
-- Neither CLI's report includes usage or context yet, so both read "not reported". `RuntimeUsage` and `RuntimeModel.context` already decode them; `capabilities` in `server/bt/companion/direct.py` has to send them.
+- Claude reports usage only while it answers, and often without a percentage, so its usage can stay unknown. Both CLIs report a model's context window only after a turn on that model. BT keeps all of this in memory, so it starts unknown again when the runtime restarts.
+- Settings says whether a provider can compact a conversation or summarize its reasoning, but BT has no control for either yet.
 - The conversation list is one list, latest first. Conversations don't record a project, so there is nothing to group them by.
 - Attach, Temporary chat and New project are shown but turned off.
 - The list of tools BT used disappears once the reply is saved, because the server doesn't store it.

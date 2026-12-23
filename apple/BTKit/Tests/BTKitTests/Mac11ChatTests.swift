@@ -145,13 +145,61 @@ import Testing
 
     @Test func unknownUsageStaysUnknown() async throws {
         let chat = try await connected()
-        #expect(chat.usage(of: "claude") == nil && chat.chosenModel?.context == nil)
-        #expect(UsageLevel(percent: nil) == nil)
-        #expect(UsageLevel(percent: 0)?.label == "0%")
-        #expect(UsageLevel(percent: 60)?.isHigh == false && UsageLevel(percent: 61)?.isHigh == true)
-        provider.usage = RuntimeUsage(session: 61, week: nil)
+        #expect(chat.capabilities(of: "claude") == nil && chat.chosenModel?.context == nil)
+        provider.capabilities = Self.record(61)
         await chat.loadLocalProviders()
-        #expect(chat.usage(of: "claude") == RuntimeUsage(session: 61, week: nil))
+        #expect(chat.capabilities(of: "claude")?.session?.usedPercent == 61 && chat.capabilities(of: "claude")?.week == nil)
+    }
+
+    private static func record(_ percent: Double) -> ProviderCapabilities {
+        ProviderCapabilities(host: "mac", profile: "mac-dev", provider: "claude", version: "1", models: nil, usage: [UsageReading(
+            limitID: "claude", window: "five_hour", windowMinutes: 300, usedPercent: percent, resetsAt: nil, source: "session", checkedAt: Date()
+        )])
+    }
+
+    /// Claude says how much is used only while it answers.
+    @Test func aReplyBringsNewUsage() async throws {
+        let chat = try await connected()
+        provider.capabilities = Self.record(12)
+        await send("Hi", in: chat)
+        try await eventually { chat.capabilities(of: "claude")?.session?.usedPercent == 12 }
+    }
+
+    @Test func aSlowAnswerCannotReplaceANewerOne() async throws {
+        let runtime = SlowRuntime()
+        let chat = ChatModel(direct: DirectTurnCoordinator(
+            runtime: runtime, dispatcher: LocalToolDispatcher(modules: []),
+            profile: try RuntimeProfile.resolve(bundleID: "com.diamondjdev.bt.dev", support: setup.root)
+        ))
+        let first = Task { await chat.loadLocalProviders() }
+        try await eventually { runtime.waiting.count == 1 }
+        let second = Task { await chat.loadLocalProviders() }
+        try await eventually { runtime.waiting.count == 2 }
+        runtime.waiting[1].resume(returning: Self.record(50))
+        await second.value
+        runtime.waiting[0].resume(returning: Self.record(20))
+        await first.value
+        #expect(chat.capabilities(of: "claude")?.session?.usedPercent == 50)
+    }
+
+    /// A reply finishing during a refresh loads what was known before it.
+    @Test func aRefreshOvertakenByALoadStillShowsItsUsage() async throws {
+        let runtime = SlowRuntime()
+        let chat = ChatModel(direct: DirectTurnCoordinator(
+            runtime: runtime, dispatcher: LocalToolDispatcher(modules: []),
+            profile: try RuntimeProfile.resolve(bundleID: "com.diamondjdev.bt.dev", support: setup.root)
+        ))
+        let refresh = Task { await chat.loadLocalProviders(refresh: true) }
+        try await eventually { runtime.waiting.count == 1 }
+        let load = Task { await chat.loadLocalProviders() }
+        try await eventually { runtime.waiting.count == 2 }
+        runtime.waiting[1].resume(returning: Self.record(20))
+        await load.value
+        runtime.waiting[0].resume(returning: Self.record(50))
+        try await eventually { runtime.waiting.count == 3 }
+        runtime.waiting[2].resume(returning: Self.record(50))
+        await refresh.value
+        #expect(chat.capabilities(of: "claude")?.session?.usedPercent == 50)
     }
 
     // MARK: Turns
@@ -382,4 +430,21 @@ import Testing
         #expect(labels == [nil, "Mon 3:00 PM", nil, "2:00 PM"])
         #expect(ChatText.time(Date(timeIntervalSince1970: turns[0].ts), now: now, calendar: calendar) == "Dec 2 3:00 PM")
     }
+}
+
+/// Answers about Claude only when the test says so.
+@MainActor
+private final class SlowRuntime: DirectRuntime {
+    var waiting: [CheckedContinuation<ProviderCapabilities, Never>] = []
+
+    func report(on provider: String, refresh: Bool) async throws -> RuntimeReport {
+        let record = provider == "claude" ? await withCheckedContinuation { waiting.append($0) } : nil
+        return RuntimeReport(status: ProviderStatus(
+            key: provider, installed: true, version: "1", signedIn: true, accountLabel: nil, status: "ready", resetAt: nil, message: nil
+        ), models: nil, capabilities: record)
+    }
+
+    func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, any Error> { throw CancellationError() }
+    func interrupt(id: String) async {}
+    func answerTool(id: String, ok: Bool, content: String) async {}
 }

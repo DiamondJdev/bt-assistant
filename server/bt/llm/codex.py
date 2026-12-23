@@ -7,10 +7,11 @@ import logging
 import time
 from contextlib import suppress
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 from bt.approvals import APPROVALS, Answer
 from bt.config import get_config
+from bt.llm.capabilities import Controls, Model, Observed, Reading, number
 from bt.llm.codex_rpc import APP_SERVER, AppServer, AppServerGone, NotHandled, RpcError
 from bt.llm.provider import Conversation, EventStream, Failure, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
 from bt.llm.status import STATUS, ProviderStatus
@@ -26,6 +27,7 @@ AUTH_FAILED = "Codex rejected the sign-in."
 OTHER_ERROR = "Codex returned an error."
 # How long close() waits for thread/closed, so a resume right after loads the thread with the new token.
 CLOSE_WAIT_SECS = 5.0
+USAGE_READ_SECS = 10.0
 _LIMIT_CODES = ("usageLimitExceeded", "rateLimitExceeded")
 # BT's decisions in Codex's wording. Codex keeps its own scoped "for this session" grants.
 _DECISIONS = {"accept": "accept", "accept_for_session": "acceptForSession", "decline": "decline", "cancel": "cancel"}
@@ -70,8 +72,21 @@ def failure_from(error: dict | None, reset_at: float | None) -> Failure:
 	return Failure("other", OTHER_ERROR, True)
 
 
+def usage_readings(limit_id: str | None, snapshot: dict, source: Literal["account", "session"], checked_at: float) -> list[Reading]:
+	"""The windows one limit reported. An update can leave either out."""
+	windows = {name: snapshot.get(name) for name in ("primary", "secondary")}
+	return [
+		Reading(
+			limit_id or "codex", name, int(minutes) if (minutes := number(w.get("windowDurationMins"))) else None,
+			number(w.get("usedPercent")), number(w.get("resetsAt")), source, checked_at,
+		)
+		for name, w in windows.items() if isinstance(w, dict)
+	]
+
+
 class CodexSession:
-	def __init__(self, provider: CodexProvider, thread_id: str, conv: Conversation):
+	def __init__(self, provider: CodexProvider, thread_id: str, conv: Conversation, running: str | None = None):
+		self._running = running  # the model Codex said the thread uses
 		self.native_ref: str | None = thread_id
 		self._session_id = conv.session_id
 		self._model = conv.model or provider.model
@@ -276,6 +291,7 @@ class CodexSession:
 		self._offsets[item] += len(text)
 
 	def _usage(self, params: dict) -> None:
+		self._provider.observed.note_window(self._running, (params.get("tokenUsage") or {}).get("modelContextWindow"))
 		if self._call:
 			last = (params.get("tokenUsage") or {}).get("last") or {}
 			self._call.usage(SimpleNamespace(
@@ -341,51 +357,77 @@ class CodexProvider:
 
 	def __init__(self, app_server: AppServer = APP_SERVER):
 		self.server = app_server
-		self._limits: dict[str, Any] = {}
+		self.controls = Controls()  # the app-server doesn't list what it supports
+		self.observed = Observed(self._read_limits)
 		self.sign_ins = 0
 		app_server.on_global("account/rateLimits/updated", self._merge_limits)
 		# A sign-in or sign-out changes what the status check would say.
-		app_server.on_global("account/updated", lambda _p: STATUS.invalidate("codex"))
+		app_server.on_global("account/updated", self._account_updated)
 		app_server.on_global("account/login/completed", self._signed_in)
 
 	@property
 	def model(self) -> str:
 		return get_config().codex_model or "default"
 
+	def _account_updated(self, params: dict) -> None:
+		if "authMode" in params and params["authMode"] is None:
+			self.observed.clear()
+		STATUS.invalidate("codex")
+
 	# The new sign-in may be another account, so the old one's limits no longer apply.
 	def _signed_in(self, params: dict) -> None:
 		if params.get("success") is True:
 			self.sign_ins += 1
-			self._limits = {}
+			self.observed.clear()
 			STATUS.clear_limited("codex")
 			STATUS.clear_rejected("codex")
 		else:
 			STATUS.invalidate("codex")
 
 	def _merge_limits(self, params: dict) -> None:
-		limits = params.get("rateLimits")
+		limits, now, emitted = params.get("rateLimits"), time.time(), number(params.get("emittedAtMs"))
 		if isinstance(limits, dict):
-			self._limits = {**self._limits, **{k: v for k, v in limits.items() if v is not None}}
+			sent_at = now if emitted is None else min(emitted / 1000, now)
+			self.observed.record(*usage_readings(limits.get("limitId"), limits, "session", sent_at))
 
-	# A window that has already reset says nothing about the current limit.
+	async def _read_limits(self) -> bool:
+		# Dated from the question, so an update sent while it was open still counts as newer.
+		asked_at, drops = time.time(), self.observed.drops
+		try:
+			reply = await self.server.request("account/rateLimits/read", None, timeout=USAGE_READ_SECS)
+		except (AppServerGone, RpcError, TimeoutError) as exc:
+			log.warning("codex rate limit read failed error_type=%s", type(exc).__name__)
+			return False
+		if drops != self.observed.drops:
+			return False  # the sign-in changed meanwhile
+		by_id, one = reply.get("rateLimitsByLimitId"), reply.get("rateLimits")
+		if by_id and isinstance(by_id, dict):
+			self.observed.record_all([
+				r for limit_id, snapshot in by_id.items() if isinstance(snapshot, dict)
+				for r in usage_readings(limit_id, snapshot, "account", asked_at)
+			], asked_at)
+			return True
+		# Older versions send one limit, which can't say that the others are gone.
+		if isinstance(one, dict):
+			self.observed.record(*usage_readings(one.get("limitId"), one, "account", asked_at))
+			return True
+		return False
+
+	# A window that has already reset says nothing about the current limit. Other limits cover one model each, and
+	# Codex doesn't say which one stopped a turn.
 	def _spent_reset(self) -> float | None:
 		now = time.time()
-		resets = [
-			w["resetsAt"] for w in self._limits.values()
-			if isinstance(w, dict) and (w.get("usedPercent") or 0) >= 100 and isinstance(w.get("resetsAt"), (int, float))
-			and w["resetsAt"] > now
-		]
-		return float(max(resets)) if resets else None
+		return max((
+			r.resets_at for r in self.observed.usage
+			if r.limit_id == "codex" and (r.used_percent or 0) >= 100 and r.resets_at is not None and r.resets_at > now
+		), default=None)
 
 	# When the spent window frees up, from the last snapshot or a fresh read.
 	async def reset_at(self) -> float | None:
 		found = self._spent_reset()
 		if found is not None:
 			return found
-		try:
-			self._merge_limits(await self.server.request("account/rateLimits/read", None))
-		except (AppServerGone, RpcError) as exc:
-			log.warning("codex rate limit read failed error_type=%s", type(exc).__name__)
+		await self.observed.refresh(force=True)
 		return self._spent_reset()
 
 	async def open_session(self, conv: Conversation, resume_ref: str | None) -> CodexSession:
@@ -404,7 +446,7 @@ class CodexProvider:
 			result = await self.server.request("thread/start", params)
 		else:
 			result = await self._resume({**params, "threadId": resume_ref, "excludeTurns": True})
-		session = CodexSession(self, result["thread"]["id"], conv)
+		session = CodexSession(self, result["thread"]["id"], conv, result.get("model"))
 		self.server.attach(session.native_ref, session)
 		return session
 
@@ -417,7 +459,7 @@ class CodexProvider:
 		await self.server.request("thread/unarchive", {"threadId": params["threadId"]})
 		return await self.server.request("thread/resume", params)
 
-	async def models(self) -> list[dict[str, Any]]:
+	async def models(self) -> list[Model]:
 		await self.server.ensure()
 		listed: list[dict[str, Any]] = []
 		params: dict[str, Any] = {}
@@ -428,10 +470,12 @@ class CodexProvider:
 				break
 			params = {"cursor": page["nextCursor"]}
 		return [
-			{
-				"id": m["id"], "name": m.get("displayName") or m["id"], "default": m.get("isDefault") is True,
-				"efforts": [e["reasoningEffort"] for e in m.get("supportedReasoningEfforts", [])], "context": None,
-			}
+			Model(
+				m["id"], m.get("displayName") or m["id"], m.get("isDefault") is True,
+				efforts=None if (efforts := m.get("supportedReasoningEfforts")) is None else tuple(e["reasoningEffort"] for e in efforts),
+				default_effort=m.get("defaultReasoningEffort"),
+				input_types=None if (inputs := m.get("inputModalities")) is None else tuple(inputs), native=m.get("model"),
+			)
 			for m in listed if not m.get("hidden")
 		]
 

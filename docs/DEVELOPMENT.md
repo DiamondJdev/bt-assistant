@@ -92,6 +92,14 @@ There is no shell and no ChatGPT apps, and every approval request is declined. T
 
 BT Dev's Chat runs every turn this way; the installed BT still sends messages to `/chat/ws`. The server has to be up to start a turn, because it stores the conversation. `DirectTurnCoordinator` keeps one connection open to `/runtime/v1/ws`, reserves the turn there, runs it with the model and reasoning level picked under the message box, then sends the reply back to be saved. A new conversation starts on the last model you picked, or Claude's default if you never picked one. A model the CLI no longer offers is refused before the server stores anything. If the provider you picked fails, BT says so and doesn't try the other one. After a usage limit, Chat offers to ask the other provider; clicking that sends the same text again as a new turn, so the conversation shows it twice.
 
+### What each provider can do
+
+`bt/llm/capabilities.py` makes one record per host, profile, provider and CLI version: the models and what they take, whether compaction and reasoning summaries are supported, and how much of each usage limit is spent. Anything the CLI doesn't report is `null` or `"unknown"`. The Mac's runtime sends its record with the provider's status, and the model picker and Settings read it. The server returns records for its own subscriptions at `GET /providers/capabilities`, with `null` in place of a record while a provider is signed out. BT never merges the two hosts' records.
+
+A usage reading is current for 5 minutes, or until its window resets, and stale after that. For Codex, BT asks for usage when something needs the record, at most every 5 minutes (30 seconds after a failed read) unless you press **Refresh provider status**. The Claude Agent SDK for Python has no such request, so Claude's readings come from your own turns. Neither starts a turn to find out.
+
+### The pending turn
+
 The turn being worked on is kept in `~/Library/Application Support/BT Dev/direct/pending-turn.json`, which only you can read and which holds the text of the message and the reply. BT deletes it once the server confirms the reply. After a lost connection or a crash, BT reads that file and asks the server what it has:
 
 - A finished reply is sent again until the server confirms it.

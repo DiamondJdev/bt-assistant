@@ -18,7 +18,7 @@ from starlette.routing import Route
 from pydantic import BaseModel, Field
 
 from bt.approvals import APPROVALS, Decision
-from bt.config import CONFIG
+from bt.config import CONFIG, PROVIDERS
 from bt.gateway.chat_ws import ANSWERED, ChatText, ProviderKey, failure_reply, fallback_wire
 from bt.gateway.chat_ws import router as chat_ws_router
 from bt.gateway.direct import router as direct_router
@@ -26,6 +26,7 @@ from bt.gateway.mcp import MCP
 from bt.gateway.origin import OriginMiddleware
 from bt.gateway.providers import router as providers_router
 from bt.library import get_memory
+from bt.llm import capabilities
 from bt.llm import sessions as llm_sessions
 from bt.llm import turns
 from bt.llm.provider import Conversation, TurnIO
@@ -129,6 +130,12 @@ async def ready() -> dict | JSONResponse:
 @app.get("/providers")
 async def providers() -> list[dict]:
 	return [status.wire() for status in await STATUS.all()]
+
+
+# This host's own subscriptions, for choosing where a job can run. The Mac's are never in here.
+@app.get("/providers/capabilities")
+async def provider_capabilities() -> list[dict[str, Any]]:
+	return [await capabilities.answer(llm_sessions.SESSIONS.provider(key)) for key in PROVIDERS]
 
 
 def _unavailable(reason: str) -> JSONResponse:

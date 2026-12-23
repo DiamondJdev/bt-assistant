@@ -166,8 +166,11 @@ private struct ChatUsage: View {
 
     var body: some View {
         Button { router.open(.settings(.providers)) } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(ChatModel.directProviders, id: \.self, content: block)
+            // Readings go out of date while they're on screen.
+            TimelineView(.everyMinute) { _ in
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(ChatModel.directProviders, id: \.self) { block($0, now: Date()) }
+                }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -178,26 +181,22 @@ private struct ChatUsage: View {
         .overlay(alignment: .top) { Rectangle().fill(.mac11(.line)).frame(height: 1) }
     }
 
-    private func block(_ provider: String) -> some View {
-        let usage = chat.usage(of: provider)
-        let levels = [("Session", UsageLevel(percent: usage?.session)), ("Week", UsageLevel(percent: usage?.week))]
+    private func block(_ provider: String, now: Date) -> some View {
+        let record = chat.capabilities(of: provider)
+        let levels = [("Session", record?.session), ("Week", record?.week)].map { ($0, UsageLevel($1, now: now, calendar: .current)) }
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 ProviderMark(provider: provider, size: 10)
                 Text(title(provider)).lineLimit(1)
             }
-            if usage == nil {
+            if record?.usage.isEmpty ?? true {
                 Text("Usage not reported").foregroundStyle(.mac11(.muted))
             } else {
                 ForEach(levels, id: \.0) { name, level in
                     HStack(spacing: 8) {
                         Text(name).frame(width: 56, alignment: .leading)
-                        if let level {
-                            bar(level)
-                            Text(level.label).frame(width: 40, alignment: .trailing)
-                        } else {
-                            Text("Not reported")
-                        }
+                        if let fraction = level.fraction { bar(fraction, isHigh: level.isHigh) }
+                        Text(level.label).lineLimit(1).fixedSize().frame(minWidth: 40, alignment: level.fraction == nil ? .leading : .trailing)
                     }
                     .foregroundStyle(.mac11(.muted))
                 }
@@ -211,10 +210,10 @@ private struct ChatUsage: View {
         return BTLive.optionLabel(status, now: Date(), calendar: .current)
     }
 
-    private func bar(_ level: UsageLevel) -> some View {
+    private func bar(_ fraction: Double, isHigh: Bool) -> some View {
         Capsule().fill(.mac11(.edge)).frame(height: 4).overlay {
             GeometryReader { space in
-                Capsule().fill(.mac11(level.isHigh ? .warn : .ink)).frame(width: space.size.width * level.fraction)
+                Capsule().fill(.mac11(isHigh ? .warn : .ink)).frame(width: space.size.width * fraction)
             }
         }
     }

@@ -1,36 +1,39 @@
 import Foundation
 
-/// One model a runtime on this Mac offers.
+/// One model a runtime on this Mac offers. Nil fields are ones the provider didn't report.
 public struct RuntimeModel: Decodable, Equatable, Sendable {
     public let id: String
     public let name: String
     public let isDefault: Bool
-    /// The reasoning levels it takes, lowest first. Empty when it has none.
-    public let efforts: [String]
-    /// Tokens it can hold. Nil when the runtime doesn't say.
+    /// The reasoning levels it takes, lowest first. Empty when it's known to have none.
+    public let reportedEfforts: [String]?
+    public let defaultEffort: String?
+    /// "text", "image" and so on.
+    public let inputTypes: [String]?
+    /// Tokens it can hold.
     public let context: Int?
+    /// The largest file it takes in bytes, by input type.
+    public let fileLimits: [String: Int]?
 
-    private enum CodingKeys: String, CodingKey { case id, name, isDefault = "default", efforts, context }
-}
+    /// The levels that can be offered. An unknown list offers none.
+    public var efforts: [String] { reportedEfforts ?? [] }
 
-/// How much of a subscription is used, in percent. Nil means nobody said, which is not zero.
-public struct RuntimeUsage: Decodable, Equatable, Sendable {
-    public let session: Double?
-    public let week: Double?
-}
+    init(
+        id: String, name: String, isDefault: Bool, efforts: [String]?, defaultEffort: String? = nil,
+        inputTypes: [String]? = nil, context: Int?, fileLimits: [String: Int]? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.isDefault = isDefault
+        self.reportedEfforts = efforts
+        self.defaultEffort = defaultEffort
+        self.inputTypes = inputTypes
+        self.context = context
+        self.fileLimits = fileLimits
+    }
 
-/// A reported percentage as the usage blocks show it.
-struct UsageLevel: Equatable {
-    let label: String
-    let fraction: Double
-    /// Past 60%, shown in amber.
-    let isHigh: Bool
-
-    init?(percent: Double?) {
-        guard let percent else { return nil }
-        fraction = min(max(percent / 100, 0), 1)
-        label = BTFormat.percent(percent / 100)
-        isHigh = percent > 60
+    private enum CodingKeys: String, CodingKey {
+        case id, name, isDefault = "default", reportedEfforts = "efforts", defaultEffort, inputTypes, context, fileLimits
     }
 }
 
@@ -99,7 +102,7 @@ extension ChatModel {
         }
     }
 
-    func usage(of provider: String) -> RuntimeUsage? { runtimes[provider]?.value?.usage }
+    func capabilities(of provider: String) -> ProviderCapabilities? { runtimes[provider]?.value?.capabilities }
 
     /// Switches model, keeping the reasoning level when the new one has it too.
     func pick(model id: String, of provider: String) {

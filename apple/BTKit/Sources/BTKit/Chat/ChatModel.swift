@@ -65,6 +65,9 @@ public final class ChatModel {
     /// What each provider said it can do on this Mac. Empty until asked.
     private(set) var runtimes: [String: SourceState<RuntimeReport>] = [:]
     private(set) var selection: ModelSelection
+    @ObservationIgnored private var providerLoads = 0
+    /// Which load each provider's report came from.
+    @ObservationIgnored private var shownLoads: [String: Int] = [:]
     private let defaults: UserDefaults?
     /// The last message, when a usage limit is why it got no answer.
     private(set) var limited: (provider: String, text: String)?
@@ -589,9 +592,23 @@ public final class ChatModel {
     /// `refresh` checks each CLI again instead of using its recent status.
     public func loadLocalProviders(refresh: Bool = false) async {
         guard let direct else { return }
-        for provider in Self.directProviders { runtimes[provider] = await direct.report(on: provider, refresh: refresh) }
+        providerLoads += 1
+        let load = providerLoads
+        var overtaken = false
+        for provider in Self.directProviders {
+            let report = await direct.report(on: provider, refresh: refresh)
+            // An answer to an older question must not replace a newer one, or bring back what a sign-out dropped.
+            guard load > shownLoads[provider, default: 0] else {
+                overtaken = true
+                continue
+            }
+            shownLoads[provider] = load
+            runtimes[provider] = report
+        }
         let found = Self.directProviders.compactMap { runtimes[$0]?.value?.status }
         if !found.isEmpty { providers = found }
+        // The load that overtook a refresh may show what was known before it. The runtime has the new answer now.
+        if refresh, overtaken { await loadLocalProviders() }
     }
 
     /// Stops the running turn. What BT had said is not kept in the conversation.
@@ -672,8 +689,8 @@ public final class ChatModel {
             await loadSessions()
             await reloadHistory()
         }
-        // Settings shows this too, whichever conversation is open.
-        if ["usage_limit", "auth"].contains(outcome.code) { Task { await loadLocalProviders() } }
+        // Settings shows this too, whichever conversation is open. Claude reports its usage only while a turn runs.
+        Task { await loadLocalProviders() }
         guard isShown() else { return }
         switch outcome.status {
         case "completed":

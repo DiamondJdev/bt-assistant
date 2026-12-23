@@ -18,7 +18,8 @@ public struct RuntimeReport: Equatable, Sendable {
     public let status: ProviderStatus
     /// Nil when the runtime couldn't list them, for example while it's signed out.
     public let models: [RuntimeModel]?
-    public let usage: RuntimeUsage?
+    /// What the provider can do and how much of it is used. Nil when the runtime sent no record.
+    public let capabilities: ProviderCapabilities?
 
     var defaultModel: String? { models?.first(where: \.isDefault)?.id }
 }
