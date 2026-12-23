@@ -22,6 +22,14 @@ def test_model_gets_newest_messages_in_order(store):
     assert messages[-1]['content'] == 'message 54'
 
 
+def test_cut_off_notice_is_kept_for_the_user_but_not_the_model(store):
+    from bt.llm.streaming import CUT_OFF_NOTICE
+    sid = store.new_session()
+    store.add_turn(sid, 'bt', '1. Eggs' + CUT_OFF_NOTICE)
+    assert store.history(sid)[0].text == '1. Eggs' + CUT_OFF_NOTICE
+    assert store.as_chat_messages(sid)[0]['content'] == '1. Eggs'
+
+
 def test_unknown_session_cannot_receive_or_return_turns(store):
     with pytest.raises(KeyError):
         store.history('missing')

@@ -19,7 +19,7 @@ from bt.llm.provider import Conversation, TurnEnd, TurnFailed, TurnInput, TurnIO
 from bt.llm.status import STATUS
 from bt.llm.telemetry import TurnMetrics
 from bt.llm.turns import run_turn
-from bt.personality.system_prompt import SOUL_PATH
+from bt.personality.system_prompt import SOUL_PATH, TEXT_OUTPUT
 from bt.tools.registry import ToolContext
 from fakes.claude_replay import ReplayTransport
 
@@ -118,6 +118,7 @@ def test_claude_options_isolate_the_session():
 	assert 'mcp__bt__memory_search' in options.allowed_tools
 	assert isinstance(options.system_prompt, str)
 	assert SOUL_PATH.read_text().splitlines()[0] in options.system_prompt
+	assert TEXT_OUTPUT in options.system_prompt
 
 
 def test_tools_disabled_means_no_tools():

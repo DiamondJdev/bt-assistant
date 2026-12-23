@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 	from bt.llm.telemetry import CallMetrics
 
 MAX_TOKENS = 2048
+CUT_OFF_NOTICE = "\n\n(This reply was cut off at the length limit. Say \"continue\" for the rest.)"
 _OPEN, _CLOSE = "<think>", "</think>"
 
 
@@ -43,7 +44,7 @@ class ThinkFilter:
 	def __init__(self) -> None:
 		self._buf = ""
 		self._inside = False
-		self._started = False
+		self.started = False
 
 	def feed(self, chunk: str) -> str:
 		self._buf += chunk
@@ -70,9 +71,9 @@ class ThinkFilter:
 
 	# Thinking usually ends with blank lines; don't open a reply with them.
 	def _emit(self, text: str) -> str:
-		if not self._started:
+		if not self.started:
 			text = text.lstrip()
-			self._started = bool(text)
+			self.started = bool(text)
 		return text
 
 
@@ -93,6 +94,7 @@ async def stream_complete(
 	calls: list[dict[str, str]] = []
 	by_index: dict[Any, dict[str, str]] = {}
 	got_choice = False
+	finish_reason = None
 
 	async for chunk in stream:
 		if metrics:
@@ -101,6 +103,7 @@ async def stream_complete(
 			continue
 		got_choice = True
 		delta = chunk.choices[0].delta
+		finish_reason = getattr(chunk.choices[0], "finish_reason", None) or finish_reason
 		if metrics and (delta.content or delta.tool_calls or getattr(delta, "reasoning_content", None)):
 			metrics.output()
 		if delta.content:
@@ -130,6 +133,10 @@ async def stream_complete(
 			metrics.visible()
 		if on_text:
 			await on_text(text)
+	# Sent as reply text so it is both shown and stored. Without visible text, the empty reply fails instead.
+	if on_text and finish_reason == "length" and not calls and think.started:
+		parts.append(CUT_OFF_NOTICE)
+		await on_text(CUT_OFF_NOTICE)
 	return SimpleNamespace(
 		content="".join(parts) or None,
 		tool_calls=[

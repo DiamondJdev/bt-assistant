@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.services.ollama.llm import OLLamaLLMService
 
+from bt.personality import system_prompt
 from bt.voice import routing
 
 
@@ -33,6 +34,20 @@ def test_voice_refreshes_prompt_each_turn(monkeypatch):
             out = await service.get_chat_completions(LLMContext(messages=[{'role': 'user', 'content': text}]))
             [chunk async for chunk in out]
         assert seen == ['turn one' + routing.NO_THINK, 'turn two' + routing.NO_THINK]
+        await service.cleanup()
+    asyncio.run(run())
+
+
+def test_voice_service_uses_the_spoken_output_rules(monkeypatch):
+    async def run():
+        async def stream(self, context):
+            return Stream()
+        monkeypatch.setattr(OLLamaLLMService, 'get_chat_completions', stream)
+        service = routing.RoutedLLMService('s1')
+        assert system_prompt.VOICE_OUTPUT in service._settings.system_instruction
+        out = await service.get_chat_completions(_context())
+        [chunk async for chunk in out]
+        assert system_prompt.VOICE_OUTPUT in service._settings.system_instruction
         await service.cleanup()
     asyncio.run(run())
 

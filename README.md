@@ -158,7 +158,7 @@ The client supports typed chat, saved conversations, foreground push-to-talk and
 
 To run BT on `firefly-pi`, with private Tailscale HTTPS, backups and restore, follow [the deployment guide](docs/DEPLOYMENT.md). BT stays bound to loopback behind Tailscale Serve. Developer mode is not needed by the browser client.
 
-`GET /health` reports process availability. `GET /ready` checks storage and the active provider. The active provider is Ollama with `BT_LOCAL=1`, otherwise `BT_PROVIDER`. For Claude it runs `claude --version` and `claude auth status`; for Codex, `codex --version` and an account check on the app-server. Results are cached for five minutes, or 30 seconds after an error. It returns 503 only when that CLI isn't installed; a signed-out CLI still returns 200 and shows its status in `providers`. For Ollama it checks that Ollama is reachable and the model is installed. It never makes a model call. `GET /providers` lists every provider's status. Run one server process; conversation leases are process-local.
+`GET /health` reports process availability. `GET /ready` checks storage and the active provider. The active provider is Ollama with `BT_LOCAL=1`, otherwise `BT_PROVIDER`. For Claude it runs `claude --version` and `claude auth status`; for Codex, `codex --version`, `codex login status` and an account check on the app-server. Results are cached for five minutes, or 30 seconds after an error. It returns 503 only when that CLI isn't installed; a signed-out CLI still returns 200 and shows its status in `providers`. For Ollama it checks that Ollama is reachable and the model is installed. It never makes a model call. `GET /providers` lists every provider's status. Run one server process; conversation leases are process-local.
 
 ## Approvals and tools for outside agents
 
@@ -224,7 +224,7 @@ With `BT_LOCAL=1` BT answers through Ollama. Nothing leaves your machine, and th
 - `server/bt/llm/` — chat providers (Claude, Codex, Ollama), sessions, turns and handoff
 - `server/bt/voice/`, `server/bt/stt/`, and `server/bt/tts/` — optional voice pipeline
 - `server/bt/transcript/` — SQLite-backed sessions and turns
-- `server/bt/personality/SOUL.md` — personality source used to build the system prompt
+- `server/bt/personality/SOUL.md` — personality source used to build the system prompt (voice and text output rules are in `system_prompt.py` beside it)
 - `deploy/firefly.yaml` — Kubernetes manifest for `firefly-pi`
 - `docs/DESIGN.md` — design decisions and phase-two ideas
 
