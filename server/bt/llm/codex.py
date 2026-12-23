@@ -352,9 +352,12 @@ class CodexProvider:
 	def model(self) -> str:
 		return get_config().codex_model or "default"
 
+	# The new sign-in may be another account, so the old one's limits no longer apply.
 	def _signed_in(self, params: dict) -> None:
 		if params.get("success") is True:
 			self.sign_ins += 1
+			self._limits = {}
+			STATUS.clear_limited("codex")
 			STATUS.clear_rejected("codex")
 		else:
 			STATUS.invalidate("codex")
