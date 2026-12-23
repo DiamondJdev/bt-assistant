@@ -264,6 +264,56 @@ async def test_mark_limited_pushes_limited_then_ready_at_reset(monkeypatch):
 
 
 @sync
+async def test_listener_added_after_the_limit_hears_ready_at_reset(monkeypatch):
+	board, calls = _board(monkeypatch, {'claude': _ready('claude')})
+	board.mark_limited('claude', time.time() + 0.1)
+	heard = []
+	for _ in range(2):  # two sockets still share one check at reset
+		board.listen(lambda statuses: heard.append(statuses[0].status))
+	assert (await board.get('claude')).status == 'limited'
+	board._cache.clear()
+	calls.clear()
+	await asyncio.sleep(0.3)
+	assert heard == ['limited', 'limited', 'ready', 'ready']
+	assert calls == ['claude']
+
+
+# A socket reads the statuses first and listens a moment later.
+@sync
+async def test_listener_added_just_after_the_reset_hears_ready(monkeypatch):
+	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
+	board.mark_limited('claude', time.time() + 0.05)
+	assert (await board.get('claude')).status == 'limited'
+	await asyncio.sleep(0.1)
+	heard = []
+	board.listen(lambda statuses: heard.append(statuses[0].status))
+	await asyncio.sleep(0.1)
+	assert heard == ['ready']
+
+
+@sync
+async def test_reset_waits_again_when_the_clock_was_set_back(monkeypatch):
+	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
+	heard = []
+	board.listen(lambda statuses: heard.append(statuses[0].status))
+	board.mark_limited('claude', time.time() + 0.1)
+	board._timers['claude'].cancel()
+	board._at_reset('claude')  # the timer fires early by the wall clock
+	await asyncio.sleep(0.3)
+	assert heard == ['limited', 'ready']
+
+
+@sync
+async def test_clear_limited_cancels_the_reset_timer(monkeypatch):
+	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
+	board.listen(lambda statuses: None)
+	board.mark_limited('claude', time.time() + 60)
+	board.clear_limited('claude')
+	assert board._timers == {}
+	await asyncio.sleep(0)
+
+
+@sync
 async def test_past_reset_time_schedules_no_timer(monkeypatch):
 	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
 	board.listen(lambda statuses: None)

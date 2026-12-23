@@ -154,6 +154,9 @@ class StatusBoard:
 
 	def listen(self, listener: Listener) -> Callable[[], None]:
 		self._listeners.append(listener)
+		# Limits stored while nobody listened have no timer yet. One already past re-checks at once.
+		for key, reset_at in self._limited.items():
+			self._schedule_reset(key, reset_at)
 
 		def stop() -> None:
 			if listener in self._listeners:
@@ -222,21 +225,30 @@ class StatusBoard:
 	def mark_limited(self, key: str, reset_at: float | None) -> None:
 		self._limited[key] = reset_at
 		self._cache.pop(key, None)
+		# A reset time already past schedules nothing (T3 Code ignores an expired window the same way).
+		self._schedule_reset(key, reset_at if reset_at is not None and reset_at > time.time() else None)
+		self._refresh(key)
+
+	# Replaces the key's timer, so there is never more than one. None only cancels.
+	def _schedule_reset(self, key: str, reset_at: float | None) -> None:
 		old = self._timers.pop(key, None)
 		if old:
 			old.cancel()
-		# A reset time already past schedules nothing (T3 Code ignores an expired window the same way).
 		loop = _loop()
-		if reset_at is not None and reset_at > time.time() and self._listeners and loop is not None:
+		if reset_at is not None and self._listeners and loop is not None:
 			self._timers[key] = loop.call_later(reset_at - time.time() + 0.01, self._at_reset, key)
-		self._refresh(key)
 
 	def _at_reset(self, key: str) -> None:
 		self._timers.pop(key, None)
-		self._refresh(key)
+		reset_at = self._limited.get(key)
+		if reset_at is not None and reset_at > time.time():  # the wall clock was set back
+			self._schedule_reset(key, reset_at)
+		else:
+			self._refresh(key)
 
 	def clear_limited(self, key: str) -> None:
 		self._limited.pop(key, None)
+		self._schedule_reset(key, None)
 		self._refresh(key)
 
 	# What the clients' switch shows.
