@@ -274,7 +274,7 @@ import Testing
         provider.scripts = [[RuntimeFrame(.toolRequest, id: "c1", body: ["turn": "t", "name": "calendar_list_events", "arguments": [:]])]]
         chat.draft = "Hi"
         let sending = Task { await chat.send() }
-        try await eventually { chat.activity == ["calendar_list_events"] }
+        try await eventually { chat.activity.map(ChatText.step) == ["Read your calendar"] }
         #expect(ChatText.activity("calendar_list_events") == "Read your calendar")
         #expect(LocalToolDispatcher.safeReads.allSatisfy { ChatText.activity($0) != $0 })
         provider.finish(FakeRuntime.ended())
@@ -445,6 +445,7 @@ private final class SlowRuntime: DirectRuntime {
     }
 
     func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit { RuntimeFit(fits: true, needed: 1, window: 2) }
+    func compact(_ body: [String: JSONValue]) async throws {}
 
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, any Error> { throw CancellationError() }
     func interrupt(id: String) async {}

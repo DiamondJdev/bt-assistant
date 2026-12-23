@@ -20,6 +20,7 @@ from bt.gateway.chat_ws import FAILED, UNRECOGNIZED, ChatText, ProviderKey
 from bt.job_runner import JOBS
 from bt.llm.handoff import READ_MAX_COUNT, read_conversation
 from bt.transcript import changes
+from bt.transcript.attachments import MAX_PER_TURN
 from bt.transcript.actions import StaleActions
 from bt.transcript.commands import Commands
 from bt.transcript.direct import DirectError, DirectTurns, Fork
@@ -62,6 +63,7 @@ class Begin(_Frame):
 	revision: Revision
 	provider: ProviderKey
 	text: ChatText
+	attachment_ids: Annotated[list[Id], Field(max_length=MAX_PER_TURN)] = []  # uploaded first (gateway/attachments.py)
 	fork: ForkFrom | None = None  # send as a new branch, in place of the message after this turn
 
 
@@ -156,6 +158,7 @@ def _answer(store: TranscriptStore, profile_id: str, asked: dict[str, Any]) -> d
 			ticket = turns.begin(
 				request.session_id, request.request_id, request.revision, request.provider, request.text, profile_id,
 				request.branch_id, Fork(request.fork.turn_id) if request.fork else None,
+				tuple(dict.fromkeys(request.attachment_ids)),
 			)
 			return _frame("ticket", **asdict(ticket))
 		if isinstance(request, StatusOf):

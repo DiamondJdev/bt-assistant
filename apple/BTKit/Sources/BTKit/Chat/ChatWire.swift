@@ -296,8 +296,12 @@ public struct ChatTurn: Decodable, Identifiable, Equatable, Sendable {
     public var branchID: String? = nil
     /// The branch of every version of this turn, oldest first. Empty when there is only this one.
     public var alternatives: [String]? = nil
+    /// Nil from a server older than attachments.
+    public var attachments: [ChatFile]? = nil
 
-    private enum CodingKeys: String, CodingKey { case id, ts, role, text, compute, branchID = "branchId", alternatives }
+    var files: [ChatFile] { attachments ?? [] }
+
+    private enum CodingKeys: String, CodingKey { case id, ts, role, text, compute, branchID = "branchId", alternatives, attachments }
 }
 
 /// URLs for one server address, such as `https://bt.example.ts.net`.
@@ -336,6 +340,8 @@ public struct ChatEndpoints: Equatable, Sendable {
     public func requestURL(id: String) -> URL {
         url(path: "/requests/\(id)")
     }
+
+    func attachmentURL(id: String) -> URL { url(path: "/runtime/v1/attachments/\(id)") }
 
     public func historyURL(sessionID: String, branchID: String? = nil) -> URL {
         let branch = branchID.map { [URLQueryItem(name: "branch_id", value: $0)] } ?? []

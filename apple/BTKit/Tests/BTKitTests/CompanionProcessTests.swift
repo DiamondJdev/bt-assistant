@@ -38,7 +38,7 @@ private let sayReady = "echo '\(ready)'; "
         let data = try Data(contentsOf: URL(fileURLWithPath: root + "/server/tests/fixtures/companion/v1.json"))
         let fixture = try JSONDecoder().decode(Fixture.self, from: data)
         #expect(fixture.exchanges[2].receive == [RuntimeFrame(.ended, id: "t1", body: ["status": "failed", "code": "invalid"])])
-        #expect(fixture.later.map(\.type) == [.delta, .toolRequest, .toolResult])
+        #expect(fixture.later.map(\.type) == [.delta, .activity, .activity, .activity, .toolRequest, .toolResult])
         let raw = try JSONDecoder().decode([String: JSONValue].self, from: data)
         #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(fixture.later)) == raw["later"])
     }

@@ -11,7 +11,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from bt.transcript import branches, pitches
+from bt.config import PROVIDERS
+from bt.transcript import attachments, branches, pitches
 from bt.transcript.branches import MAIN_BRANCH, PATH
 from bt.transcript.store import TranscriptStore, Turn
 
@@ -19,7 +20,7 @@ HISTORY_TURNS = 50
 HISTORY_BYTES = 64_000
 RESULTS = ("completed", "failed", "interrupted")
 
-Code = Literal["busy", "conflict", "not_found", "invalid"]
+Code = Literal["busy", "conflict", "not_found", "invalid", "attachment_missing"]
 
 
 class DirectError(Exception):
@@ -45,7 +46,7 @@ class Ticket:
 	provider: str
 	profile_id: str
 	state: str
-	history: tuple[dict[str, str], ...]  # ends with the new message; older turns are dropped to fit
+	history: tuple[dict[str, Any], ...]  # ends with the new message; older turns are dropped to fit
 	resume_ref: str | None  # this profile's own provider session
 	seen_revision: int  # how many turns that session has already seen
 	actions: tuple[dict[str, Any], ...]  # everything done or asked for from this conversation, on any branch
@@ -69,6 +70,7 @@ class Status:
 	ticket: Ticket | None
 	receipt: Receipt | None
 	actions: tuple[dict[str, Any], ...]  # so the app can tell whether a message fits before it sends one
+	resume_refs: dict[str, str]  # this profile's own session on the branch, by provider
 
 
 def new_id() -> str:
@@ -81,7 +83,7 @@ class DirectTurns:
 
 	def begin(
 		self, session_id: str, request_id: str, revision: int, provider: str, text: str, profile_id: str,
-		branch_id: str = MAIN_BRANCH, fork: Fork | None = None,
+		branch_id: str = MAIN_BRANCH, fork: Fork | None = None, attachment_ids: tuple[str, ...] = (),
 	) -> Ticket:
 		"""Store the owner's message and reserve its reply. `branch_id` is where it goes, or what it forks from."""
 		with self._store.transaction() as conn:
@@ -93,7 +95,7 @@ class DirectTurns:
 				# With the revision, the branch asked for also says which turn a fork came after.
 				same = tuple(known[key] for key in ("provider", "text", "requested_branch", "forked")) == (
 					provider, text, branch_id, bool(fork)
-				) and known["revision"] - 1 == revision
+				) and known["revision"] - 1 == revision and _attached(conn, known["turn_id"]) == attachment_ids
 				if not same or session_id not in (known["requested_session"], known["session_id"]):
 					raise DirectError("conflict", "That request was already used for another message.")
 				return _ticket(conn, known)
@@ -118,6 +120,8 @@ class DirectTurns:
 			resume_ref, seen = _resume(conn, target, branch, profile_id, provider)
 			turn = Turn(new_id(), target, time.time(), "user", text, input_mode="text", branch_id=branch)
 			self._store.insert_turn(turn)
+			if not attachments.claim(conn, profile_id, target, turn.id, attachment_ids):
+				raise DirectError("attachment_missing", "A file on this message isn't on the server. Upload it again.")
 			conn.execute(
 				"""INSERT INTO direct_turns (turn_id, session_id, profile_id, request_id, requested_session,
 					provider, revision, resume_ref, seen_revision, state, branch_id, requested_branch, forked)
@@ -181,7 +185,7 @@ class DirectTurns:
 			ended = row and row["state"] != "running"
 			return Status(
 				target, branch, _revision(conn, target, branch), _ticket(conn, row) if row else None,
-				_receipt(row) if ended else None, _actions(conn, target),
+				_receipt(row) if ended else None, _actions(conn, target), _resume_refs(conn, target, branch, profile_id),
 			)
 
 	def open_branch(self, turn_id: str) -> tuple[str, str]:
@@ -247,18 +251,29 @@ def _resume(
 	return row or (None, 0)
 
 
+def _resume_refs(conn: sqlite3.Connection, session_id: str, branch_id: str, profile_id: str) -> dict[str, str]:
+	found = {provider: _resume(conn, session_id, branch_id, profile_id, provider)[0] for provider in PROVIDERS}
+	return {provider: ref for provider, ref in found.items() if ref}
+
+
+def _attached(conn: sqlite3.Connection, turn_id: str) -> tuple[str, ...]:
+	return tuple(file["id"] for file in attachments.of_turns(conn, [turn_id]).get(turn_id, ()))
+
+
 # Counted back from the reserved message, so a late repeat gets the same history.
-def _history(conn: sqlite3.Connection, row: dict) -> tuple[dict[str, str], ...]:
-	kept: list[dict[str, str]] = []
+def _history(conn: sqlite3.Connection, row: dict) -> tuple[dict[str, Any], ...]:
+	kept: list[dict[str, Any]] = []
 	budget = HISTORY_BYTES
-	for role, text in conn.execute(
-		f"{PATH} SELECT role, text FROM path WHERE at <= :at ORDER BY at DESC LIMIT :limit",
+	for turn_id, role, text in conn.execute(
+		f"{PATH} SELECT id, role, text FROM path WHERE at <= :at ORDER BY at DESC LIMIT :limit",
 		{"session": row["session_id"], "branch": row["branch_id"], "at": row["revision"], "limit": HISTORY_TURNS},
-	):
+	).fetchall():
 		budget -= len(text.encode())
 		if kept and budget < 0:
 			break
-		kept.append({"role": role, "text": text})
+		files = attachments.of_turns(conn, [turn_id]).get(turn_id, ())
+		names = {"attachments": [file["name"] for file in files]} if files else {}
+		kept.append({"role": role, "text": text, **names})
 	return tuple(reversed(kept))
 
 

@@ -39,9 +39,11 @@ class Model:
 	context: int | None = None  # tokens
 	file_limits: dict[str, int] | None = None  # bytes, by input type
 	native: str | None = None  # the name turns report it by, when `id` is an alias; never sent
+	image_tokens: int | None = None  # the most one image can cost; without it the model gets no images; never sent
+	summaries: bool = False  # known to send reasoning summaries when asked; never sent
 
 	def wire(self) -> dict[str, Any]:
-		return {k: v for k, v in asdict(self).items() if k != "native"}
+		return {k: v for k, v in asdict(self).items() if k not in ("native", "image_tokens", "summaries")}
 
 
 @dataclass(frozen=True)
@@ -209,6 +211,10 @@ async def _listed(provider: Subscription, status: ProviderStatus) -> tuple[tuple
 
 async def models(provider: Subscription, status: ProviderStatus) -> tuple[Model, ...] | None:
 	return (await _listed(provider, status))[0]
+
+
+async def controls(provider: Subscription, status: ProviderStatus) -> Controls:
+	return (await _listed(provider, status))[1]
 
 
 async def report(provider: Subscription, status: ProviderStatus, refresh: bool = False) -> Capabilities | None:

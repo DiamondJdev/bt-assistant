@@ -15,6 +15,7 @@ Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This gu
 - **Network.** The pod uses the host network and BT listens on `127.0.0.1:8080`. There is no Service or Ingress, because every `*.diamondjdev.me` hostname is public through Cloudflare. Firefly's `nix/bt-serve.nix` runs `tailscale serve --https=8443` on the host to forward the tailnet to that port.
 - **State.** Everything BT keeps is on the `bt-data` volume, mounted at `/data`. It sits on HDD 1, under `/mnt/hdd/k3s-storage/`:
   - `bt.sqlite3` holds conversations
+  - `attachments/` holds files sent with messages, each named after its SHA-256
   - `memories/` holds memory notes
   - `home/` is `HOME`, where the Claude CLI keeps its sign-in
   - `codex-home/` and `claude-home/` belong to the CLIs
@@ -185,9 +186,9 @@ docker buildx imagetools inspect docker.io/syncthing/syncthing:<version>
 
 ## Backups and restore
 
-The `bt-backup` CronJob runs at 03:30 America/Chicago. It runs `python -m bt.backup /data/bt.sqlite3 /data/backups`, which takes a consistent copy with SQLite's backup API, checks its integrity, and keeps the 7 newest. Copying the live database file is not safe.
+The `bt-backup` CronJob runs at 03:30 America/Chicago. It runs `python -m bt.backup /data/bt.sqlite3 /data/backups`, which takes a consistent copy with SQLite's backup API, checks its integrity, and keeps the 7 newest. It then copies the attachments that database names into `backups/attachments/`, which all the backups share, and deletes the ones no kept backup uses. If a file is missing or damaged, the job fails so you notice, but the database copy and every other file are kept. Copying the live database file is not safe.
 
-The copies sit on HDD 1, the same drive as the database. Firefly's planned restic job will copy every volume to HDD 2. Until it exists, a dead drive loses both the database and its backups. The nightly job copies the database only, not the vault.
+The copies sit on HDD 1, the same drive as the database. Firefly's planned restic job will copy every volume to HDD 2. Until it exists, a dead drive loses both the database and its backups. The nightly job doesn't copy the vault.
 
 To take a backup now and check it:
 
@@ -209,6 +210,14 @@ To restore a backup, work in the volume's folder on the Pi itself. BT runs as ui
    sudo install -o 1000 -g 1000 -m 600 backups/<backup>.sqlite3 bt.sqlite3
    ```
 
+   If `backups/attachments` exists, move the live `attachments` folder aside too and copy the backed-up files in. BT deletes the ones this database doesn't use.
+
+   ```bash
+   sudo mv attachments attachments.old
+   sudo cp -R backups/attachments attachments
+   sudo chown -R 1000:1000 attachments
+   ```
+
 3. Start BT again, and check that a conversation you expect is there before deleting the files you moved aside:
 
    ```bash
@@ -219,14 +228,14 @@ To restore a backup, work in the volume's folder on the Pi itself. BT runs as ui
 
 Two BT servers would split the transcripts, so only one runs at a time.
 
-1. Stop BT on the old server. Take a backup there with `python -m bt.backup <db> <dir>` or `sqlite3 <db> ".backup <file>"`. Copy it to the Mac along with the memories folder.
+1. Stop BT on the old server. Take a backup there with `python -m bt.backup <db> <dir>` or `sqlite3 <db> ".backup <file>"`. Copy it to the Mac along with the memories folder and the attachments: `<dir>/attachments` from `bt.backup`, or the `attachments` folder beside the database.
 2. Clear the old server's CLI session references on the copy. They point at sessions that don't exist on the Pi. Clearing them makes each conversation's next turn start fresh, with the full history handed over.
 
    ```bash
    sqlite3 bt.sqlite3 "DELETE FROM provider_refs"
    ```
 
-3. Copy both to the Pi with `scp`. Then restore the database as above, and copy the memories into the volume's `memories/` folder with the same `sudo install -o 1000 -g 1000` ownership.
+3. Copy everything to the Pi with `scp`. Then restore the database and attachments as above, and copy the memories into the volume's `memories/` folder with the same `sudo install -o 1000 -g 1000` ownership.
 4. Point the Mac app and the browser at the Serve address.
 5. Leave the old server off.
 

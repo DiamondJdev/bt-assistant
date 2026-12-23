@@ -39,6 +39,25 @@ class ToolItem:
 	name: str
 
 
+# Part of the summary of its thinking that a model wrote for people to read. An item is one thought.
+@dataclass(frozen=True)
+class Reasoning:
+	item_id: str
+	chunk: str
+
+
+# The provider asked for something a Mac turn may not do, and BT said no.
+@dataclass(frozen=True)
+class Declined:
+	name: str
+
+
+# The provider replaced its session's older messages with a summary.
+@dataclass(frozen=True)
+class Compacted:
+	pass
+
+
 @dataclass(frozen=True)
 class TurnEnd:
 	status: Literal["completed", "interrupted", "failed"]
@@ -46,7 +65,18 @@ class TurnEnd:
 	native_ref: str | None = None  # set on a direct turn, which has nowhere else to keep it
 
 
-ProviderEvent = TextDelta | ToolItem | TurnEnd
+ProviderEvent = TextDelta | ToolItem | Reasoning | Declined | Compacted | TurnEnd
+
+
+@dataclass(frozen=True)
+class File:
+	name: str
+	media_type: str
+	data: bytes = field(repr=False)
+
+	@property
+	def is_image(self) -> bool:
+		return self.media_type.startswith("image/")
 
 
 @dataclass(frozen=True)
@@ -57,6 +87,7 @@ class TurnInput:
 	preamble: str | None = None
 	turn_id: str | None = None  # the stored user turn
 	history_bytes: int = 64_000  # room for the preamble
+	files: tuple[File, ...] = ()
 
 
 # The chosen provider failed before any output, so the other one takes the same turn.
@@ -85,6 +116,7 @@ class Conversation:
 	# Unset leaves the choice to the configuration, then the CLI.
 	model: str | None = None
 	effort: str | None = None
+	summaries: bool = False  # ask for reasoning summaries
 	# Where Codex reaches client_tools on a direct turn: address and bearer token. Kept out of repr, so out of logs.
 	tool_server: tuple[str, str] | None = field(default=None, repr=False)
 
