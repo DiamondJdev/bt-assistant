@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import aclosing, suppress
+from contextlib import aclosing, nullcontext, suppress
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
 
+from bt.companion import temporary
 from bt.companion.tools import parse_tools, turn_tools
 from bt.config import PROVIDERS
 from bt.llm import capabilities
@@ -100,6 +102,7 @@ class _Start:
 	effort: str | None
 	context: str | None
 	tools: tuple[Body, ...]
+	temporary: bool
 
 	def preamble(self, limit_bytes: int | None) -> str | None:
 		return handoff_preamble(
@@ -132,12 +135,18 @@ def _parse(body: Body) -> _Start:
 			raise ValueError("history")
 	if history[-1]["role"] != "user" or not history[-1]["text"].strip():
 		raise ValueError("history")
+	is_temporary = body.get("temporary", False)
+	if type(is_temporary) is not bool:
+		raise ValueError("temporary")
+	outside = body.get("tools") or body.get("resume_ref") or body.get("context") or seen or revision != len(history)
+	if is_temporary and outside:
+		raise ValueError("temporary")  # it has only what was said in it
 	# `revision` is the new message's position; the session has already read up to `seen`.
 	unseen = tuple(SimpleNamespace(role=item["role"], text=item["text"]) for item in history[-(revision - seen):-1])
 	return _Start(
 		provider, session_id, history[-1]["text"], unseen, revision, seen,
 		_optional(body, "resume_ref"), _optional(body, "model"), _optional(body, "effort"), _optional(body, "context"),
-		parse_tools(body.get("tools", [])),
+		parse_tools(body.get("tools", [])), is_temporary,
 	)
 
 
@@ -184,6 +193,30 @@ async def fit(body: Body) -> Body:
 	return {"fits": room.fits, "needed": room.needed, "window": room.window}
 
 
+async def _ready(start: _Start, provider: Provider) -> Body:
+	"""`_model` for this turn. For a temporary one, also whether its CLI may run it."""
+	if start.temporary:
+		if start.provider not in temporary.TESTED:
+			return _failed("temporary_unavailable", temporary.problem(start.provider, None))
+		STATUS.invalidate(start.provider)  # the CLI may have been updated since the last check
+	model = await _model(start.model, start.effort, provider)
+	if start.temporary and "code" not in model:
+		problem = temporary.problem(start.provider, (await provider.status()).version)
+		return _failed("temporary_unavailable", problem) if problem else model
+	return model
+
+
+def _input(start: _Start, model: Body) -> TurnInput | None:
+	"""What the provider is sent. None when a temporary chat doesn't fit: nothing could read what was left out."""
+	if start.temporary:
+		note, preamble = turn_note(start.text, memories=False), start.preamble(sys.maxsize)
+		fits = _budget(model, start.text, f"{preamble}{note}", start.tools).fits
+		return TurnInput(start.text, note, [], preamble) if fits else None
+	note = turn_note(start.text, session_id=start.session_id, context=start.context)
+	room = _budget(model, start.text, note, start.tools)
+	return TurnInput(start.text, note, [], start.preamble(room.history_bytes))
+
+
 async def start_turn(asked: Body, send: Send) -> Body:
 	"""Run a start frame's turn and return its `ended` body."""
 	try:
@@ -191,17 +224,23 @@ async def start_turn(asked: Body, send: Send) -> Body:
 	except ValueError:
 		return _failed("invalid")
 	provider = provider_for(start.provider)
-	model = await _model(start.model, start.effort, provider)
+	model = await _ready(start, provider)
 	if "code" in model:
 		return model
-	note = turn_note(start.text, session_id=start.session_id, context=start.context)
+	turn = _input(start, model)
+	if turn is None:
+		return _failed(
+			"too_large", "This chat is too long for the model. Shorten your message, pick another model or start a new temporary chat.",
+		)
 	parts: list[str] = []
 	end: ProviderEvent | None = None
-	room = _budget(model, start.text, note, start.tools)
-	turn = TurnInput(start.text, note, [], start.preamble(room.history_bytes))
-	async with turn_tools(asked["id"], start.tools, send, listen=start.provider == "codex") as tools:
+	async with (
+		temporary.private_folder() if start.temporary else nullcontext() as folder,
+		turn_tools(asked["id"], start.tools, send, listen=start.provider == "codex") as tools,
+	):
 		conv = Conversation(
 			start.session_id, None, tools.declared, model=start.model, effort=start.effort, tool_server=tools.server,
+			private_dir=str(folder) if folder else None,
 		)
 		async with aclosing(stream_direct(provider, conv, turn, TurnIO(tools.call), start.resume_ref)) as events:
 			try:
@@ -218,6 +257,8 @@ async def start_turn(asked: Body, send: Send) -> Body:
 				end = end or await events.athrow(asyncio.CancelledError())
 	assert isinstance(end, TurnEnd)
 	ended = _ended(start.provider, end, "".join(parts).strip())
+	if start.temporary:
+		return ended | {"native_ref": None}
 	# Firefly offers the same reference again, so the app has to know to start the next turn without it.
 	if start.resume_ref and ended.get("code") == "crashed" and end.native_ref is None:
 		return ended | {"code": "resume_failed"}
@@ -250,7 +291,11 @@ async def status(body: Body) -> Body:
 	refresh = body.get("refresh") is True
 	if refresh:
 		STATUS.clear_rejected(provider.key)
-	return await capabilities.answer(provider, refresh)
+	said = await capabilities.answer(provider, refresh)
+	version = said["provider"]["version"]
+	# A CLI that is missing or broken already says so in its status.
+	is_broken = version is None and said["provider"]["status"] == "error" and provider.key in temporary.TESTED
+	return said | {"temporary": {"problem": None if is_broken else temporary.problem(provider.key, version)}}
 
 
 # Claude has no sign-in here: it uses the owner's own `claude auth login`.

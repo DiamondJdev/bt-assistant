@@ -198,6 +198,17 @@ def test_the_process_leads_its_group_and_leaves_when_the_app_dies():
     assert child.wait(10) == 0
 
 
+def test_the_process_leaves_no_temporary_files(tmp_path):
+    left = tmp_path / 'bt-temporary-mac-test' / 'turn'
+    left.mkdir(parents=True)
+    (left / 'x').write_text('x')
+    child = companion(TMPDIR=str(tmp_path), BT_PROFILE='mac-test')
+    child.stdout.readline()
+    child.stdin.close()
+    assert child.wait(10) == 0
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_a_provider_process_does_not_outlive_the_companion(tmp_path):
     log = tmp_path / 'codex.log'
     fake = tmp_path / 'codex'

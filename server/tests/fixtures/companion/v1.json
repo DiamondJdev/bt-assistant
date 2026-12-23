@@ -24,7 +24,8 @@
         {"limit_id": "codex", "window": "primary", "window_minutes": 300, "used_percent": 61.0, "resets_at": 1900003600.0, "source": "account", "checked_at": 1900000000.0, "status": "current"},
         {"limit_id": "codex", "window": "secondary", "window_minutes": 10080, "used_percent": null, "resets_at": null, "source": "session", "checked_at": 1900000000.0, "status": "current"}
       ]
-    }}},
+    }, "temporary": {"problem": "Codex isn't available for temporary chats."}}},
+    "temporary start": {"v": 1, "type": "start", "id": "t2", "body": {"temporary": true, "provider": "claude", "session_id": "temporary", "history": [{"role": "user", "text": "Hello"}], "revision": 1, "seen_revision": 0, "resume_ref": null, "model": "opus", "effort": "high", "tools": []}},
     "fit": {"v": 1, "type": "fit", "id": "f1", "body": {"fits": false, "needed": 130000, "window": 128000}},
     "auth": {"v": 1, "type": "auth", "id": "a1", "body": {"login_id": "l1", "user_code": "WXYZ-1234", "verification_url": "https://auth.example.invalid/device", "state": "pending", "message": null}}
   },

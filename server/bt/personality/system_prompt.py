@@ -102,7 +102,8 @@ def situation(surface: str) -> list[str]:
 
 # Per-turn facts and the memories matching the request, so reads need no tool call.
 def turn_note(
-	user_text: str, *, session_id: str | None = None, turns: int | None = None, context: str | None = None
+	user_text: str, *, session_id: str | None = None, turns: int | None = None, context: str | None = None,
+	memories: bool = True,
 ) -> str:
 	now = datetime.now().astimezone()
 	lines = [
@@ -112,7 +113,7 @@ def turn_note(
 	if session_id:
 		lines.append(f"Session {session_id}, turn {turns}." if turns else f"Session {session_id}.")
 	try:
-		found = get_memory().search(user_text, limit=RECALL_LIMIT)
+		found = get_memory().search(user_text, limit=RECALL_LIMIT) if memories else []
 	except OSError:
 		log.warning("could not search the memory directory")
 		found = []

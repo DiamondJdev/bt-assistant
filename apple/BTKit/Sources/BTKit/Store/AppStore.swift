@@ -50,6 +50,8 @@ public final class AppStore {
     public let nowPlaying: (any NowPlayingSource)?
     /// The BT server connection. BT shows sample threads while it has no address.
     public let chat: ChatModel?
+    /// Set by the app after this exists. Nil where turns run on the server.
+    @ObservationIgnored public var temporary: TemporaryChat?
     /// Nil in the installed BT, which has no Inbox yet.
     public let inbox: InboxModel?
     /// EventKit. Without one, `events` are sample data kept in memory.
@@ -490,6 +492,7 @@ public final class AppStore {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let chat, btIsLive {
             guard !trimmed.isEmpty else { return nil }
+            temporary?.hide()
             chat.startNewConversation()
             chat.draft = trimmed
             Task { await chat.send() }

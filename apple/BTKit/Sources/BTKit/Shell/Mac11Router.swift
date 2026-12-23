@@ -87,6 +87,7 @@ public final class Mac11Router {
             store.open(.bt())
             loadsProvidersOnChatEntry = checksProviders
             if let sessionID {
+                store.temporary?.hide()  // even when that chat is already the one under it
                 pendingChatID = sessionID
                 openPendingChat()
             }
@@ -150,7 +151,15 @@ public final class Mac11Router {
 
     /// ⌘N. Needs a server; Chat explains when there isn't one.
     public func newChat() {
+        store.temporary?.hide()
         if store.btIsLive { store.chat?.startNewConversation() }
+        open(.chat())
+    }
+
+    /// ⇧⌘N. Needs no server. One that is still open comes back.
+    public func newTemporaryChat() {
+        pendingChatID = nil
+        store.temporary?.open()
         open(.chat())
     }
 

@@ -98,6 +98,8 @@ public struct Mac11Shell: View {
         case .chat:
             if let chat = store.chat, store.btIsLive {
                 Mac11Chat(store: store, chat: chat, router: router)
+            } else if let chat = store.chat, let temporary = store.temporary, temporary.isShown {
+                TemporaryChatPane(temporary: temporary, chat: chat)  // needs no server
             } else {
                 noServer
             }

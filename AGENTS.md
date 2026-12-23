@@ -17,6 +17,7 @@ Paths below are relative to `server/`.
 | `bt/main.py`, `bt/dev_entry.py`, `bt/config.py` | Startup and environment configuration |
 | `bt/gateway/` | HTTP API and route mounting |
 | `bt/companion/`, `companion/` | Entry point, pipe protocol (`wire.py`), child environment (`profiles.py`), direct turns and sign-in (`direct.py`), carrying tool calls to the app (`tools.py`) and locked packages of the Mac app's bundled text-only runtime; `scripts/package_companion.py` builds it, BTKit's `Runtime/CompanionProcess.swift` runs it and `CompanionService.swift` asks it questions, `LocalToolDispatcher.swift` decides which tools a Mac turn may run, and `DirectTurnCoordinator.swift` takes each Chat turn in BT Dev from the server's ticket to its receipt |
+| `bt/companion/temporary.py` | Temporary chat: which CLI versions may run one, and each turn's throwaway folder. The app keeps the chat in memory (`TemporaryChat.swift`) |
 | `bt/llm/provider.py` | Provider, session and event types |
 | `bt/llm/turns.py` | One chat turn: `prepare_turn`, `run_turn`, `answer_turn` |
 | `bt/llm/claude.py`, `bt/llm/ollama.py` | `ClaudeProvider` (Agent SDK) and `OllamaProvider` |
@@ -57,6 +58,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - The companion runtime has no Pipecat or `openai`. Anything `bt/llm/claude.py` or `bt/llm/codex.py` imports must not load them at import time; `python3 -B -m unittest scripts.test_package_companion` checks (`make test` doesn't run it).
 - BT Dev embeds whatever `make companion` last staged. Run it again after editing Python the runtime uses, or BT Dev runs the old copy.
 - BT Dev has no app sandbox (`BTMacDev.entitlements`, chosen by mode in `scripts/dev.py`); release keeps it until cutover. A sandboxed BT can't run an installed `claude` or `codex`. With the hardened runtime, the companion's libraries load only if everything is signed by one Team ID.
+- Temporary chat needs an exact Claude version in `TESTED`. Add one only after `scripts/audit_temporary_chat.py` passes on it. Never send a temporary turn through `DirectTurnCoordinator`, which saves recovery records.
 - `claude` reports signed out when `USER` is missing from its environment.
 - `BT_DIRECT=1` must keep Codex's shell off: its `untrusted` policy runs read-only commands such as `cat` without asking, and there is no sandbox around it. Turning off a Codex feature doesn't always remove its tools, so after a Codex update check the tool list it sends to the model.
 - Python never decides what a Mac turn may do; `LocalToolDispatcher` does, as each tool runs. A new read tool reaches Mac turns only once it's in `safeReads`. Call `end(turnID:)` when a turn ends, and as soon as you send an interrupt.

@@ -69,6 +69,7 @@ struct BTMacApp: App {
         )
         chat.modules.append(RoadmapModule(store: store))
         dispatcher.modules = chat.modules
+        store.temporary = companion.map { TemporaryChat(runtime: $0, chat: chat, profile: profile) }
         _store = State(initialValue: store)
         let router = profile.isDev ? Mac11Router(store: store) : nil
         _router = State(initialValue: router)

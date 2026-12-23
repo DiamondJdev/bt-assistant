@@ -180,6 +180,7 @@ extension Mac11Router {
         let text = store.today.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, homeSendProblem == nil, let chat = store.chat else { return }
         store.today.draft = ""
+        store.temporary?.hide()
         chat.startNewConversation()
         open(.chat())
         Task { await chat.send(text) }

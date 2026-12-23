@@ -14,9 +14,9 @@ public struct Mac11Commands: Commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Chat") { router.newChat() }
                     .keyboardShortcut("n")
-                Button("New Temporary Chat (Not Available Yet)") {}
+                Button("New Temporary Chat") { router.newTemporaryChat() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
-                    .disabled(true)
+                    .disabled(router.store.temporary == nil)
                 Button("New Project (Not Available Yet)") {}
                     .keyboardShortcut("n", modifiers: [.command, .option])
                     .disabled(true)
