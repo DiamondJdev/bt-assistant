@@ -24,6 +24,17 @@ def test_prompt_keeps_per_turn_facts_out_so_ollama_can_reuse_its_cache(monkeypat
     assert 'The current date and time is' not in prompt and 'Session ' not in prompt
 
 
+def test_only_voice_prompts_carry_the_spoken_output_rules():
+    voice = system_prompt.render_system_prompt(surface='voice', tools=[], context=[])
+    text = system_prompt.render_system_prompt(surface='text', tools=[], context=[])
+    for rule in ('text-to-speech', 'Write for the ear', 'no numbered lists', 'the way they are spoken'):
+        assert rule in voice and rule not in text
+    assert 'read on a screen' in text and 'read on a screen' not in voice
+    for prompt in (voice, text):
+        assert '<!-- bt:' not in prompt
+        assert 'Never output internal tags' in prompt
+
+
 def test_turn_note_carries_time_session_and_matching_memories(monkeypatch, tmp_path):
     store = MemoryStore(tmp_path)
     store.write('pilot-name', 'The Pilot is Jordan.', 'Jordan prefers short answers.')

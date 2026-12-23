@@ -36,7 +36,7 @@ Paths below are relative to `server/`.
 | `bt/voice/` | Streaming voice pipeline, WebSocket audio, and transcript persistence |
 | `bt/stt/`, `bt/tts/` | Direct speech recognition and playback helpers |
 | `bt/client/`, `bt/devui/` | Browser client and developer dashboard |
-| `bt/personality/` | Personality text in `SOUL.md` and system prompt loading |
+| `bt/personality/` | Personality text in `SOUL.md`; system prompt loading and the voice and text output rules in `system_prompt.py` |
 
 ## Learned mistakes/behaviors
 
