@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Stand-in for the codex CLI: `--version`, and `app-server` replaying a fixture.
+"""Stand-in for the codex CLI: `--version`, `login status`, and `app-server` replaying a fixture.
+
+FAKE_CODEX_ACCOUNT is the sign-in. A running app-server keeps the one it started with, as Codex does.
 
 Fixture lines (one JSON object each) are what app-server writes to stdout, plus directives:
   {"replay": "expect", "method": M}    wait for the client's request M; "id": "@" below becomes its id
@@ -119,6 +121,15 @@ if os.environ.get("FAKE_CODEX_COUNT") and args == ["--version"]:
 		f.write("x\n")
 if args == ["--version"]:
 	print(os.environ.get("FAKE_CODEX_VERSION", "codex-cli 0.175.0"))
+elif args == ["login", "status"]:
+	log({"login_status": True, "codex_home": os.environ.get("CODEX_HOME")})
+	if not os.path.isdir(os.environ["CODEX_HOME"]):
+		sys.exit("Error: CODEX_HOME does not exist")
+	if os.environ.get("FAKE_CODEX_LOGIN_ERROR"):
+		sys.exit(os.environ["FAKE_CODEX_LOGIN_ERROR"])
+	signed_in = canned("account/read").get("account", True) is not None
+	print("Logged in using ChatGPT" if signed_in else "Not logged in", file=sys.stderr)
+	sys.exit(0 if signed_in else 1)
 elif args[:1] == ["app-server"]:
 	app_server()
 else:

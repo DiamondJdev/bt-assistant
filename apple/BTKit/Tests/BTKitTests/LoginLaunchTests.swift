@@ -49,6 +49,17 @@ struct LoginLaunchTests {
         #expect(service.registerCount == 1)
     }
 
+    /// macOS answers `.notFound` for an app that has never been registered.
+    @Test func aFreshInstallCanEnableLogin() throws {
+        let service = FakeLoginService()
+        service.status = .notFound
+        let login = LoginLaunch(service: service)
+        #expect(try login.start(register: false) == .notRegistered)
+        #expect(service.registerCount == 0)
+        #expect(try login.start(register: true) == .enabled)
+        #expect(service.registerCount == 1)
+    }
+
     private func openApplicationEvent() -> NSAppleEventDescriptor {
         NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEOpenApplication),
                                targetDescriptor: nil, returnID: Int16(kAutoGenerateReturnID),

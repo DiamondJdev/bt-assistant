@@ -33,7 +33,7 @@ public struct LoginLaunch {
 
     /// Pass true only in response to the owner's request to enable login.
     public func start(register: Bool) throws -> LoginState {
-        if register && service.status == .notRegistered {
+        if register && state == .notRegistered {
             try service.register()
         }
         return state
@@ -53,10 +53,10 @@ public struct LoginLaunch {
 
     private var state: LoginState {
         switch service.status {
-        case .notRegistered: .notRegistered
+        // An app that has never been registered is `.notFound`, and registering it works.
+        case .notRegistered, .notFound: .notRegistered
         case .enabled: .enabled
         case .requiresApproval: .requiresApproval
-        case .notFound: .unavailable
         @unknown default: .unavailable
         }
     }

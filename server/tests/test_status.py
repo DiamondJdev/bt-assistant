@@ -187,6 +187,46 @@ async def test_each_account_keeps_its_own_limit(monkeypatch):
 
 
 @sync
+async def test_a_late_listener_hears_each_accounts_reset(monkeypatch):
+	board = StatusBoard()
+	await _checked(monkeypatch, board, A)
+	await _limit(board, time.time() + 60)
+	await _checked(monkeypatch, board, B)
+	await _limit(board, time.time() + 120)
+	heard = []
+	board.listen(lambda statuses: heard.append(statuses[0].status))
+	b_timer = board._timers['claude'].when()
+	assert (await _checked(monkeypatch, board, A))[0] == 'limited'
+	await asyncio.gather(*board._tasks)
+	assert board._timers['claude'].when() < b_timer - 30  # A's reset, not B's
+	board._limited = {k: time.time() for k in board._limited}
+	board._at_reset('claude')
+	await asyncio.gather(*board._tasks)
+	assert heard[-1] == 'ready' and board._timers == {}
+
+
+@sync
+async def test_a_check_overtaken_by_a_limit_does_not_claim_it(monkeypatch):
+	board = StatusBoard()
+	reset = time.time() + 60
+	_sign_in(monkeypatch, *A)
+	check = board._check
+
+	async def switched(key):
+		found = await check(key)
+		monkeypatch.setattr(board, '_check', check)
+		_sign_in(monkeypatch, *B)
+		board.mark_limited('claude', reset)
+		return found
+
+	monkeypatch.setattr(board, '_check', switched)
+	assert (await board.get('claude')).status == 'limited'
+	await asyncio.gather(*board._tasks)
+	assert await _checked(monkeypatch, board, A) == ('ready', None)
+	assert await _checked(monkeypatch, board, B) == ('limited', reset)
+
+
+@sync
 async def test_the_account_stays_out_of_what_clients_and_logs_see(monkeypatch):
 	_sign_in(monkeypatch, 'a@example.com', 'org-a')
 	s = await claude_status(FAKE)
@@ -201,7 +241,9 @@ async def test_the_account_stays_out_of_what_clients_and_logs_see(monkeypatch):
 from bt.llm import codex_rpc
 from bt.llm.codex import CodexProvider
 from bt.llm.status import CODEX_CHECK_FAILED, CODEX_NOT_CHATGPT, CODEX_NOT_INSTALLED, CODEX_SIGNED_OUT, codex_status
-from fakes.codex_replay import FAKE_CODEX, fake_argv, until, use_fixture
+from fakes.codex_replay import FAKE_CODEX, fake_argv, read_log, until, use_fixture
+
+SIGNED_OUT_ACCOUNT = '{"account": null, "requiresOpenaiAuth": true}'
 
 
 @pytest.fixture
@@ -243,6 +285,12 @@ def test_codex_not_ready(codex_server, monkeypatch, account, message):
 	assert (s.status, s.message, s.signed_in) == ('error', message, False)
 
 
+# The Mac app's Settings cuts this hint off by its text (ProviderStatus.settingsMessage in BTKit).
+@pytest.mark.parametrize('message', [CODEX_SIGNED_OUT, CODEX_NOT_CHATGPT])
+def test_codex_sign_in_hint_is_the_one_settings_drops(message):
+	assert message.endswith(". Sign in from BT's settings in the Mac app.")
+
+
 def test_api_key_account_is_not_ready(codex_server, monkeypatch):
 	monkeypatch.setenv('FAKE_CODEX_ACCOUNT', '{"account": {"type": "apiKey"}, "requiresOpenaiAuth": true}')
 	async def go():
@@ -264,6 +312,37 @@ def test_codex_check_failed_when_app_server_dies(codex_server, monkeypatch, tmp_
 	use_fixture(monkeypatch, tmp_path, [{'replay': 'expect', 'method': 'account/read'}, {'replay': 'exit', 'code': 1}])
 	s = asyncio.run(codex_status(FAKE_CODEX))
 	assert (s.installed, s.message) == (True, CODEX_CHECK_FAILED)
+
+
+def test_codex_signed_out_while_the_app_server_runs(codex_server, monkeypatch, tmp_path):
+	log = use_fixture(monkeypatch, tmp_path, [])
+
+	async def go():
+		try:
+			assert (await STATUS.get('codex')).status == 'ready'
+			process = codex_server._process
+			monkeypatch.setenv('FAKE_CODEX_ACCOUNT', SIGNED_OUT_ACCOUNT)
+			STATUS.invalidate('codex')
+			s = await STATUS.get('codex')
+			assert (s.status, s.signed_in, s.account_label, s.message) == ('error', False, None, CODEX_SIGNED_OUT)
+			assert codex_server._process is process and process.returncode is None  # a turn may be running on it
+		finally:
+			await codex_server.close()
+	asyncio.run(go())
+	asked = [m for m in read_log(log) if m.get('login_status')]
+	assert {m['codex_home'] for m in asked} == {config.get_config().codex_home}
+
+
+def test_an_unreadable_codex_sign_in_is_not_ready(codex_server, monkeypatch):
+	async def go():
+		try:
+			assert (await codex_status(FAKE_CODEX)).status == 'ready'
+			monkeypatch.setenv('FAKE_CODEX_LOGIN_ERROR', 'Error checking login status: private detail')
+			return await codex_status(FAKE_CODEX)
+		finally:
+			await codex_server.close()
+	s = asyncio.run(go())
+	assert (s.status, s.signed_in, s.message) == ('error', False, CODEX_CHECK_FAILED)
 
 
 def test_login_completed_invalidates_codex_status(codex_server, monkeypatch, tmp_path):
@@ -334,6 +413,27 @@ async def test_listener_hears_a_change_once(monkeypatch):
 
 
 @sync
+async def test_a_check_overtaken_by_invalidate_is_not_kept(monkeypatch):
+	board = StatusBoard()
+	started, go_on = asyncio.Event(), asyncio.Event()
+	answers = [replace(_ready('codex'), signed_in=False, status='error'), _ready('codex')]
+
+	async def check(key):
+		answer = answers.pop(0)
+		started.set()
+		await go_on.wait()
+		return answer
+
+	monkeypatch.setattr(board, '_check', check)
+	first = asyncio.create_task(board.get('codex'))
+	await started.wait()
+	board.invalidate('codex')
+	go_on.set()
+	await first
+	assert (await board.get('codex')).status == 'ready'
+
+
+@sync
 async def test_mark_limited_pushes_limited_then_ready_at_reset(monkeypatch):
 	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
 	heard = []
@@ -342,6 +442,70 @@ async def test_mark_limited_pushes_limited_then_ready_at_reset(monkeypatch):
 	board.mark_limited('claude', time.time() + 0.05)
 	await asyncio.sleep(0.2)
 	assert heard == ['ready', 'limited', 'ready']
+
+
+@sync
+async def test_listener_added_after_the_limit_hears_ready_at_reset(monkeypatch):
+	board, calls = _board(monkeypatch, {'claude': _ready('claude')})
+	board.mark_limited('claude', time.time() + 0.1)
+	heard = []
+	for _ in range(2):  # two sockets still share one check at reset
+		board.listen(lambda statuses: heard.append(statuses[0].status))
+	assert (await board.get('claude')).status == 'limited'
+	board._cache.clear()
+	calls.clear()
+	await asyncio.sleep(0.3)
+	assert heard == ['limited', 'limited', 'ready', 'ready']
+	assert calls == ['claude']
+
+
+# A socket reads the statuses first and listens a moment later.
+@sync
+async def test_listener_added_just_after_the_reset_hears_ready(monkeypatch):
+	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
+	board.mark_limited('claude', time.time() + 0.05)
+	assert (await board.get('claude')).status == 'limited'
+	await asyncio.sleep(0.1)
+	heard = []
+	board.listen(lambda statuses: heard.append(statuses[0].status))
+	await asyncio.sleep(0.1)
+	assert heard == ['ready']
+
+
+@sync
+async def test_reset_waits_again_when_the_clock_was_set_back(monkeypatch):
+	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
+	heard = []
+	board.listen(lambda statuses: heard.append(statuses[0].status))
+	board.mark_limited('claude', time.time() + 0.1)
+	board._timers['claude'].cancel()
+	board._at_reset('claude')  # the timer fires early by the wall clock
+	await asyncio.sleep(0.3)
+	assert heard == ['limited', 'ready']
+
+
+@sync
+async def test_clear_limited_cancels_the_reset_timer(monkeypatch):
+	board, _ = _board(monkeypatch, {'claude': _ready('claude')})
+	board.listen(lambda statuses: None)
+	board.mark_limited('claude', time.time() + 60)
+	board.clear_limited('claude')
+	assert board._timers == {}
+	await asyncio.sleep(0)
+
+
+@sync
+async def test_an_error_shows_through_a_stored_limit(monkeypatch):
+	signed_out = ProviderStatus('claude', True, '1', False, None, 'error', message='signed out')
+	statuses = {'claude': signed_out}
+	board, _ = _board(monkeypatch, statuses)
+	reset = time.time() + 60
+	board.mark_limited('claude', reset)
+	assert await board.get('claude') == signed_out
+	statuses['claude'] = _ready('claude')
+	board.invalidate('claude')
+	s = await board.get('claude')
+	assert s.status == 'limited' and s.reset_at == reset
 
 
 @sync

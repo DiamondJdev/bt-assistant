@@ -42,6 +42,12 @@ public struct ProviderStatus: Decodable, Equatable, Sendable {
     public let resetAt: Date?
     public let message: String?
 
+    /// `message` for Settings, without the server's hint to go to Settings to sign in.
+    var settingsMessage: String? {
+        guard let message, let hint = message.range(of: " Sign in from BT's settings") else { return message }
+        return String(message[..<hint.lowerBound])
+    }
+
     private enum CodingKeys: String, CodingKey { case key, installed, version, signedIn, accountLabel, status, resetAt, message }
 
     public init(key: String, installed: Bool, version: String?, signedIn: Bool, accountLabel: String?,
