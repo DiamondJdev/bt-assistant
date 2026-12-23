@@ -110,7 +110,8 @@ async def test_errors_are_kept_briefly_and_cleared_by_invalidate(monkeypatch):
 async def test_concurrent_gets_share_one_check(monkeypatch, tmp_path):
 	count = tmp_path / 'count'
 	monkeypatch.setenv('FAKE_CLAUDE_COUNT', str(count))
-	results = await asyncio.gather(*(STATUS.get('claude') for _ in range(5)))
+	board = StatusBoard()  # a lock that has been waited on belongs to one event loop
+	results = await asyncio.gather(*(board.get('claude') for _ in range(5)))
 	assert all(r.status == 'ready' for r in results)
 	assert len(count.read_text().splitlines()) == 2  # --version and auth status, once
 
@@ -121,27 +122,68 @@ def _sign_in(monkeypatch, email, org):
 	}))
 
 
-@pytest.mark.parametrize('checked_before_limit', [True, False])
-@pytest.mark.parametrize('email, org', [('b@example.com', 'org-b'), ('a@example.com', 'org-b')])
+A = ('a@example.com', 'org-a')
+B = ('b@example.com', 'org-b')
+
+
+async def _checked(monkeypatch, board, account):
+	_sign_in(monkeypatch, *account)
+	board.invalidate('claude')
+	s = await board.get('claude')
+	return s.status, s.reset_at
+
+
+# The check that follows a limit runs even with nobody listening.
+async def _limit(board, reset):
+	board.mark_limited('claude', reset)
+	await asyncio.gather(*board._tasks)
+
+
+@pytest.mark.parametrize('other', [B, ('a@example.com', 'org-b')])
 @sync
-async def test_a_limit_applies_only_to_the_claude_account_that_hit_it(monkeypatch, checked_before_limit, email, org):
+async def test_a_limit_applies_only_to_the_claude_account_that_hit_it(monkeypatch, other):
 	board = StatusBoard()
 	reset = time.time() + 60
-	_sign_in(monkeypatch, 'a@example.com', 'org-a')
-	if checked_before_limit:
-		await board.get('claude')
-		board.mark_limited('claude', reset)
-	else:
-		board.mark_limited('claude', reset)
-		assert (await board.get('claude')).status == 'limited'
-	_sign_in(monkeypatch, email, org)
-	board.invalidate('claude')
-	s = await board.get('claude')
-	assert (s.status, s.reset_at) == ('ready', None)
-	_sign_in(monkeypatch, 'a@example.com', 'org-a')
-	board.invalidate('claude')
-	s = await board.get('claude')
-	assert (s.status, s.reset_at) == ('limited', reset)
+	assert await _checked(monkeypatch, board, A) == ('ready', None)
+	await _limit(board, reset)
+	assert await _checked(monkeypatch, board, other) == ('ready', None)
+	assert await _checked(monkeypatch, board, A) == ('limited', reset)
+
+
+@sync
+async def test_a_limit_goes_to_the_account_signed_in_now_not_the_last_one_checked(monkeypatch):
+	board = StatusBoard()
+	reset = time.time() + 60
+	await _checked(monkeypatch, board, A)
+	_sign_in(monkeypatch, *B)
+	await _limit(board, reset)
+	assert await _checked(monkeypatch, board, B) == ('limited', reset)
+	assert await _checked(monkeypatch, board, A) == ('ready', None)
+
+
+@sync
+async def test_a_completed_turn_clears_only_its_own_accounts_limit(monkeypatch):
+	board = StatusBoard()
+	reset = time.time() + 60
+	await _checked(monkeypatch, board, A)
+	await _limit(board, reset)
+	await _checked(monkeypatch, board, B)
+	board.clear_limited('claude')
+	assert await _checked(monkeypatch, board, A) == ('limited', reset)
+	board.clear_limited('claude')
+	assert await _checked(monkeypatch, board, A) == ('ready', None)
+
+
+@sync
+async def test_each_account_keeps_its_own_limit(monkeypatch):
+	board = StatusBoard()
+	first, second = time.time() + 120, time.time() + 60
+	await _checked(monkeypatch, board, A)
+	await _limit(board, first)
+	await _checked(monkeypatch, board, B)
+	await _limit(board, second)
+	assert await _checked(monkeypatch, board, A) == ('limited', first)
+	assert await _checked(monkeypatch, board, B) == ('limited', second)
 
 
 @sync
@@ -313,9 +355,9 @@ async def test_past_reset_time_schedules_no_timer(monkeypatch):
 
 @sync
 async def test_no_listener_means_no_background_check(monkeypatch):
-	board, calls = _board(monkeypatch, {'claude': _ready('claude')})
-	board.invalidate('claude')
-	board.mark_limited('claude', time.time() + 60)
+	board, calls = _board(monkeypatch, {'codex': _ready('codex')})
+	board.invalidate('codex')
+	board.mark_limited('codex', time.time() + 60)
 	await asyncio.sleep(0.01)
 	assert calls == [] and board._timers == {}
 

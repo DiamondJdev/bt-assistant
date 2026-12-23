@@ -150,9 +150,9 @@ Listener = Callable[[list[ProviderStatus]], None]
 class StatusBoard:
 	def __init__(self) -> None:
 		self._cache: dict[str, tuple[float, ProviderStatus]] = {}
-		self._limited: dict[str, float | None] = {}
-		self._accounts: dict[str, int | None] = {}  # last one each check saw
-		self._limited_accounts: dict[str, int | None] = {}
+		# By provider, or by (provider, account) once a check has said whose limit it is.
+		self._limited: dict[str | tuple[str, int], float | None] = {}
+		self._accounts: dict[str, int | None] = {}  # the last one a check saw
 		self._lock = asyncio.Lock()
 		self._listeners: list[Listener] = []
 		self._shown: dict[str, dict[str, Any]] = {}
@@ -180,9 +180,9 @@ class StatusBoard:
 				log.warning("status listener failed error_type=%s", type(exc).__name__)
 
 	# Re-checks in the background so listeners hear the change. Nobody listening, nothing to do.
-	def _refresh(self, key: str) -> None:
+	def _refresh(self, key: str, unheard: bool = False) -> None:
 		loop = _loop()
-		if not self._listeners or loop is None:
+		if not (self._listeners or unheard) or loop is None:
 			return
 		task = loop.create_task(self.get(key))
 		self._tasks.add(task)
@@ -215,13 +215,14 @@ class StatusBoard:
 				hit = (now, await self._check(key))
 				self._cache[key] = hit
 				self._accounts[key] = hit[1].account or self._accounts.get(key)
+			owner = _owner(key, hit[1].account)
 			if key in self._limited:
-				reset_at = self._limited[key]
-				# With no check before the limit, the first account seen after it is taken as its owner.
-				owner = self._limited_accounts[key] = self._limited_accounts.get(key) or hit[1].account
+				self._limited[owner] = self._limited.pop(key)
+			if owner in self._limited:
+				reset_at = self._limited[owner]
 				if reset_at is not None and reset_at <= now:
-					del self._limited[key]
-				elif hit[1].account in (None, owner):
+					del self._limited[owner]
+				else:
 					return replace(hit[1], status="limited", reset_at=reset_at)
 			return hit[1]
 
@@ -231,7 +232,6 @@ class StatusBoard:
 
 	def mark_limited(self, key: str, reset_at: float | None) -> None:
 		self._limited[key] = reset_at
-		self._limited_accounts[key] = self._accounts.get(key)
 		self._cache.pop(key, None)
 		old = self._timers.pop(key, None)
 		if old:
@@ -240,7 +240,8 @@ class StatusBoard:
 		loop = _loop()
 		if reset_at is not None and reset_at > time.time() and self._listeners and loop is not None:
 			self._timers[key] = loop.call_later(reset_at - time.time() + 0.01, self._at_reset, key)
-		self._refresh(key)
+		# Claude sign-ins happen outside BT, so ask now whose limit this is, before the owner can switch.
+		self._refresh(key, unheard=key == "claude")
 
 	def _at_reset(self, key: str) -> None:
 		self._timers.pop(key, None)
@@ -248,6 +249,7 @@ class StatusBoard:
 
 	def clear_limited(self, key: str) -> None:
 		self._limited.pop(key, None)
+		self._limited.pop(_owner(key, self._accounts.get(key)), None)
 		self._refresh(key)
 
 	# What the clients' switch shows.
@@ -259,6 +261,10 @@ class StatusBoard:
 	async def all(self) -> list[ProviderStatus]:
 		keys = ["claude", "codex"] + (["ollama"] if get_config().local else [])
 		return [await self.get(key) for key in keys]
+
+
+def _owner(key: str, account: int | None) -> str | tuple[str, int]:
+	return key if account is None else (key, account)
 
 
 # Sync callers may run outside the event loop (tests, startup).
