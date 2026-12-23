@@ -15,6 +15,7 @@ import httpx
 
 from bt.config import CONFIG
 from bt.library import MEMORY_TYPES, recall
+from bt.skill_library import SkillError
 from bt.tools.registry import Readback, ToolContext, tool
 
 log = logging.getLogger("bt.tools")
@@ -189,25 +190,59 @@ async def memory_write(
 	name="load_skill",
 	description=(
 		"Open a skill and read its instructions in full. Call this before working "
-		"through a task one of the listed skills covers."
+		"through a task a skill covers. Without a name it lists every skill."
 	),
-	properties={"name": {"type": "string", "description": "The skill name as listed."}},
-	required=("name",),
+	properties={
+		"name": {"type": "string", "description": "The skill name as listed."},
+		"file": {"type": "string", "description": "One of the skill's own text files, by the path its instructions give."},
+	},
+	manifest=(
+		"You can open a skill with load_skill. Skills that may fit a request are named in its turn context; "
+		"call load_skill without a name to list them all."
+	),
 	timeout_secs=3.0,
 )
-async def load_skill(ctx: ToolContext, name: str) -> str:
-	body = ctx.skills.body(name)
-	if body is None:
-		available = ", ".join(s.name for s in ctx.skills.manifest(ctx.surface))
-		return f"There is no skill named {name}. Available skills: {available or 'none'}."
+async def load_skill(ctx: ToolContext, name: str = "", file: str = "") -> str:
+	shown = [s for s in ctx.skills.scan().skills if ctx.surface in s.surfaces]
+	if not name:
+		return "Available skills. " + " ".join(s.line for s in shown) if shown else "There are no skills."
+	skill = ctx.skills.get(name)
+	if skill is None:
+		return f"There is no skill named {name}. Available skills: {', '.join(s.name for s in shown) or 'none'}."
 
-	if name in ctx.loaded_skills:
-		return f"{name} is already loaded. Its instructions are above."
-	ctx.loaded_skills.add(name)
+	try:
+		text = ctx.skills.read_file(skill, file) if file else skill.body
+	except SkillError as exc:
+		return str(exc)
+	if text in ctx.loaded_skills:
+		return f"{file or name} is already loaded. Its text is above."
+	ctx.loaded_skills.add(text)
 
 	if ctx.surface == "voice":
-		body = _truncate(body, VOICE_SKILL_CHARS)
-	return body
+		text = _truncate(text, VOICE_SKILL_CHARS)
+	return f"{skill.limits}\n\n{text}" if skill.limits else text
+
+
+@tool(
+	name="draft_skill",
+	description=(
+		"Write a skill for the Pilot to review: instructions you can open later with load_skill. It goes to their "
+		"Inbox and does nothing until they accept it. A name that exists already proposes a new version."
+	),
+	properties={
+		"name": {"type": "string", "description": "Lowercase words joined by hyphens, for example lab-report."},
+		"description": {"type": "string", "description": "What it does and when to use it. Skills are chosen by this."},
+		"body": {"type": "string", "description": "The instructions in full, as Markdown."},
+	},
+	required=("name", "description", "body"),
+	manifest="You can write a new skill for the Pilot to review with draft_skill, when they ask for one.",
+	timeout_secs=5.0,
+)
+async def draft_skill(ctx: ToolContext, name: str, description: str, body: str) -> str:
+	# Imported here because the Mac's runtime reads these tools and has no transcript.
+	from bt import skill_drafts
+
+	return await skill_drafts.propose(ctx, name, description, body)
 
 
 def _truncate(text: str, limit: int) -> str:

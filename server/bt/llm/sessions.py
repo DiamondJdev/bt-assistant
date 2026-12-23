@@ -11,8 +11,10 @@ from bt.llm.claude import ClaudeProvider
 from bt.llm.codex import CodexProvider
 from bt.llm.ollama import OllamaProvider
 from bt.approvals import APPROVALS
+from bt.library import get_memory
 from bt.llm.provider import Conversation, Provider, Session
 from bt.llm.tokens import TOKENS
+from bt.transcript import memory_edits
 from bt.transcript.store import TranscriptStore, get_store
 
 log = logging.getLogger("bt.llm.sessions")
@@ -24,11 +26,20 @@ class _Live:
 	provider: str
 	tools: frozenset[str]
 	branch: str
+	memories: frozenset[tuple[str, str]]  # what its system prompt says BT remembers
+	edits: int  # the owner's memory edits before it opened
 	idle: asyncio.TimerHandle | None = None
 
 
 def _tool_names(conv: Conversation) -> frozenset[str]:
 	return frozenset(t["function"]["name"] for t in conv.client_tools)
+
+
+def _memory_titles() -> frozenset[tuple[str, str]]:
+	try:
+		return frozenset((m.name, m.description) for m in get_memory().index())
+	except OSError:
+		return frozenset()
 
 
 # Turns in one conversation never overlap (the transcript lease), so no lock is needed.
@@ -60,12 +71,18 @@ class SessionManager:
 		store = store or get_store()
 		branch = await asyncio.to_thread(store.active_branch, sid)
 		wanted = (provider_key, _tool_names(conv), branch)
+		memories = await asyncio.to_thread(_memory_titles)
+		edits = await asyncio.to_thread(memory_edits.count, store)
 		if live:
-			if not getattr(live.session, "dead", False) and (live.provider, live.tools, live.branch) == wanted:
+			same = (live.provider, live.tools, live.branch) == wanted
+			# A corrected or deleted memory must not stay in the prompt. A new one can wait: turns search for it.
+			if same and live.edits == edits and live.memories <= memories and not getattr(live.session, "dead", False):
 				return live.session, False, False
-			# Same conversation on another provider, toolset or branch: keep its /mcp token and chat grants.
+			# Same conversation with another provider, toolset, branch or prompt: keep its /mcp token and chat grants.
 			self._live.pop(sid, None)
 			await _close(live.session)
+			if live.edits != edits:  # its own history still has the old words
+				await asyncio.to_thread(store.set_native_ref, sid, live.provider, None)
 		ref = await asyncio.to_thread(store.native_ref, sid, provider_key)
 		provider = self._providers[provider_key]
 		try:
@@ -78,8 +95,13 @@ class SessionManager:
 			await asyncio.to_thread(store.set_native_ref, sid, provider_key, None)
 			ref = None
 			session = await provider.open_session(conv, None)
-		self._live[sid] = _Live(session, *wanted)
+		self._live[sid] = _Live(session, *wanted, memories, edits)
 		return session, ref is None, ref is not None
+
+	# Whether the owner has edited a memory since this session opened. It must not be resumed then.
+	def is_outdated(self, session_id: str, store: TranscriptStore) -> bool:
+		live = self._live.get(session_id)
+		return live is not None and live.edits != memory_edits.count(store)
 
 	def release(self, session_id: str) -> None:
 		live = self._live.get(session_id)

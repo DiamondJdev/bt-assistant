@@ -8,6 +8,8 @@ extension Mac11SettingsSection {
         case .providers: "Providers"
         case .integrations: "Integrations"
         case .permissions: "Permissions"
+        case .memory: "Memory"
+        case .skills: "Skills"
         case .developer: "Developer"
         }
     }
@@ -19,6 +21,8 @@ extension Mac11SettingsSection {
         case .providers: "bubble.left.and.bubble.right"
         case .integrations: "square.stack"
         case .permissions: "lock.shield"
+        case .memory: "brain"
+        case .skills: "square.grid.2x2"
         case .developer: "hammer"
         }
     }
@@ -30,6 +34,8 @@ extension Mac11SettingsSection {
         case .providers: "claude chatgpt codex subscription usage sign in server"
         case .integrations: "calendar eventkit sources access"
         case .permissions: "read changes watch"
+        case .memory: "remember facts edit delete"
+        case .skills: "folder import scripts"
         case .developer: "diagnostics"
         }
     }
@@ -115,6 +121,8 @@ public struct Mac11Settings: View {
                 case .providers: providers
                 case .integrations: integrations
                 case .permissions: permissions
+                case .memory: library(.memory)
+                case .skills: library(.skills)
                 case .developer: developer
                 }
             }
@@ -278,6 +286,15 @@ public struct Mac11Settings: View {
             }
             Text("Other permission controls are unavailable here.")
                 .foregroundStyle(.mac11(.muted))
+        }
+    }
+
+    @ViewBuilder private func library(_ part: Mac11LibrarySettings.Part) -> some View {
+        if let chat = store.chat, let endpoints = chat.endpoints {
+            // Another server has its own memories, and each section its own reading.
+            Mac11LibrarySettings(chat: chat, part: part).id("\(endpoints.libraryURL) \(part)")
+        } else {
+            Section { Text("Set a server address in General to see this.").foregroundStyle(.mac11(.muted)) }
         }
     }
 

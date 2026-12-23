@@ -9,7 +9,8 @@ import pytest
 from claude_agent_sdk import PermissionResultAllow
 
 from bt import config
-from bt.library import MemoryStore, get_skills
+from bt.library import MemoryStore
+from bt.skill_library import get_skills
 from bt.llm import claude as claude_mod
 from bt.llm import status as status_mod
 from bt import approvals

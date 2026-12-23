@@ -224,6 +224,11 @@ public final class ChatModel {
         }
     }
 
+    func readLibrary() async throws -> ServerLibrary {
+        guard let endpoints else { throw URLError(.badURL) }
+        return try await makeAPI(endpoints).library()
+    }
+
     /// Asks whether the server answers, and reloads everything when it has just come back.
     func checkConnection() async {
         guard let asked = endpoints else { return isReachable = nil }

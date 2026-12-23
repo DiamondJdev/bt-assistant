@@ -64,7 +64,7 @@ def test_voice_request_carries_turn_note_on_latest_user_message(monkeypatch):
         context = _context()
         out = await service.get_chat_completions(context)
         [chunk async for chunk in out]
-        assert notes == [('hi', {'session_id': 's1', 'turns': 1})]
+        assert notes == [('hi', {'session_id': 's1', 'turns': 1, 'surface': 'voice'})]
         assert sent[0][-1]['content'] == 'hi\n\nNOTE'
         assert context.get_messages()[-1]['content'] == 'hi'
         await service.cleanup()

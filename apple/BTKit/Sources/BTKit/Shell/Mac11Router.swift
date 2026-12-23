@@ -27,7 +27,7 @@ public enum Mac11Tab: CaseIterable, Sendable {
 }
 
 public enum Mac11SettingsSection: CaseIterable, Sendable {
-    case general, homeSchedule, providers, integrations, permissions, developer
+    case general, homeSchedule, providers, integrations, permissions, memory, skills, developer
 }
 
 /// Everywhere a click, notification or menu item can lead.

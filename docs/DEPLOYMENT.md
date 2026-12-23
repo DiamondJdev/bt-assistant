@@ -16,6 +16,7 @@ Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This gu
 - **State.** Everything BT keeps is on the `bt-data` volume, mounted at `/data`. It sits on HDD 1, under `/mnt/hdd/k3s-storage/`:
   - `bt.sqlite3` holds conversations
   - `memories/` holds memory notes
+  - `skills/` holds imported skills and the drafts you accepted. Syncthing doesn't mount it, so nothing syncs into it yet
   - `home/` is `HOME`, where the Claude CLI keeps its sign-in
   - `codex-home/` and `claude-home/` belong to the CLIs
   - `backups/` holds the nightly copies
@@ -187,7 +188,7 @@ docker buildx imagetools inspect docker.io/syncthing/syncthing:<version>
 
 The `bt-backup` CronJob runs at 03:30 America/Chicago. It runs `python -m bt.backup /data/bt.sqlite3 /data/backups`, which takes a consistent copy with SQLite's backup API, checks its integrity, and keeps the 7 newest. Copying the live database file is not safe.
 
-The copies sit on HDD 1, the same drive as the database. Firefly's planned restic job will copy every volume to HDD 2. Until it exists, a dead drive loses both the database and its backups. The nightly job copies the database only, not the vault.
+The copies sit on HDD 1, the same drive as the database. Firefly's planned restic job will copy every volume to HDD 2. Until it exists, a dead drive loses both the database and its backups. The nightly job copies the database only, not the memories, skills or vault.
 
 To take a backup now and check it:
 
@@ -219,14 +220,14 @@ To restore a backup, work in the volume's folder on the Pi itself. BT runs as ui
 
 Two BT servers would split the transcripts, so only one runs at a time.
 
-1. Stop BT on the old server. Take a backup there with `python -m bt.backup <db> <dir>` or `sqlite3 <db> ".backup <file>"`. Copy it to the Mac along with the memories folder.
+1. Stop BT on the old server. Take a backup there with `python -m bt.backup <db> <dir>` or `sqlite3 <db> ".backup <file>"`. Copy it to the Mac along with the memories and skills folders.
 2. Clear the old server's CLI session references on the copy. They point at sessions that don't exist on the Pi. Clearing them makes each conversation's next turn start fresh, with the full history handed over.
 
    ```bash
    sqlite3 bt.sqlite3 "DELETE FROM provider_refs"
    ```
 
-3. Copy both to the Pi with `scp`. Then restore the database as above, and copy the memories into the volume's `memories/` folder with the same `sudo install -o 1000 -g 1000` ownership.
+3. Copy them to the Pi with `scp`. Then restore the database as above, and copy the memories and skills into the volume's `memories/` and `skills/` folders with the same `sudo install -o 1000 -g 1000` ownership.
 4. Point the Mac app and the browser at the Serve address.
 5. Leave the old server off.
 

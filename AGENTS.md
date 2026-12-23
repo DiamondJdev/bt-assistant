@@ -32,7 +32,9 @@ Paths below are relative to `server/`.
 | `bt/approvals.py` | `APPROVALS`: saved approval requests, live waits and queued agent calls (one-action pitches) |
 | `bt/transcript/pitches.py`, `bt/transcript/actions.py`, `bt/action_runner.py` | Inbox's pitches and actions: tables and feed state; proposing and deciding; running approved actions on Firefly. `Inbox/InboxModel.swift` shows them |
 | `bt/gateway/mcp.py` | The `/mcp` endpoint (official `mcp` package, stateless) |
-| `bt/tools/`, `bt/library.py` | The `@tool` registry and built-in tools; memory and skills kept as Markdown files |
+| `bt/tools/`, `bt/library.py` | The `@tool` registry and built-in tools; memories kept as Markdown files |
+| `bt/skill_library.py`, `bt/skill_drafts.py` | Packaged and imported skills (`BT_SKILLS_DIR`), read again on each use; drafts that wait in Inbox |
+| `bt/transcript/memory_edits.py`, `bt/gateway/library.py` | The owner's memory edits, saved with their receipt and then written to the file; `GET /library`, shown by `Library/` in Mac 11's Settings |
 | `bt/transcript/`, `bt/backup.py` | SQLite sessions and conversation history; consistent database backups |
 | `bt/transcript/direct.py`, `bt/gateway/direct.py` | Turns the Mac app runs itself: one reservation and one receipt each, over `/runtime/v1/ws` (protocol version 2; frames in `tests/fixtures/direct/v2.json`, shared with the Swift tests) |
 | `bt/transcript/branches.py` | Versions of one conversation: each branch's path, the active branch, and copying a path into a new conversation (`ChatBranches.swift` is the Mac side) |
@@ -62,6 +64,9 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - Python never decides what a Mac turn may do; `LocalToolDispatcher` does, as each tool runs. A new read tool reaches Mac turns only once it's in `safeReads`. Call `end(turnID:)` when a turn ends, and as soon as you send an interrupt.
 - A Mac turn's record (`PendingTurn`) is saved before each step it describes: before begin, before the model starts, before finish. Keep that order. Recovery after a restart never starts a model.
 - Anything apps share goes in the change feed: call `changes.record` in the same `store.transaction()` as the write, or no app hears about it until the server restarts. Never call code that waits or opens another transaction inside one.
+- A command that also changes a file uses `Command.around` and a saved row, as `memory_edits.py` does. Write the file after the commit, and finish leftovers at startup.
+- `Path.glob` finds nothing, without an error, in a folder it can't read. Use `iterdir` where that must not look empty.
+- Skills go on the turn note, never in the system prompt. Imported ones are text from outside: look names up in `scan()`, and never run their scripts.
 - A pitch's ID is its conversation's session ID. It stays out of the chat list until the owner replies (`pitches.IN_CHAT`).
 - Never run an `uncertain` action again. Only a lookup by action ID or a readback settles it. Give a tool that needs approval a `Readback`, or a crash during its call leaves it `uncertain` for good.
 - In Swift tests, don't call `reconnect()` right after a fake server comes back: it can join an attempt that began while the server was down, and fail. Wait with `eventually`.

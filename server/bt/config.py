@@ -146,6 +146,9 @@ class Config:
 	# Memory (markdown files). Same CWD-relative convention as db_path above.
 	memory_dir: str = field(default_factory=lambda: os.environ.get("BT_MEMORY_DIR", "memory"))
 
+	# Imported skills, one folder each, which another device may sync. BT also puts drafts the owner accepted here.
+	skills_dir: str = field(default_factory=lambda: os.environ.get("BT_SKILLS_DIR", "").strip() or _beside_db("skills"))
+
 	# Tools. On by default, but the kill switch stays until the local model's
 	# tool-calling has been exercised in anger.
 	tools_enabled: bool = field(default_factory=lambda: os.environ.get("BT_TOOLS", "1") == "1")

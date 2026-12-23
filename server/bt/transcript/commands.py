@@ -10,12 +10,13 @@ import json
 import sqlite3
 import time
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from bt.transcript import actions, branches, changes
+from bt.transcript import actions, branches, changes, memory_edits
 from bt.transcript.direct import DirectError
 from bt.transcript.store import TranscriptStore
 
@@ -30,6 +31,10 @@ class Command:
 	# Runs inside the transaction: change the database only, and raise DirectError to refuse.
 	# Its result is the receipt. Anything outside the database happens after the commit.
 	apply: Callable[[sqlite3.Connection, str, Any], dict[str, Any]]
+	# Held around the transaction, repeats included. What it does on the way out comes after the commit.
+	around: Callable[[TranscriptStore], AbstractContextManager[None]] = lambda store: nullcontext()
+	# Raises DirectError while what a receipt promises outside the database hasn't happened.
+	confirm: Callable[[TranscriptStore, dict[str, Any]], None] = lambda store, result: None
 
 
 @dataclass(frozen=True)
@@ -74,9 +79,36 @@ def _fork(conn: sqlite3.Connection, profile_id: str, args: ForkConversation) -> 
 	return {"session_id": target}
 
 
+class DeleteMemory(CommandArgs):
+	memory_id: Annotated[str, Field(min_length=1, max_length=255)]
+	revision: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class CorrectMemory(DeleteMemory):
+	description: Annotated[str, Field(max_length=2_000)]
+	body: Annotated[str, Field(max_length=100_000)]
+
+	@field_validator("description")
+	@classmethod
+	def _says_something(cls, description: str) -> str:
+		if not description.strip():
+			raise ValueError("A memory needs a description")
+		return description
+
+
+def _delete_memory(conn: sqlite3.Connection, profile_id: str, args: DeleteMemory) -> dict[str, Any]:
+	return memory_edits.plan(conn, args.memory_id, args.revision, None)
+
+
+def _correct_memory(conn: sqlite3.Connection, profile_id: str, args: CorrectMemory) -> dict[str, Any]:
+	return memory_edits.plan(conn, args.memory_id, args.revision, (args.description, args.body))
+
+
 COMMANDS: dict[str, Command] = {
 	"decide": Command(Decide, _decide),
 	"fork_conversation": Command(ForkConversation, _fork),
+	"correct_memory": Command(CorrectMemory, _correct_memory, memory_edits.settling, memory_edits.confirm),
+	"delete_memory": Command(DeleteMemory, _delete_memory, memory_edits.settling, memory_edits.confirm),
 }
 
 
@@ -89,13 +121,22 @@ class Commands:
 		# Of the fields as sent, and checked before they are read: a repeat gets its receipt even if the
 		# command has changed since.
 		fingerprint = hashlib.sha256(json.dumps([name, args], sort_keys=True).encode()).hexdigest()
+		command = self._registry.get(name)
+		with command.around(self._store) if command else nullcontext():
+			receipt = self._once(command, profile_id, request_id, name, args, fingerprint)
+		if command:
+			command.confirm(self._store, receipt.result)
+		return receipt
+
+	def _once(
+		self, command: Command | None, profile_id: str, request_id: str, name: str, args: dict[str, Any], fingerprint: str
+	) -> CommandReceipt:
 		with self._store.transaction() as conn:
 			known = _find(conn, profile_id, request_id)
 			if known:
 				if known[1] != fingerprint:
 					raise DirectError("conflict", "That request was already used for something else.")
 				return known[0]
-			command = self._registry.get(name)
 			if command is None:
 				raise DirectError("invalid", "BT doesn't know that command.")
 			parsed = command.args.model_validate(args)
@@ -112,6 +153,11 @@ class Commands:
 			known = _find(conn, profile_id, request_id)
 		if known is None:
 			raise DirectError("not_found", "No such command.")
+		command = self._registry.get(known[0].name)
+		if command:
+			with command.around(self._store):
+				pass
+			command.confirm(self._store, known[0].result)
 		return known[0]
 
 

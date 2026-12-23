@@ -74,7 +74,7 @@ class RoutedLLMService(_TurnNoted, OLLamaLLMService):
 		turns = sum(1 for m in context.get_messages() if m.get("role") == "user")
 		self._base_system_instruction = render_system_prompt(surface="voice") + NO_THINK
 		self._compose_system_instruction()
-		self.turn_note = turn_note(recent_user_text(context.get_messages()), session_id=self.session_id, turns=turns)
+		self.turn_note = turn_note(recent_user_text(context.get_messages()), session_id=self.session_id, turns=turns, surface="voice")
 
 	async def get_chat_completions(self, context: LLMContext) -> AsyncIterator:
 		self._refresh_prompt(context)

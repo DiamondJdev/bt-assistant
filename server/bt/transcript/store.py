@@ -111,6 +111,14 @@ CREATE TABLE IF NOT EXISTS command_receipts (
 	created_at REAL NOT NULL,
 	PRIMARY KEY (profile_id, request_id)
 );
+
+-- Memory files the owner has changed but BT hasn't written yet (transcript/memory_edits.py). Usually empty.
+CREATE TABLE IF NOT EXISTS memory_edits (
+	id INTEGER PRIMARY KEY,
+	memory_id TEXT NOT NULL,
+	base TEXT NOT NULL,          -- the file's revision the owner saw
+	content TEXT                 -- the whole new file; NULL deletes it
+);
 """
 
 # Data Class for a single turn in a session.

@@ -19,6 +19,7 @@ from bt.llm.telemetry import CallMetrics
 from bt.llm.tool_catalog import summarize
 from bt.llm.tokens import TOKENS
 from bt.personality.system_prompt import render_system_prompt
+from bt.skill_library import get_skills
 
 log = logging.getLogger("bt.llm")
 
@@ -226,6 +227,9 @@ class CodexSession:
 		if method in _APPROVALS:
 			kind, name, keys = _APPROVALS[method]
 			if not self._in_turn:
+				return {"decision": "decline"}
+			# No sandbox is proven for a skill's scripts, so the owner isn't even asked.
+			if kind == "codex_command" and get_skills().is_reached_by(str(params.get("command", "")), str(params.get("cwd") or "")):
 				return {"decision": "decline"}
 			args = {k: params[k] for k in keys if params.get(k) is not None}
 			answer = await self._ask(kind, summarize(name, args))

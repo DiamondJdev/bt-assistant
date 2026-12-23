@@ -1,8 +1,5 @@
 """
-Markdown libraries for BT.
-
-This currently hosts Memory and skills,
-both are stored in markdown files
+BT's memories, kept as Markdown files, and what skill_library.py shares with them.
 """
 
 from __future__ import annotations
@@ -10,7 +7,11 @@ from __future__ import annotations
 import difflib
 import hashlib
 import logging
+import os
 import re
+import tempfile
+import threading
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,10 +24,6 @@ FENCE = "---"
 INDEX_NAME = "MEMORY.md"
 INDEX_LIMIT = 60
 MEMORY_TYPES = ("user", "feedback", "project", "reference")
-SURFACES = ("text", "voice")
-
-# Skills are packaged with the code rather than written at runtime.
-SKILLS_ROOT = Path(__file__).parent / "skills" / "library"
 
 
 def _utcnow() -> str:
@@ -63,7 +60,32 @@ def _unquote(value: str) -> str:
 
 def _quote(value: str) -> str:
 	flat = " ".join(value.split())
-	return f'"{flat}"' if ":" in flat else flat
+	return f'"{flat}"' if ":" in flat or flat[:1] in ("'", '"') else flat
+
+
+# The file has either its old text or all of the new, even after a power cut.
+def write_atomic(path: Path, text: str) -> None:
+	fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".", suffix=".tmp")
+	try:
+		with os.fdopen(fd, "w", encoding="utf-8") as file:
+			file.write(text)
+			file.flush()
+			os.fsync(file.fileno())
+		os.replace(temporary, path)
+	except BaseException:
+		with suppress(OSError):
+			os.unlink(temporary)
+		raise
+	_sync_folder(path.parent)
+
+
+def _sync_folder(folder: Path) -> None:
+	fd = os.open(folder, os.O_RDONLY)
+	try:
+		os.fsync(fd)
+	finally:
+		os.close(fd)
+
 
 _SLUG_SEPARATORS = re.compile(r"[^a-z0-9]+")
 
@@ -84,6 +106,8 @@ class Memory:
 	type: str
 	updated: str
 	body: str
+	id: str = ""  # its file's name without .md, which the name inside may not match
+	revision: str = ""  # what the file said when this was read
 
 _WORDS = re.compile(r"[a-z0-9']+")
 
@@ -93,6 +117,11 @@ about all and any are but can could did does doing for from get going got had ha
 its it's just know not please remember should some tell than that the them then there they this was
 were what when where who why will with would you you're your
 """.split())
+
+# The words of a request that say what it's about.
+def content_words(text: str) -> list[str]:
+	return [w for w in _WORDS.findall(text.lower()) if len(w) > 2 and w not in _FILLER]
+
 
 SEARCH_BODY_CHARS = 600
 
@@ -126,16 +155,35 @@ def _render(memory: Memory) -> str:
 	meta = {key: getattr(memory, key) for key in ("name", "description", "type", "updated")}
 	return render_frontmatter(meta, memory.body)
 
+# The same file with new words, whatever else its header says.
+def _reworded(text: str, description: str, body: str) -> str:
+	lines = text.splitlines()
+	end = next(n for n, line in enumerate(lines[1:], start=1) if line.strip() == FENCE)
+	kept = [line for line in lines[1:end] if line.partition(":")[0].strip() not in ("description", "updated")]
+	new = [f"description: {_quote(description)}", f"updated: {_quote(_utcnow())}"]
+	return "\n".join([FENCE, *kept, *new, FENCE]) + "\n\n" + body.strip() + "\n"
+
 # From bytes, so a file that isn't valid UTF-8 has a revision too.
 def _revision(content: bytes) -> str:
 	lines = content.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
 	return hashlib.sha256(re.sub(rb"^updated:.*\n", b"", lines, count=1, flags=re.M)).hexdigest()
+
+# A replaced file is a new inode, so two writes within one tick of the clock still differ.
+def _signature(path: Path) -> tuple[int, ...]:
+	try:
+		found = path.stat()
+	except FileNotFoundError:  # removed since it was listed
+		return ()
+	return found.st_mtime_ns, found.st_size, found.st_ino
+
 
 class MemoryStore:
 	def __init__(self, root: str | Path) -> None:
 		# Created on first write, so a missing or read-only dir only breaks writes.
 		self._root = Path(root).resolve()
 		self._cache: tuple[tuple, list[Memory]] = ((), [])
+		# Held by whoever changes files, so an edit of the owner's isn't overtaken between its check and its write.
+		self.lock = threading.RLock()
 
 	def _path(self, name: str) -> Path:
 		path = (self._root / f"{slugify(name)}.md").resolve()
@@ -144,12 +192,17 @@ class MemoryStore:
 		return path
 
 	def _files(self) -> list[Path]:
-		return sorted(p for p in self._root.glob("*.md") if p.name != INDEX_NAME)
+		# Not glob(), which finds nothing in a folder it may not read; that must not look like no memories.
+		try:
+			return sorted(p for p in self._root.iterdir() if p.suffix == ".md" and p.name != INDEX_NAME)
+		except FileNotFoundError:
+			return []
 
 	def _load(self, path: Path) -> Memory | None:
 		try:
-			meta, body = parse_frontmatter(path.read_text(encoding="utf-8"))
-		except OSError:
+			content = path.read_bytes()
+			meta, body = parse_frontmatter(content.decode("utf-8"))
+		except (OSError, UnicodeDecodeError):
 			log.warning("could not read memory %s", path.name)
 			return None
 		if not meta.get("description"):
@@ -161,12 +214,14 @@ class MemoryStore:
 			type=meta.get("type", "user"),
 			updated=meta.get("updated", ""),
 			body=body,
+			id=path.stem,
+			revision=_revision(content),
 		)
 
 	def _all(self) -> list[Memory]:
 		# Re-parse only when a file is added, removed or edited; the prompt reads this every turn.
 		files = self._files()
-		key = tuple((p.name, p.stat().st_mtime_ns) for p in files)
+		key = tuple((p.name, *_signature(p)) for p in files)
 		if key != self._cache[0]:
 			self._cache = (key, [m for m in (self._load(p) for p in files) if m is not None])
 		return self._cache[1]
@@ -178,10 +233,45 @@ class MemoryStore:
 	def write(self, name: str, description: str, body: str, type: str = "user") -> Memory:
 		path = self._path(name)
 		memory = _new_memory(path.stem, description, body, type)
-		self._root.mkdir(parents=True, exist_ok=True)
-		path.write_text(_render(memory), encoding="utf-8")
-		self.write_index()
+		with self.lock:
+			self._root.mkdir(parents=True, exist_ok=True)
+			write_atomic(path, _render(memory))
+			self.write_index()
 		return memory
+
+	# The file for an id from index(). It is looked up, never built from what was sent.
+	def _listed(self, memory_id: str) -> Path | None:
+		return next((p for p in self._files() if p.stem == memory_id), None)
+
+	def find(self, memory_id: str) -> Memory | None:
+		path = self._listed(memory_id)
+		return self._load(path) if path else None
+
+	# The file as it would be with the owner's words in it.
+	def corrected(self, memory: Memory, description: str, body: str) -> str:
+		if not description.strip():
+			raise ValueError("a memory needs a description")
+		path = self._listed(memory.id)
+		if path is None:
+			raise ValueError("that memory is gone")
+		return _reworded(path.read_text(encoding="utf-8"), description, body)
+
+	# Replaces a file that is still at `base`, or removes it when `content` is None. Doing it again is harmless.
+	# False if the file has become something else, which then stays.
+	def swap(self, memory_id: str, base: str, content: str | None) -> bool:
+		with self.lock:
+			path = self._listed(memory_id)
+			now = _revision(path.read_bytes()) if path else "absent"
+			if now != (_revision(content.encode()) if content is not None else "absent"):
+				if path is None or now != base:
+					return False
+				if content is None:
+					path.unlink()
+					_sync_folder(self._root)
+				else:
+					write_atomic(path, content)
+			self.write_index()
+			return True
 
 	# What a memory says, whenever it was written. A file cut off halfway has a revision of its own.
 	def revision(self, name: str) -> str:
@@ -193,7 +283,7 @@ class MemoryStore:
 		return _revision(_render(_new_memory(self._path(name).stem, description, body, type)).encode())
 
 	def search(self, query: str, limit: int = 5) -> list[Memory]:
-		words = [w for w in _WORDS.findall(query.lower()) if len(w) > 2 and w not in _FILLER]
+		words = content_words(query)
 		if not words:
 			return []
 
@@ -228,74 +318,15 @@ class MemoryStore:
 		(self._root / INDEX_NAME).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-# ------------------------------ skills processing ------------------------------------
-
-
-@dataclass(frozen=True)
-class Skill:
-	name: str
-	description: str
-	surfaces: frozenset[str]
-	path: Path
-
-
-class SkillLibrary:
-	def __init__(self, root: str | Path = SKILLS_ROOT) -> None:
-		self._root = Path(root)
-		self._skills: dict[str, Skill] | None = None
-
-	def _discover(self) -> dict[str, Skill]:
-		if self._skills is not None:
-			return self._skills
-
-		skills: dict[str, Skill] = {}
-		for path in sorted(self._root.glob("*/SKILL.md")):
-			meta, _ = parse_frontmatter(path.read_text(encoding="utf-8"))
-			name = path.parent.name
-			if meta.get("name") and meta["name"] != name:
-				# The directory is what load_skill is called with, so it wins.
-				log.warning("skill %s declares name %r, using the directory", name, meta["name"])
-			if not meta.get("description"):
-				log.warning("skill %s has no description, skipping", name)
-				continue
-			surfaces = {s.strip() for s in meta.get("surfaces", "text, voice").split(",")}
-			skills[name] = Skill(
-				name=name,
-				description=meta["description"],
-				surfaces=frozenset(surfaces & set(SURFACES)),
-				path=path,
-			)
-
-		self._skills = skills
-		return skills
-
-	def manifest(self, surface: str) -> list[Skill]:
-		return [s for s in self._discover().values() if surface in s.surfaces]
-
-	def body(self, name: str) -> str | None:
-		skill = self._discover().get(name)
-		if skill is None:
-			return None
-		_, body = parse_frontmatter(skill.path.read_text(encoding="utf-8"))
-		return body
-
-
 # --------------------------- singletons ----------------------------
 
 _MEMORY: MemoryStore | None = None
-_SKILLS: SkillLibrary | None = None
 
 def get_memory() -> MemoryStore:
 	global _MEMORY
 	if _MEMORY is None:
 		_MEMORY = MemoryStore(CONFIG.memory_dir)
 	return _MEMORY
-
-def get_skills() -> SkillLibrary:
-	global _SKILLS
-	if _SKILLS is None:
-		_SKILLS = SkillLibrary()
-	return _SKILLS
 
 
 # Bodies are included because the local model rarely chains a second call to memory_read.

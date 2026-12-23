@@ -326,6 +326,7 @@ public struct ChatEndpoints: Equatable, Sendable {
 
     public var sessionsURL: URL { url(path: "/sessions") }
     public var memoriesURL: URL { url(path: "/memories") }
+    public var libraryURL: URL { url(path: "/library") }
     public var requestsURL: URL { url(path: "/requests") }
     public var providersURL: URL { url(path: "/providers") }
     public var codexLoginURL: URL { url(path: "/providers/codex/login") }
