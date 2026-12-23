@@ -1,6 +1,6 @@
 # Mac 11 Phase 1 installed evidence
 
-December 22, 2026 · Installed at `ec6c597`, retested through `abd61d0` · Phase 1 stays open until the pending checks below have results · [Plan](../../superpowers/plans/2026-12-21-mac-11-phase-1.md#task-9-prove-the-installed-runtime-on-both-hosts) · [Inventory](phase-1-inventory.md)
+December 22, 2026 · Installed at `ec6c597`, retested through `abd61d0` · Phase 1 stays open until the restart check below has a result · [Plan](../../superpowers/plans/2026-12-21-mac-11-phase-1.md#task-9-prove-the-installed-runtime-on-both-hosts) · [Inventory](phase-1-inventory.md)
 
 BT Dev ran from `/Applications` against a disposable hub on `127.0.0.1:8081` with its own database. The Mac runs macOS 27.0.1 (26A434) with Xcode 27.2, Claude Code 2.1.352 and Codex 0.175.0. The plan's baseline was Claude Code 2.1.330. The Firefly checks used a throwaway pod in its own `bt-trial` namespace, with its own volume, token and provider homes. The live BT pod kept running with no restarts, and the production Mac app was never opened.
 
@@ -96,6 +96,8 @@ Afterward the pod was signed out of both providers, and the `bt-trial` namespace
 | VoiceOver | Pass. The main window and the Settings pages opened have names in the accessibility API. The owner reported doing the VoiceOver and menu bar panel checks and raised no problems. |
 | Keyboard | Pass. ⌘1, ⌘2, ⌘3, ⌘5, ⌘N and ⌘, were typed and opened the right place. With the model picker open, ⌘3 and ⌘5 chose models instead. Commands for later phases are disabled and say so. |
 | Reduce Motion | Checked in code only. Every Mac 11 animation turns off with the setting. |
+| Larger text | Pass, reported by the owner. |
+| Notification click | Pass, reported by the owner. Clicking the notification for a finished focus session opened Focus. |
 | Dock and repeated opening | Pass. One window each time. |
 | Launch at login | Pass with a simulated login event: no window, no companion and no network connection. Opening the app then showed one window. |
 
@@ -104,8 +106,8 @@ Two wording problems remain. Settings tells a signed-out Codex user to sign in f
 ## Pending
 
 - An isolated Claude sign-out on the Mac. BT Dev shares the owner's Claude Code sign-in, so there is nothing separate to sign out.
-- A real logout, login and restart, and revoking the login item in System Settings.
-- A notification click, and larger text. macOS blocked setting BT Dev's text size from a script.
+- A real restart or logout. The owner reported the menu bar icon present, but the Mac had not restarted or logged out since December 17, so that doesn't show a silent start at login.
+- Revoking the login item in System Settings. The owner reported doing this step without describing what BT Dev showed. macOS listed the item as enabled afterward.
 - BT Dev beside an installed production BT. None was found on this Mac, and macOS blocked a backup of its old data, so a release build was not opened.
 - Extra-usage settings on both accounts. The CLIs reported a Pro and a Plus plan and completed turns on them, but BT can't read whether extra usage is on.
 
@@ -113,8 +115,8 @@ Two wording problems remain. Settings tells a signed-out Codex user to sign in f
 
 | Required result | Status |
 | --- | --- |
-| BT Dev coexists with production and starts silently | Open. Silent start and upgrade passed. Real login, revocation and coexistence are pending. |
-| Approved shell and direct Chat work in the installed app | Open. Passed with Claude after the crash fix. The owner reported the VoiceOver and menu bar panel checks done. A notification click and larger text are pending. |
+| BT Dev coexists with production and starts silently | Open. Silent start and upgrade passed. A real login, revocation and coexistence are pending. |
+| Approved shell and direct Chat work in the installed app | Met, with one discrepancy at 1200pt. Direct Chat passed with both providers after the crash fix. The VoiceOver, menu bar panel, notification and larger text results are the owner's reports. |
 | A regular turn runs locally with independent subscription profiles | Met for turns: both providers completed turns on the Mac and in the Pi pod. Codex sign-ins are separate on each host. On the Mac, BT Dev shares the owner's Claude sign-in. |
 | Local tool execution respects the current grant | Met. An authorized read, a refused write and a revoked grant passed with Claude and Codex. A revoked grant reached the running app only after a relaunch. |
 | One canonical reply survives a disconnect | Met, in the fixture and live against both a local hub and the Pi pod. |
