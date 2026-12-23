@@ -40,7 +40,7 @@ Home in BT Dev shows no sample data. Each part comes from a real source or says 
 - Projects and time spent come from BT Dev's own coding history, and the next milestone from the project's roadmap.
 - Deadlines come only from calendar events BT saved as deadlines, and Home says the list is partial. Assignments need a source before an empty list can mean nothing is due.
 - The latest conversation comes from the server. If the server stops answering, Home keeps the last one it knew and says so.
-- The morning briefing and Inbox say they aren't available yet. Change the hours Home uses under Settings › Home schedule.
+- The morning briefing says it isn't available yet. Change the hours Home uses under Settings › Home schedule.
 
 ## Mac 11 Chat
 
@@ -51,6 +51,15 @@ Chat in BT Dev shows no sample data. These parts wait for something else:
 - The conversation list is one list, latest first. Conversations don't record a project, so there is nothing to group them by.
 - Attach, Temporary chat and New project are shown but turned off.
 - The list of tools BT used disappears once the reply is saved, because the server doesn't store it.
+
+## Mac 11 Inbox
+
+Inbox in BT Dev shows pitches from the server and no sample data. These parts are missing:
+
+- Only outside agents' calls reach Inbox today. The server can store a pitch with several grouped changes (`propose` in `server/bt/transcript/actions.py`), but no feature creates one yet.
+- When BT can't tell whether a change happened and has no way to check, Inbox shows "Outcome unknown". You can't mark it as settled, so that pitch keeps counting as waiting.
+- Permission requests from a running chat turn still appear in Chat.
+- Briefings, documents, Undo and starting a new topic from Inbox aren't built.
 
 ## Still sample or fixed
 

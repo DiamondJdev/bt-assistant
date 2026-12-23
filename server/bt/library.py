@@ -8,6 +8,7 @@ both are stored in markdown files
 from __future__ import annotations
 
 import difflib
+import hashlib
 import logging
 import re
 from dataclasses import dataclass
@@ -114,6 +115,22 @@ def _fuzzy_score(memory: Memory, words: list[str]) -> int:
 				score += weight
 	return score
 
+def _new_memory(name: str, description: str, body: str, type: str) -> Memory:
+	if type not in MEMORY_TYPES:
+		raise ValueError(f"unknown memory type: {type!r}")
+	if not description.strip():
+		raise ValueError("a memory needs a description")
+	return Memory(name, " ".join(description.split()), type, _utcnow(), body.strip())
+
+def _render(memory: Memory) -> str:
+	meta = {key: getattr(memory, key) for key in ("name", "description", "type", "updated")}
+	return render_frontmatter(meta, memory.body)
+
+# From bytes, so a file that isn't valid UTF-8 has a revision too.
+def _revision(content: bytes) -> str:
+	lines = content.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+	return hashlib.sha256(re.sub(rb"^updated:.*\n", b"", lines, count=1, flags=re.M)).hexdigest()
+
 class MemoryStore:
 	def __init__(self, root: str | Path) -> None:
 		# Created on first write, so a missing or read-only dir only breaks writes.
@@ -159,34 +176,21 @@ class MemoryStore:
 		return self._load(path) if path.is_file() else None
 
 	def write(self, name: str, description: str, body: str, type: str = "user") -> Memory:
-		if type not in MEMORY_TYPES:
-			raise ValueError(f"unknown memory type: {type!r}")
-		if not description.strip():
-			raise ValueError("a memory needs a description")
-
 		path = self._path(name)
+		memory = _new_memory(path.stem, description, body, type)
 		self._root.mkdir(parents=True, exist_ok=True)
-		memory = Memory(
-			name=path.stem,
-			description=" ".join(description.split()),
-			type=type,
-			updated=_utcnow(),
-			body=body.strip(),
-		)
-		path.write_text(
-			render_frontmatter(
-				{
-					"name": memory.name,
-					"description": memory.description,
-					"type": memory.type,
-					"updated": memory.updated,
-				},
-				memory.body,
-			),
-			encoding="utf-8",
-		)
+		path.write_text(_render(memory), encoding="utf-8")
 		self.write_index()
 		return memory
+
+	# What a memory says, whenever it was written. A file cut off halfway has a revision of its own.
+	def revision(self, name: str) -> str:
+		path = self._path(name)
+		return _revision(path.read_bytes()) if path.is_file() else "absent"
+
+	# The revision `write` would leave. Refuses whatever `write` would refuse.
+	def expected_revision(self, name: str, description: str, body: str, type: str = "user") -> str:
+		return _revision(_render(_new_memory(self._path(name).stem, description, body, type)).encode())
 
 	def search(self, query: str, limit: int = 5) -> list[Memory]:
 		words = [w for w in _WORDS.findall(query.lower()) if len(w) > 2 and w not in _FILLER]

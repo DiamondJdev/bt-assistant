@@ -167,9 +167,9 @@ BT serves its tools over MCP at `/mcp` (streamable HTTP). Every request needs a 
 - A per-conversation token, which BT issues for its own provider sessions. It stops working when that conversation's session closes.
 - The long-lived agent token in `BT_MCP_TOKEN`, for agents such as Claude Code on your Mac. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(32))"` and add BT to the agent as an HTTP MCP server at `https://<your BT host>/mcp` with the header `Authorization: Bearer <token>`.
 
-Agents see BT's own tools but never the Mac app's calendar or Pomodoro tools. When an agent calls a tool that changes something (today, `memory_write`), BT queues it and answers at once. The write waits for you as an approval request and runs only if you allow it. Queued requests survive a restart.
+Agents see BT's own tools but never the Mac app's calendar or Pomodoro tools. When an agent calls a tool that changes something (today, `memory_write`), BT queues it and answers at once. The call waits for you and runs only if you allow it. Waiting and allowed calls both survive a restart. If BT stops partway through a call, it checks whether the change was made and never repeats it. If the memory changed after the agent asked, BT asks you again. Unsetting `BT_MCP_TOKEN` cancels calls you allowed that haven't run.
 
-Approval requests show up in the browser client above the message box and in the Mac app's BT pane, whichever conversation is open. Answer from either. BT's own chats don't ask before `memory_write`. If Claude asks for a tool BT hasn't pre-allowed, that request waits for your answer and is cancelled when the turn ends. Codex asks the same way before it runs a shell command or changes a file, and when a ChatGPT app wants confirmation, such as before sending mail.
+Approval requests show up in the browser client above the message box and in the Mac app's BT pane, whichever conversation is open. In BT Dev, agents' calls are in Inbox instead. Answer from any of them. BT's own chats don't ask before `memory_write`. If Claude asks for a tool BT hasn't pre-allowed, that request waits for your answer and is cancelled when the turn ends. Codex asks the same way before it runs a shell command or changes a file, and when a ChatGPT app wants confirmation, such as before sending mail.
 
 ## Native macOS client
 

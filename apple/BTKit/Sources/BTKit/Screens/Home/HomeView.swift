@@ -227,9 +227,13 @@ private struct HomeBand: View {
         HStack(alignment: .top, spacing: 16) {
             HomeBox(number: BTFormat.duration(Double(store.focusedTodaySeconds)), title: "Focused today") { router.open(.focus) }
             latest
-            HomeBox(title: "Inbox isn't ready yet", detail: "This doesn't mean there is nothing waiting.") { router.open(.inbox()) }
+            HomeBox(number: waiting.number, title: waiting.title, detail: waiting.detail) { router.open(.inbox()) }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var waiting: (number: String?, title: String, detail: String?) {
+        InboxText.home(store.inbox?.waiting ?? .unavailable(InboxModel.neverRead))
     }
 
     private var latest: some View {

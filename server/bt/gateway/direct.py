@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 
 from bt.gateway.chat_ws import FAILED, UNRECOGNIZED, ChatText, ProviderKey
 from bt.transcript import changes
+from bt.transcript.actions import StaleActions
 from bt.transcript.commands import Commands
 from bt.transcript.direct import DirectError, DirectTurns
 from bt.transcript.store import TranscriptStore, get_store
@@ -147,6 +148,8 @@ def _answer(store: TranscriptStore, profile_id: str, asked: dict[str, Any]) -> d
 		return _frame("receipt", **asdict(receipt))
 	except ValidationError:
 		return _error("invalid", UNRECOGNIZED, asked)
+	except StaleActions as exc:
+		return {**_error(exc.code, str(exc), asked), "stale": exc.stale}
 	except DirectError as exc:
 		return _error(exc.code, str(exc), asked, exc.revision)
 	except Exception as exc:

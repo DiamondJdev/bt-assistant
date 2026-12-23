@@ -242,7 +242,7 @@ private struct ChatHeader: View {
     }
 }
 
-private struct ChatMessages: View {
+struct ChatMessages: View {
     let store: AppStore
     let chat: ChatModel
 
@@ -276,7 +276,7 @@ private struct ChatMessages: View {
                 ChatActivity(tools: chat.activity, isThinking: !shows)
                 if shows { ChatBubble(text: text, isOwner: false, note: nil) }
             }
-            ForEach(chat.serverRequests) { ChatRequestCard(request: $0, chat: chat) }
+            ForEach(chat.serverRequests.filter { store.inbox?.holds($0.id) != true }) { ChatRequestCard(request: $0, chat: chat) }
             problems
             Color.clear.frame(height: 1).id("bottom")
         }

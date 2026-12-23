@@ -4,6 +4,7 @@ import functools
 
 import pytest
 
+from bt.action_runner import Operation
 from bt.approvals import Answer, Approvals
 from bt.transcript.store import TranscriptStore
 
@@ -130,35 +131,34 @@ async def test_listeners_see_request_and_resolved(store, sid):
 	assert len(seen) == 2
 
 
+def _recording(ran):
+	async def run(action):
+		ran.append((action.kind, action.arguments))
+		return 'Done.'
+
+	return lambda kind: Operation(run)
+
+
 @sync
 async def test_queued_request_runs_on_accept(store):
 	ran = []
-
-	async def runner(row):
-		ran.append((row.kind, row.arguments))
-
-	approvals = Approvals(store, runner=runner)
+	approvals = Approvals(store, _recording(ran))
 	row = await approvals.queue('mcp', 'memory_write', 'memory_write {...}', {'name': 'a'})
 	assert row.conversation_id is None and row.status == 'pending'
-	assert row.arguments == '{"name": "a"}'
 	assert 'arguments' not in row.wire()
 	assert approvals.answer(row.id, 'accept', None) is True
-	await asyncio.sleep(0)
-	await asyncio.sleep(0)
-	assert ran == [('memory_write', '{"name": "a"}')]
+	assert approvals.answer(row.id, 'accept', None) is False
+	await approvals.actions.idle()
+	assert ran == [('memory_write', {'name': 'a'})]
 
 
 @sync
 async def test_declined_queued_request_never_runs(store):
 	ran = []
-
-	async def runner(row):
-		ran.append(row)
-
-	approvals = Approvals(store, runner=runner)
+	approvals = Approvals(store, _recording(ran))
 	row = await approvals.queue('mcp', 'memory_write', 's', {'name': 'a'})
 	approvals.answer(row.id, 'decline', None)
-	await asyncio.sleep(0)
+	await approvals.actions.idle()
 	assert ran == []
 
 
@@ -186,6 +186,7 @@ def test_accepted_queued_write_runs_in_a_fresh_process(tmp_path):
     script = f'''
 import asyncio, os
 os.environ['BT_MEMORY_DIR'] = {str(tmp_path / 'memory')!r}
+os.environ['BT_MCP_TOKEN'] = 'a' * 40
 from bt.approvals import Approvals
 from bt.transcript.store import TranscriptStore
 from bt.library import get_memory
@@ -194,7 +195,7 @@ async def go():
     approvals = Approvals(TranscriptStore({str(tmp_path / 'bt.sqlite3')!r}))
     row = await approvals.queue('mcp', 'memory_write', 's', {{'name': 'fresh-fact', 'description': 'D.', 'body': 'B.'}})
     approvals.answer(row.id, 'accept', None)
-    await asyncio.gather(*approvals._running)
+    await approvals.actions.idle()
 
 asyncio.run(go())
 print('written' if get_memory().read('fresh-fact') else 'lost')

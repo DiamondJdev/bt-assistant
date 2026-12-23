@@ -29,6 +29,8 @@ final class FakeHub {
     var syncs: [JSONValue] = []
     /// Sent right behind the next answer to `sync`.
     var pushAfterSync: JSONValue?
+    /// Answers `command` and `command_status`. Without one, Firefly knows no command.
+    var onCommand: (([String: JSONValue]) -> [String: JSONValue])?
     private(set) var sockets: [FakeSocket] = []
     private(set) var urls: [URL] = []
 
@@ -126,6 +128,7 @@ final class FakeHub {
             return ["type": "status", "session_id": .string(session), "branch_id": "main", "revision": .number(Double(turns.count)),
                     "ticket": row.map { .object(ticket($0.value)) } ?? .null,
                     "receipt": row.flatMap { $0.value.state == "running" ? nil : .object(receipt($0.key)) } ?? .null]
+        case "command", "command_status": return onCommand?(asked) ?? error("not_found")
         default: return error("invalid")
         }
     }

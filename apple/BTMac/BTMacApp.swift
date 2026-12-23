@@ -56,16 +56,15 @@ struct BTMacApp: App {
         self.companion = companion
         // The installed BT has no runtime of its own, so its turns keep running on the server.
         let dispatcher = LocalToolDispatcher(modules: [])
-        let chat = ChatModel(direct: companion.map {
-            DirectTurnCoordinator(runtime: $0, dispatcher: dispatcher, profile: profile)
-        }, defaults: .standard)
+        let direct = companion.map { DirectTurnCoordinator(runtime: $0, dispatcher: dispatcher, profile: profile) }
+        let chat = ChatModel(direct: direct, defaults: .standard)
         #if BT_DIAGNOSTICS
         chat.enableDiagnostics()
         #endif
         // The screens and BT's tools share these modules, so a change from either shows in both.
         chat.modules = [pomodoro, calendar, coding]
         let store = AppStore(
-            clock: Self.clock, nowPlaying: music, chat: chat, calendarSource: calendar.store, pomodoro: pomodoro, codeSource: coding,
+            clock: Self.clock, nowPlaying: music, chat: chat, inbox: direct.map(InboxModel.init), calendarSource: calendar.store, pomodoro: pomodoro, codeSource: coding,
             savedPlans: .standard, liveDataOnly: profile.isDev
         )
         chat.modules.append(RoadmapModule(store: store))

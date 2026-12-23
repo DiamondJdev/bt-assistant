@@ -15,7 +15,7 @@ import httpx
 
 from bt.config import CONFIG
 from bt.library import MEMORY_TYPES, recall
-from bt.tools.registry import ToolContext, tool
+from bt.tools.registry import Readback, ToolContext, tool
 
 log = logging.getLogger("bt.tools")
 
@@ -169,6 +169,12 @@ async def memory_read(ctx: ToolContext, name: str) -> str:
 	),
 	timeout_secs=5.0,
 	needs_approval=True,
+	readback=Readback(
+		current=lambda ctx, args: ctx.memory.revision(args["name"]),
+		expected=lambda ctx, args: ctx.memory.expected_revision(
+			args["name"], args["description"], args["body"], args.get("type", "user")
+		),
+	),
 )
 async def memory_write(
 	ctx: ToolContext, name: str, description: str, body: str, type: str = "user"

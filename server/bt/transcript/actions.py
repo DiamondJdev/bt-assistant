@@ -1,0 +1,211 @@
+"""Pitches and their actions: proposing them, the owner's decisions, and every change of state.
+
+A proposal is only ever decided by naming the revision the owner saw. bt/action_runner.py runs what was approved.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any, Literal
+
+from bt.transcript import changes
+from bt.transcript.direct import DirectError, new_id
+from bt.transcript.pitches import row
+from bt.transcript.store import REQUEST_SETTLED, TranscriptStore, Turn
+
+Verdict = Literal["approve", "decline"]
+
+# The states an action can move to. Those without a next one are final.
+NEXT: dict[str, tuple[str, ...]] = {
+	"proposed": ("approved", "declined", "superseded"),
+	"approved": ("running", "superseded", "cancelled"),
+	"running": ("succeeded", "failed", "uncertain"),
+	"uncertain": ("succeeded", "failed"),
+	"failed": ("approved",),
+	"succeeded": (), "declined": (), "superseded": (), "cancelled": (),
+}
+DECIDED: dict[str, str] = {"approve": "approved", "decline": "declined"}
+CHANGED = "What this was based on has changed, so BT asks again."
+
+
+class StaleActions(DirectError):
+	def __init__(self, rows: Sequence[dict[str, Any]]) -> None:
+		names = ", ".join(each["summary"] for each in rows)
+		super().__init__("conflict", f"Nothing was decided, because this changed since you saw it: {names}.")
+		self.stale = [{"action_id": each["id"], "revision": each["revision"]} for each in rows]
+
+
+@dataclass(frozen=True)
+class Proposal:
+	kind: str
+	arguments: dict[str, Any]
+	summary: str
+	group: str = ""
+	source_revision: str | None = None
+	id: str = field(default_factory=new_id)
+
+
+@dataclass(frozen=True)
+class Action:
+	id: str
+	pitch_id: str
+	kind: str
+	arguments: dict[str, Any]
+	summary: str
+	source_revision: str | None
+	state: str
+	outcome: str | None
+	revision: int
+	created_at: float
+
+
+_COLUMNS = "id, pitch_id, kind, arguments, summary, source_revision, state, outcome, revision, created_at"
+
+
+def _action(values: Sequence[Any]) -> Action:
+	action = Action(*values)
+	return replace(action, arguments=json.loads(values[3]))
+
+
+# -- proposing --
+
+
+def propose(store: TranscriptStore, provider: str, title: str, text: str, proposals: Sequence[Proposal]) -> str:
+	"""Opens a conversation with BT's proposal and returns its id, which is also the pitch's."""
+	with store.transaction() as conn:
+		return _insert_pitch(store, conn, provider, title, text, proposals, time.time())
+
+
+def propose_call(store: TranscriptStore, provider: str, call: Proposal) -> None:
+	"""An outside agent's call, as a pitch of one action."""
+	with store.transaction() as conn:
+		_insert_call(store, conn, provider, call, time.time())
+
+
+def adopt_queued(store: TranscriptStore, source_of: Callable[[str, dict[str, Any]], str | None]) -> None:
+	"""Calls an older server queued as requests become pitches, and keep their ids so open clients can still answer.
+
+	That server didn't save what a call was based on, so only changes from now on are noticed.
+	"""
+	with store.transaction() as conn:
+		queued = conn.execute(
+			"""SELECT id, provider, kind, summary, arguments, created_at FROM requests
+				WHERE status = 'pending' AND arguments IS NOT NULL ORDER BY created_at, rowid"""
+		).fetchall()
+		for request_id, provider, kind, summary, arguments, made in queued:
+			args = json.loads(arguments)
+			call = Proposal(kind, args, summary, source_revision=source_of(kind, args), id=request_id)
+			_insert_call(store, conn, provider, call, made)
+			conn.execute("UPDATE requests SET status = 'moved' WHERE id = ?", (request_id,))
+			changes.record(conn, "request", request_id, REQUEST_SETTLED)
+
+
+def _insert_call(store: TranscriptStore, conn: sqlite3.Connection, provider: str, call: Proposal, now: float) -> None:
+	title = f"An agent asks to run {call.kind}"
+	# The text is all a model sees of the call when the owner asks about it.
+	_insert_pitch(store, conn, provider, title, f"{title}: {call.summary}", [call], now)
+
+
+def _insert_pitch(
+	store: TranscriptStore, conn: sqlite3.Connection, provider: str, title: str, text: str,
+	proposals: Sequence[Proposal], now: float,
+) -> str:
+	if not proposals:
+		raise ValueError("a pitch needs an action")
+	pitch_id = new_id()
+	conn.execute("INSERT INTO sessions (id, started_at, label) VALUES (?, ?, ?)", (pitch_id, now, title))
+	store.insert_turn(Turn(new_id(), pitch_id, now, "bt", text))
+	conn.execute(
+		"INSERT INTO pitches (id, revision, provider, title, created_at) VALUES (?, 1, ?, ?, ?)",
+		(pitch_id, provider, title, now),
+	)
+	changes.record(conn, "pitch", pitch_id, 1)
+	for position, proposal in enumerate(proposals):
+		_insert_action(conn, pitch_id, position, proposal, now)
+	return pitch_id
+
+
+def _insert_action(conn: sqlite3.Connection, pitch_id: str, position: int, proposal: Proposal, now: float) -> None:
+	conn.execute(
+		"""INSERT INTO actions (id, pitch_id, group_name, position, kind, arguments, summary, source_revision,
+			state, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', 1, ?, ?)""",
+		(
+			proposal.id, pitch_id, proposal.group, position, proposal.kind, json.dumps(proposal.arguments, sort_keys=True),
+			proposal.summary, proposal.source_revision, now, now,
+		),
+	)
+	changes.record(conn, "action", proposal.id, 1)
+
+
+# -- reading --
+
+
+def get(store: TranscriptStore, action_id: str) -> Action | None:
+	with store.transaction() as conn:
+		found = conn.execute(f"SELECT {_COLUMNS} FROM actions WHERE id = ?", (action_id,)).fetchone()
+	return _action(found) if found else None
+
+
+def in_state(store: TranscriptStore, state: str) -> list[Action]:
+	"""In the order they reached it."""
+	with store.transaction() as conn:
+		found = conn.execute(f"SELECT {_COLUMNS} FROM actions WHERE state = ? ORDER BY updated_at, rowid", (state,)).fetchall()
+	return [_action(each) for each in found]
+
+
+def waiting_calls(store: TranscriptStore) -> list[tuple[Action, str]]:
+	"""Outside agents' calls that wait for the owner, each with who asks."""
+	with store.transaction() as conn:
+		columns = ", ".join(f"a.{name}" for name in _COLUMNS.split(", "))
+		found = conn.execute(
+			f"""SELECT {columns}, p.provider FROM actions a JOIN pitches p ON p.id = a.pitch_id
+				WHERE a.state = 'proposed' AND p.provider != 'bt' ORDER BY a.created_at, a.rowid"""
+		).fetchall()
+	return [(_action(each[:-1]), each[-1]) for each in found]
+
+
+# -- changing --
+
+
+def move(conn: sqlite3.Connection, action_id: str, state: str, outcome: str | None = None) -> dict[str, Any]:
+	"""Call inside a transaction. A move that NEXT doesn't allow raises and changes nothing."""
+	current = _find(conn, action_id)
+	if state not in NEXT[current["state"]]:
+		raise ValueError(f"an action can't go from {current['state']} to {state}")
+	revision = current["revision"] + 1
+	conn.execute(
+		"UPDATE actions SET state = ?, outcome = ?, revision = ?, updated_at = ? WHERE id = ?",
+		(state, outcome, revision, time.time(), action_id),
+	)
+	changes.record(conn, "action", action_id, revision)
+	return {"action_id": action_id, "revision": revision, "state": state}
+
+
+def decide(conn: sqlite3.Connection, verdict: Verdict, pairs: Sequence[tuple[str, int]]) -> dict[str, Any]:
+	"""The owner's decision on exactly these revisions: all of them, or a refusal that names the stale ones."""
+	rows = [(_find(conn, action_id), revision) for action_id, revision in pairs]
+	state = DECIDED[verdict]
+	stale = [each for each, revision in rows if each["revision"] != revision or state not in NEXT[each["state"]]]
+	if stale:
+		raise StaleActions(stale)
+	return {"actions": [move(conn, action_id, state) for action_id, _ in pairs]}
+
+
+def supersede(store: TranscriptStore, action: Action, source_revision: str) -> None:
+	"""The source changed after the owner approved: the same proposal again, based on what is there now."""
+	with store.transaction() as conn:
+		move(conn, action.id, "superseded", CHANGED)
+		old = _find(conn, action.id)
+		again = Proposal(action.kind, action.arguments, action.summary, old["group_name"], source_revision)
+		_insert_action(conn, action.pitch_id, old["position"], again, time.time())
+
+
+def _find(conn: sqlite3.Connection, action_id: str) -> dict[str, Any]:
+	found = row(conn, "SELECT id, summary, state, revision, group_name, position FROM actions WHERE id = ?", action_id)
+	if found is None:
+		raise DirectError("not_found", "BT doesn't have that action.")
+	return found
