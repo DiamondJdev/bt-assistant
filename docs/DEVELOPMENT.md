@@ -96,7 +96,7 @@ BT Dev's Chat runs every turn this way; the installed BT still sends messages to
 
 `bt/llm/capabilities.py` makes one record per host, profile, provider and CLI version: the models and what they take, whether compaction and reasoning summaries are supported, and how much of each usage limit is spent. Anything the CLI doesn't report is `null` or `"unknown"`. The Mac's runtime sends its record with the provider's status, and the model picker and Settings read it. The server returns records for its own subscriptions at `GET /providers/capabilities`, with `null` in place of a record while a provider is signed out. BT never merges the two hosts' records.
 
-A usage reading is current for 5 minutes, or until its window resets, and stale after that. For Codex, BT asks for usage when something needs the record, at most every 5 minutes (30 seconds after a failed read) unless you press **Refresh provider status**. The Claude Agent SDK for Python has no such request, so Claude's readings come from your own turns. Neither starts a turn to find out.
+A usage reading is current for 5 minutes, or until its window resets, and stale after that. BT asks each CLI for usage when something needs the record, at most every 5 minutes (30 seconds after a failed read) unless you press **Refresh provider status**, and updates it from your own turns. Sending a message doesn't wait for a read when BT already has a reading. It never starts a turn to find out. For Claude it starts the CLI and sends `get_usage` through a private call in the Python SDK, which has no public one, so check that usage still shows after updating the SDK.
 
 ### The pending turn
 

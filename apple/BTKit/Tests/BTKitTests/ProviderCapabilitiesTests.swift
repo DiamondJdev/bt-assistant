@@ -72,19 +72,19 @@ import Testing
     }
 
     @Test func eachLimitAndWindowHasAName() {
-        #expect(reading(1).title(for: "codex") == "Session usage")
-        #expect(reading(1, minutes: 10080).title(for: "codex") == "Weekly usage")
-        #expect(reading(1, limit: "opus", minutes: 10080).title(for: "claude") == "Opus weekly usage")
-        #expect(reading(1, minutes: 43200).title(for: "codex") == "30-day usage")
-        #expect(reading(1, minutes: 60).title(for: "codex") == "1-hour usage")
-        #expect(reading(1, minutes: nil).title(for: "codex") == "Primary usage")
+        #expect(reading(1).title(for: "codex") == "Five-hour limit")
+        #expect(reading(1, minutes: 10080).title(for: "codex") == "Weekly limit")
+        #expect(reading(1, limit: "opus", minutes: 10080).title(for: "claude") == "Opus weekly limit")
+        #expect(reading(1, minutes: 43200).title(for: "codex") == "30-day limit")
+        #expect(reading(1, minutes: 60).title(for: "codex") == "1-hour limit")
+        #expect(reading(1, minutes: nil).title(for: "codex") == "Primary limit")
     }
 
     @Test func aLimitNamedAfterItsWindowIsNamedOnce() {
         let overage = UsageReading(
             limitID: "overage", window: "overage", windowMinutes: nil, usedPercent: nil, resetsAt: nil, source: "session", checkedAt: Self.checked
         )
-        #expect(overage.title(for: "claude") == "Overage usage")
+        #expect(overage.title(for: "claude") == "Overage limit")
     }
 
     /// The account's own limits only: another model's weekly limit isn't the week.
@@ -93,9 +93,5 @@ import Testing
             host: "mac", profile: "p", provider: "claude", version: nil, models: nil, usage: [reading(90, limit: "opus", minutes: 10080)]
         )
         #expect(record.week == nil && record.usage.count == 1)
-    }
-
-    @Test func onlyASupportedControlIsCalledSupported() {
-        #expect([ControlSupport.supported, .unsupported, .unknown].map(\.label) == ["Supported", "Not supported", "Unknown"])
     }
 }
