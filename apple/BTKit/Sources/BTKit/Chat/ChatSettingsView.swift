@@ -88,7 +88,7 @@ struct CodexSignInControls: View {
                     Spacer()
                     action("Cancel") { Task { await model.cancel() } }
                 }
-            } else if model.codex?.status != "ready" {
+            } else if Self.offersSignIn(model.codex, login: model.login) {
                 action("Sign in", primary: true) {
                     Task {
                         await model.signIn()
@@ -121,6 +121,21 @@ struct CodexSignInControls: View {
 
     private var statusLine: String {
         guard let codex = model.codex else { return model.error == nil ? "Checking Codex…" : "Codex status unavailable" }
+        return Self.statusLine(codex, now: .now, calendar: .current)
+    }
+
+    static func offersSignIn(_ codex: ProviderStatus?, login: CodexLogin? = nil) -> Bool {
+        guard let codex else { return true }
+        return codex.status != "ready" && (!isLimited(codex) || login?.state == "failed")
+    }
+
+    /// Signed in, but out of usage. The server also says "limited" when it can't confirm the sign-in; that still needs one.
+    private static func isLimited(_ codex: ProviderStatus) -> Bool {
+        codex.status == "limited" && codex.signedIn
+    }
+
+    static func statusLine(_ codex: ProviderStatus, now: Date, calendar: Calendar) -> String {
+        if isLimited(codex) { return BTLive.optionLabel(codex, now: now, calendar: calendar) }
         if codex.status == "ready" {
             return ["Signed in", codex.accountLabel].compactMap { $0 }.joined(separator: " · ")
         }
