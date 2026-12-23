@@ -90,6 +90,8 @@ def copy(conn: sqlite3.Connection, session_id: str, branch_id: str, turn_id: str
 	at = position(conn, session_id, branch_id, turn_id)
 	if at is None:
 		return None
+	from bt.transcript import attachments  # it reads paths, so it imports this module
+
 	target = str(uuid.uuid4())
 	conn.execute(
 		"""INSERT INTO sessions (id, started_at, label, provider)
@@ -98,12 +100,14 @@ def copy(conn: sqlite3.Connection, session_id: str, branch_id: str, turn_id: str
 		(target, time.time(), session_id),
 	)
 	rows = conn.execute(
-		f"{PATH} SELECT MAX(ts) OVER (ORDER BY at), role, text, input_mode, compute, context FROM path WHERE at <= :at ORDER BY at",
+		f"{PATH} SELECT id, MAX(ts) OVER (ORDER BY at), role, text, input_mode, compute, context FROM path WHERE at <= :at ORDER BY at",
 		{"session": session_id, "branch": branch_id, "at": at},
 	).fetchall()
+	made = [str(uuid.uuid4()) for _ in rows]
 	conn.executemany(
 		"""INSERT INTO turns (id, session_id, ts, role, text, input_mode, compute, context)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-		[(str(uuid.uuid4()), target, *row) for row in rows],
+		[(new, target, *row[1:]) for new, row in zip(made, rows)],
 	)
+	attachments.copy(conn, [(row[0], new) for new, row in zip(made, rows)], target)
 	return target

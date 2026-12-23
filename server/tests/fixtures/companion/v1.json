@@ -7,6 +7,7 @@
     {"name": "interrupt after the end", "send": {"v": 1, "type": "interrupt", "id": "t1", "body": {}}, "receive": []},
     {"name": "sign-in", "send": {"v": 1, "type": "auth", "id": "a1", "body": {}}, "receive": [{"v": 1, "type": "error", "id": "a1", "body": {"code": "unsupported"}}]},
     {"name": "fit", "send": {"v": 1, "type": "fit", "id": "f1", "body": {}}, "receive": [{"v": 1, "type": "error", "id": "f1", "body": {"code": "invalid"}}]},
+    {"name": "compact", "send": {"v": 1, "type": "compact", "id": "k1", "body": {}}, "receive": [{"v": 1, "type": "error", "id": "k1", "body": {"code": "invalid"}}]},
     {"name": "tool result nobody waits for", "send": {"v": 1, "type": "tool_result", "id": "c1", "body": {"ok": true, "content": "none"}}, "receive": []},
     {"name": "shutdown", "send": {"v": 1, "type": "shutdown", "id": "x", "body": {}}, "receive": []}
   ],
@@ -30,6 +31,9 @@
   },
   "later": [
     {"v": 1, "type": "delta", "id": "t1", "body": {"text": "Olá"}},
+    {"v": 1, "type": "activity", "id": "t1", "body": {"step": "reasoning", "item": "m1:0", "text": "Checking the week"}},
+    {"v": 1, "type": "activity", "id": "t1", "body": {"step": "declined", "name": "Bash"}},
+    {"v": 1, "type": "activity", "id": "t1", "body": {"step": "compacted"}},
     {"v": 1, "type": "tool_request", "id": "c1", "body": {"turn": "t1", "name": "calendar_list_events", "arguments": {"start": "2026-12-22"}}},
     {"v": 1, "type": "tool_result", "id": "c1", "body": {"ok": true, "content": "Events: none."}}
   ]

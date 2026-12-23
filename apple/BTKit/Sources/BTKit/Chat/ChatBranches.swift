@@ -20,45 +20,52 @@ extension ChatModel {
     }
 
     /// Puts a message in the box. Sending it starts a new version there; the draft comes back afterwards.
-    public func edit(_ turn: ChatTurn, as text: String? = nil) {
-        if editing == nil { draftBeforeEdit = draft }
+    func edit(_ turn: ChatTurn, as text: String? = nil, files: [ChatFile]? = nil) {
+        if editing == nil { draftBeforeEdit = currentDraft }
         editing = turn
-        draft = text ?? turn.text
+        currentDraft = ChatDraft(text: text ?? turn.text, files: files ?? turn.files)
+        self.files?.markReady(turn.files)  // the server has them
     }
 
     public func cancelEdit() {
         guard editing != nil else { return }
         editing = nil
-        draft = draftBeforeEdit
-        draftBeforeEdit = ""
+        currentDraft = draftBeforeEdit
+        draftBeforeEdit = ChatDraft()
     }
 
     /// Sends a message again as it was, for another reply. `turn` is the message or its reply.
     public func askAgain(_ turn: ChatTurn) async {
         guard !isSending, let question = question(for: turn) else { return }
-        await replace(question, with: question.text, isEdit: false)
+        await replace(question, with: question.text, files: question.files, isEdit: false)
     }
 
     /// Sends `text` as a new branch, in place of `turn` and everything after it.
-    func replace(_ turn: ChatTurn, with text: String, isEdit: Bool) async {
+    func replace(_ turn: ChatTurn, with text: String, files: [ChatFile], isEdit: Bool) async {
         guard let direct, canReplace(turn), let index = turns.firstIndex(where: { $0.id == turn.id }) else {
-            if isEdit { edit(turn, as: text) }
+            if isEdit { edit(turn, as: text, files: files) }
             errorMessage = "BT can't start a new version from that message."
             return
         }
         let replaced = SentTurn.Replaced(turn: turn, after: index == 0 ? nil : turns[index - 1].id, rest: Array(turns[index...]), isEdit: isEdit)
         turns.removeSubrange(index...)
-        let local = showSending(text)
-        await sendDirect(text, shownAs: SentTurn(view: view, turnID: local.id, replaced: replaced), over: direct)
+        let local = showSending(text, files)
+        await sendDirect(text, files: files, shownAs: SentTurn(view: view, turnID: local.id, replaced: replaced), over: direct)
+    }
+
+    func isShown(_ sessionID: String, _ branch: String) -> Bool {
+        selectedSessionID == sessionID && (branchID ?? branch) == branch
     }
 
     /// An edit from before a restart. If its place isn't on screen, only the text comes back.
-    func restore(_ text: String, _ change: DirectTurnCoordinator.Edit, in sessionID: String) {
+    func restore(_ text: String, _ files: [ChatFile], _ change: DirectTurnCoordinator.Edit, in sessionID: String) {
         let last = change.after.map { id in turns.firstIndex { $0.id == id } } ?? -1
         guard editing == nil, isShown(sessionID, change.branchID), let last, turns.indices.contains(last + 1) else {
-            return takeBack(text, shownAs: nil)
+            takeBack(text, files, shownAs: nil)
+            return uploadDraftFiles()
         }
-        edit(turns[last + 1], as: text)
+        edit(turns[last + 1], as: text, files: files)
+        uploadDraftFiles()
     }
 
     /// Copies the conversation up to `turn` into a new one and returns its id. This one stays as it is.

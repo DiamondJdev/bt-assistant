@@ -13,7 +13,19 @@ from bt.approvals import APPROVALS, Answer
 from bt.config import get_config
 from bt.llm.capabilities import Controls, Model, Observed, Reading, number
 from bt.llm.codex_rpc import APP_SERVER, AppServer, AppServerGone, NotHandled, RpcError
-from bt.llm.provider import Conversation, EventStream, Failure, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
+from bt.llm.files import message_text
+from bt.llm.provider import (
+	Conversation,
+	Declined,
+	EventStream,
+	Failure,
+	Reasoning,
+	TextDelta,
+	ToolItem,
+	TurnEnd,
+	TurnInput,
+	TurnIO,
+)
 from bt.llm.status import STATUS, ProviderStatus
 from bt.llm.telemetry import CallMetrics
 from bt.llm.tool_catalog import summarize
@@ -129,11 +141,11 @@ class CodexSession:
 		if self.dead:
 			self._end(TurnEnd("failed", Failure("crashed", "SessionDesync" if desync else "SessionDead", True)), "error")
 			return
-		text = "\n\n".join(p for p in (turn.preamble, turn.text, turn.note) if p)
+		# Text only: no image has been tried on Codex, so its models have no figure for one and never get one.
 		try:
 			result = await self._server.request("turn/start", {
 				"threadId": self._thread,
-				"input": [{"type": "text", "text": text, "text_elements": []}],
+				"input": [{"type": "text", "text": message_text(turn), "text_elements": []}],
 				**({"effort": self._effort} if self._effort else {}),
 			})
 		except AppServerGone:
@@ -209,6 +221,9 @@ class CodexSession:
 				return
 		if method == "item/agentMessage/delta":
 			self._delta(str(params.get("itemId", "")), str(params.get("delta", "")))
+		elif method == "item/reasoning/summaryTextDelta":
+			item = f"{params.get('itemId', '')}:{params.get('summaryIndex', 0)}"
+			self._events.put(Reasoning(item, str(params.get("delta", ""))))
 		elif method == "item/completed":
 			item = params.get("item") or {}
 			if item.get("type") == "mcpToolCall":
@@ -242,6 +257,7 @@ class CodexSession:
 
 	async def _ask(self, kind: str, summary: str) -> Answer:
 		if get_config().direct:
+			self._events.put(Declined(kind.removeprefix("codex_")))
 			return Answer("decline", None)
 		return await APPROVALS.ask(self._session_id, "codex", kind, summary, remember=False)
 

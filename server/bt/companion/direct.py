@@ -8,24 +8,46 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, suppress
 from dataclasses import dataclass, replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from bt.companion.tools import parse_tools, turn_tools
-from bt.config import PROVIDERS
+from bt.config import PROVIDERS, get_config
 from bt.llm import capabilities
 from bt.llm.claude import ClaudeProvider
 from bt.llm.codex import CodexProvider
 from bt.llm.codex_login import CODEX_LOGIN
 from bt.llm.codex_rpc import AppServerGone, RpcError
+from bt.llm.files import message_text
 from bt.llm.handoff import HANDOFF_BYTES, READ_TOOL, Budget, budget, handoff_preamble
-from bt.llm.provider import Conversation, Failure, Provider, ProviderEvent, Session, TextDelta, TurnEnd, TurnInput, TurnIO
+from bt.llm.provider import (
+	Compacted,
+	Conversation,
+	Declined,
+	Failure,
+	File,
+	Provider,
+	ProviderEvent,
+	Reasoning,
+	Session,
+	TextDelta,
+	TurnEnd,
+	TurnInput,
+	TurnIO,
+)
 from bt.llm.status import STATUS
 from bt.personality.system_prompt import render_system_prompt, turn_note
 
 log = logging.getLogger("bt.companion")
 
 DRAIN_SECONDS = 5
+ATTACHMENTS = "attachments"  # where the app keeps staged files, inside its profile's folder
+MEDIA_TYPES = ("text/plain", "image/png", "image/jpeg", "image/gif", "image/webp")
+# Anthropic refuses a request over 32 MB, and images grow by a third on the way.
+ALL_IMAGES_BYTES = 22_000_000
+COMPACT = "/compact"  # the Claude CLI's own command
+COMPACT_SECONDS = 300.0  # nothing can be sent meanwhile, so a stalled one has to end
 Body = dict[str, Any]
 Send = Callable[..., Awaitable[None]]
 # What to do when a sign-in is rejected mid-turn. A refusal before the turn already says it.
@@ -88,6 +110,31 @@ async def stream_direct(
 
 
 @dataclass(frozen=True)
+class _Staged:
+	name: str
+	media_type: str
+	path: Path
+
+
+def _staged(value: Any) -> tuple[_Staged, ...]:
+	"""The files the app names. Raises ValueError for one outside the folder it stages them in."""
+	folder = (Path(get_config().claude_cwd).parent / ATTACHMENTS).resolve()
+	files = []
+	for item in value if isinstance(value, list) else [None]:
+		name, kind, path = (item.get(k) for k in ("name", "media_type", "path")) if isinstance(item, dict) else (None,) * 3
+		if not isinstance(name, str) or not name or kind not in MEDIA_TYPES or not isinstance(path, str):
+			raise ValueError("attachments")
+		if Path(path).resolve().parent != folder:
+			raise ValueError("attachments")
+		files.append(_Staged(name, kind, Path(path)))
+	return tuple(files)
+
+
+def _read(files: tuple[_Staged, ...]) -> tuple[File, ...]:
+	return tuple(File(f.name, f.media_type, f.path.read_bytes()) for f in files)
+
+
+@dataclass(frozen=True)
 class _Start:
 	provider: str
 	session_id: str
@@ -100,6 +147,7 @@ class _Start:
 	effort: str | None
 	context: str | None
 	tools: tuple[Body, ...]
+	files: tuple[_Staged, ...]
 
 	def preamble(self, limit_bytes: int | None) -> str | None:
 		return handoff_preamble(
@@ -130,14 +178,20 @@ def _parse(body: Body) -> _Start:
 	for item in history:
 		if not isinstance(item, dict) or item.get("role") not in ("user", "bt") or not isinstance(item.get("text"), str):
 			raise ValueError("history")
+		names = item.get("attachments", [])
+		if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+			raise ValueError("history")
 	if history[-1]["role"] != "user" or not history[-1]["text"].strip():
 		raise ValueError("history")
 	# `revision` is the new message's position; the session has already read up to `seen`.
-	unseen = tuple(SimpleNamespace(role=item["role"], text=item["text"]) for item in history[-(revision - seen):-1])
+	unseen = tuple(
+		SimpleNamespace(role=item["role"], text=item["text"], attachments=[{"name": name} for name in item.get("attachments", [])])
+		for item in history[-(revision - seen):-1]
+	)
 	return _Start(
 		provider, session_id, history[-1]["text"], unseen, revision, seen,
 		_optional(body, "resume_ref"), _optional(body, "model"), _optional(body, "effort"), _optional(body, "context"),
-		parse_tools(body.get("tools", [])),
+		parse_tools(body.get("tools", [])), _staged(body.get("attachments", [])),
 	)
 
 
@@ -146,12 +200,13 @@ def _failed(code: str, message: str | None = None, reset_at: float | None = None
 	return {"status": "failed", "code": code} | {k: v for k, v in extra.items() if v is not None}
 
 
-async def _model(name: str | None, effort: str | None, provider: Provider) -> Body:
+async def _model(name: str | None, effort: str | None, provider: Provider, files: tuple[File, ...]) -> Body:
 	"""The model a turn would use, or a body with the `code` that says why it can't be sent."""
 	status = await provider.status()
 	if status.status == "error":
 		return _failed("auth" if status.installed and not status.signed_in else "unavailable", status.message)
-	if name is None and effort is None:
+	images = [f for f in files if f.is_image]
+	if name is None and effort is None and not images:
 		return {"context": None}  # the CLI's own default, whatever that is
 	found = await capabilities.models(provider, status)
 	if found is None:
@@ -161,11 +216,19 @@ async def _model(name: str | None, effort: str | None, provider: Provider) -> Bo
 		return _failed("unsupported_model")
 	if effort is not None and effort not in (model.efforts or ()):
 		return _failed("unsupported_effort")
-	return {"context": model.context}
+	if images and (model.image_tokens is None or "image" not in (model.file_limits or {})):
+		return _failed("unsupported_attachment")
+	if images and (max(len(f.data) for f in images) > model.file_limits["image"] or sum(len(f.data) for f in images) > ALL_IMAGES_BYTES):
+		return _failed("attachments_too_large")
+	return {"context": model.context, "image_tokens": len(images) * (model.image_tokens or 0), "summaries": model.summaries}
 
 
-def _budget(model: Body, text: str, note: str, tools: tuple[Body, ...]) -> Budget:
-	return budget(model.get("context"), render_system_prompt(surface="text"), json.dumps(tools), text, note)
+# `turn` has no preamble yet: history gets what the rest leaves.
+def _budget(model: Body, turn: TurnInput, tools: tuple[Body, ...]) -> Budget:
+	return budget(
+		model.get("context"), render_system_prompt(surface="text"), json.dumps(tools), message_text(turn),
+		image_tokens=model.get("image_tokens", 0),
+	)
 
 
 async def fit(body: Body) -> Body:
@@ -175,12 +238,15 @@ async def fit(body: Body) -> Body:
 		context, tools = _optional(body, "context"), parse_tools(body.get("tools", []))
 		if text is None or body.get("provider") not in PROVIDERS:
 			raise ValueError("text or provider")
+		files = await asyncio.to_thread(_read, _staged(body.get("attachments", [])))
 	except ValueError:
 		return {"code": "invalid"}
-	found = await _model(model, None, provider_for(body["provider"]))
+	except OSError:
+		return {"code": "attachment_missing"}
+	found = await _model(model, None, provider_for(body["provider"]), files)
 	if "code" in found:
 		return {"code": found["code"]}
-	room = _budget(found, text, turn_note(text, context=context), tools)
+	room = _budget(found, TurnInput(text, turn_note(text, context=context), [], files=files), tools)
 	return {"fits": room.fits, "needed": room.needed, "window": room.window}
 
 
@@ -188,20 +254,24 @@ async def start_turn(asked: Body, send: Send) -> Body:
 	"""Run a start frame's turn and return its `ended` body."""
 	try:
 		start = _parse(asked["body"])
+		files = await asyncio.to_thread(_read, start.files)
 	except ValueError:
 		return _failed("invalid")
+	except OSError:
+		return _failed("attachment_missing")
 	provider = provider_for(start.provider)
-	model = await _model(start.model, start.effort, provider)
+	model = await _model(start.model, start.effort, provider, files)
 	if "code" in model:
 		return model
 	note = turn_note(start.text, session_id=start.session_id, context=start.context)
 	parts: list[str] = []
 	end: ProviderEvent | None = None
-	room = _budget(model, start.text, note, start.tools)
-	turn = TurnInput(start.text, note, [], start.preamble(room.history_bytes))
+	turn = TurnInput(start.text, note, [], files=files)
+	turn = replace(turn, preamble=start.preamble(_budget(model, turn, start.tools).history_bytes))
 	async with turn_tools(asked["id"], start.tools, send, listen=start.provider == "codex") as tools:
 		conv = Conversation(
-			start.session_id, None, tools.declared, model=start.model, effort=start.effort, tool_server=tools.server,
+			start.session_id, None, tools.declared, model=start.model, effort=start.effort,
+			summaries=model.get("summaries", False), tool_server=tools.server,
 		)
 		async with aclosing(stream_direct(provider, conv, turn, TurnIO(tools.call), start.resume_ref)) as events:
 			try:
@@ -209,6 +279,8 @@ async def start_turn(asked: Body, send: Send) -> Body:
 					if isinstance(event, TextDelta):
 						parts.append(event.chunk)
 						await send("delta", asked["id"], text=event.chunk)
+					elif activity := _activity(event):
+						await send("activity", asked["id"], **activity)
 					elif isinstance(event, TurnEnd):
 						tools.close()
 						end = event
@@ -224,6 +296,18 @@ async def start_turn(asked: Body, send: Send) -> Body:
 	return ended
 
 
+# What the app can't see for itself. It runs BT's tools, so it already knows about those.
+def _activity(event: ProviderEvent) -> Body | None:
+	match event:
+		case Reasoning(item, chunk):
+			return {"step": "reasoning", "item": item, "text": chunk}
+		case Declined(name):
+			return {"step": "declined", "name": name}
+		case Compacted():
+			return {"step": "compacted"}
+	return None
+
+
 def _ended(provider: str, end: TurnEnd, text: str) -> Body:
 	kept = {"text": text, "native_ref": end.native_ref}
 	if end.status == "completed" and not text:
@@ -237,6 +321,40 @@ def _ended(provider: str, end: TurnEnd, text: str) -> Body:
 	elif failure.kind == "auth":
 		message = f"{message} {SIGN_IN[provider]}"
 	return _failed(failure.kind, message, failure.reset_at) | kept
+
+
+# -- compaction --
+
+
+async def compact(body: Body) -> Body:
+	"""Have a provider shorten its own session. The answer comes once it's done or has failed; Firefly's copy stays whole."""
+	try:
+		session_id, ref, model = (_optional(body, name) for name in ("session_id", "resume_ref", "model"))
+		if session_id is None or ref is None or body.get("provider") not in PROVIDERS:
+			raise ValueError("session_id, resume_ref or provider")
+	except ValueError:
+		return {"code": "invalid"}
+	provider = provider_for(body["provider"])
+	found = await _model(model, None, provider, ())
+	if "code" in found:
+		return {"code": found["code"]}
+	if (await capabilities.controls(provider, await provider.status())).compaction != "supported":
+		return {"code": "unsupported"}
+	done, end = False, None
+	turn = TurnInput(COMPACT, "", [])
+	try:
+		async with asyncio.timeout(COMPACT_SECONDS):
+			async with aclosing(stream_direct(provider, Conversation(session_id, None, model=model), turn, TurnIO(), ref)) as events:
+				async for event in events:
+					done = done or isinstance(event, Compacted)
+					end = event
+	except TimeoutError:
+		return {"code": "timeout"}
+	assert isinstance(end, TurnEnd)
+	# A completed turn doesn't prove it; only the boundary says the session is shorter.
+	if end.status != "completed" or not done or end.native_ref != ref:
+		return {"code": end.failure.kind if end.failure else "failed"}
+	return {"native_ref": ref}
 
 
 # -- status and sign-in --

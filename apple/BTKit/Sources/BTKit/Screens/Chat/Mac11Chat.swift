@@ -57,10 +57,13 @@ struct Mac11Chat: View {
 
     private var composer: some View {
         // This conversation shows its reply arriving; another one's has to be said.
-        let elsewhere = chat.isSending && chat.streamingText == nil
-        let problem = elsewhere ? "BT is still answering in another conversation." : chat.isSending ? "BT is still answering." : nil
+        let elsewhere = chat.isSending && chat.streamingText == nil && !chat.isCompacting
+        let compacting = chat.compacting.map {
+            "\(BTLive.providerName($0.provider) ?? $0.provider) is compacting \($0.sessionID == chat.selectedSessionID ? "this" : "another") conversation…"
+        }
+        let problem = compacting ?? (elsewhere ? "BT is still answering in another conversation." : chat.isSending ? "BT is still answering." : nil)
         return VStack(spacing: 0) {
-            if let note = elsewhere ? problem : chat.notice {
+            if let note = elsewhere || chat.isCompacting ? problem : chat.notice {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
@@ -73,7 +76,7 @@ struct Mac11Chat: View {
                 .padding(.leading, 12)
             }
             ConversationComposer(
-                text: Bindable(chat).draft, problem: problem,
+                text: Bindable(chat).draft, chat: chat, problem: problem ?? chat.filesProblem,
                 focusID: (chat.selectedSessionID ?? "new") + (chat.editing?.id ?? ""),
                 stop: chat.canStop ? { Task { await chat.stop() } } : nil,
                 send: { Task { await chat.send() } }
@@ -261,7 +264,7 @@ struct ChatMessages: View {
             ScrollView { thread }
                 // Not a bottom scroll anchor, which would also push a short thread down.
                 .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: [chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last]) {
+                .onChange(of: [chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last.map(ChatText.step)]) {
                     BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
         }
@@ -279,14 +282,16 @@ struct ChatMessages: View {
                 if let time = ChatText.timeLabel(before: index, in: turns, now: store.now, calendar: store.calendar) {
                     Text(time).mac11(.small).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity)
                 }
-                VStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let steps = chat.pastActivity[turn.id] { ChatActivityView(steps: steps, isThinking: false).padding(.bottom, 8) }
+                    if !turn.files.isEmpty { SentFileRow(files: turn.files, chat: chat) }
                     ChatBubble(text: turn.text, isOwner: turn.role == "user", note: chat.deliveryNote(turn.id))
                     if let router { ChatTurnActions(turn: turn, chat: chat, router: router) }
                 }
             }
             if let text = chat.streamingText {
                 let shows = ChatText.hasSomethingToShow(text)
-                ChatActivity(tools: chat.activity, isThinking: !shows)
+                ChatActivityView(steps: chat.activity, isThinking: !shows)
                 if shows { ChatBubble(text: text, isOwner: false, note: nil) }
             }
             ForEach(chat.serverRequests.filter { store.inbox?.holds($0.id) != true }) { ChatRequestCard(request: $0, chat: chat) }
@@ -356,31 +361,6 @@ struct ChatBubble: View {
             styled[run.range].font = Mac11.font(.read, weight: 700, size: size)
         }
         return styled
-    }
-}
-
-/// What BT is doing before and while it answers. Opens to list the tools it used.
-private struct ChatActivity: View {
-    let tools: [String]
-    let isThinking: Bool
-    @State private var isOpen = false
-
-    var body: some View {
-        if let last = tools.last {
-            DisclosureGroup(isExpanded: $isOpen) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(tools.enumerated()), id: \.offset) { Text(ChatText.activity($0.element)) }
-                }
-                .padding(.top, 4)
-            } label: {
-                Text(tools.count == 1 ? ChatText.activity(last) : "\(ChatText.activity(last)) · \(tools.count) steps")
-            }
-            .mac11(.meta)
-            .foregroundStyle(.mac11(.muted))
-            .fixedSize()
-        } else if isThinking {
-            Text("Thinking…").mac11(.meta).foregroundStyle(.mac11(.muted))
-        }
     }
 }
 

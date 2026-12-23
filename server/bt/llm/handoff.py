@@ -49,14 +49,20 @@ class Budget:
 		return min(HANDOFF_BYTES, max(0, self.window - self.needed) * BYTES_PER_TOKEN)
 
 
-# `required` is everything a turn must carry: instructions, tools, the new message and its note.
-def budget(window: int | None, *required: str) -> Budget:
+# `required` is everything a turn must carry: instructions, tools, the new message with its files, and its note.
+def budget(window: int | None, *required: str, image_tokens: int = 0) -> Budget:
 	tokens = sum(-(-_bytes(text) // BYTES_PER_TOKEN) for text in required)
-	return Budget(window or WINDOW_TOKENS, OUTPUT_TOKENS + tokens)
+	return Budget(window or WINDOW_TOKENS, OUTPUT_TOKENS + tokens + image_tokens)
 
 
 def _label(turn: Turn) -> str:
 	return "Pilot" if turn.role == "user" else "BT"
+
+
+# Files are only named here: a provider that didn't get one with its message can't open it now.
+def _line(turn: Turn) -> str:
+	names = f" [attached: {', '.join(file['name'] for file in turn.attachments)}]" if turn.attachments else ""
+	return f"{_label(turn)}: {turn.text}{names}"
 
 
 # `positions` are newest first.
@@ -107,14 +113,14 @@ def handoff_preamble(
 	for i in _priority(turns, first):
 		if i in kept:
 			continue
-		cost = _bytes(f"{_label(turns[i])}: {turns[i].text}") + 1
+		cost = _bytes(_line(turns[i])) + 1
 		if cost <= room:
 			kept.add(i)
 			room -= cost
 	left_out = [start + i for i in range(n - 1, -1, -1) if i not in kept]
 	left_out += range(start - 1, start - 1 - omitted, -1)
 	lines = [header] + ([_left_out_note(left_out, reader)] if left_out else [])
-	lines += [f"{_label(turns[i])}: {turns[i].text}" for i in sorted(kept)]
+	lines += [_line(turns[i]) for i in sorted(kept)]
 	return "\n".join(lines) + "\n\n" + FOOTER
 
 
@@ -126,6 +132,8 @@ def _read_line(turn: Turn, at: int, offset: int) -> str:
 			f" [shown to character {end} of {len(turn.text)}; "
 			f"call {READ_TOOL} with at={at}, count=1, text_offset={end} for the rest]"
 		)
+	elif turn.attachments:
+		line += f" [attached: {', '.join(file['name'] for file in turn.attachments)}]"
 	return line
 
 

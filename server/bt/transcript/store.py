@@ -13,10 +13,10 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from bt.config import CONFIG
-from bt.transcript import branches, changes, pitches
+from bt.transcript import attachments, branches, changes, pitches
 from bt.transcript.branches import MAIN_BRANCH, PATH
 from bt.llm.streaming import CUT_OFF_NOTICE
 
@@ -128,6 +128,7 @@ class Turn:
 	compute: str | None = None
 	context: str | None = None
 	branch_id: str = MAIN_BRANCH
+	attachments: tuple[dict[str, Any], ...] = ()  # filled in when read; begin claims them
 
 
 @dataclass
@@ -163,6 +164,7 @@ _REQUEST_COLUMNS = "id, conversation_id, provider, kind, summary, status, decisi
 class TranscriptStore:
 	def __init__(self, db_path: str):
 		Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+		self.attachments = Path(db_path).parent / attachments.FOLDER
 		self._conn = sqlite3.connect(db_path, check_same_thread=False)
 		# The connection is shared across threads (HTTP handlers and the voice
 		# pipeline), so every statement below runs under _lock. WAL lets readers
@@ -172,7 +174,7 @@ class TranscriptStore:
 		self._listeners: tuple[Callable[[], None], ...] = ()
 		self._conn.execute("PRAGMA foreign_keys=ON")
 		self._conn.execute("PRAGMA journal_mode=WAL")
-		self._conn.executescript(SCHEMA + branches.SCHEMA + pitches.SCHEMA)
+		self._conn.executescript(SCHEMA + branches.SCHEMA + pitches.SCHEMA + attachments.SCHEMA)
 		self._add_columns("turns", context="TEXT")
 		self._migrate_providers()
 		self._migrate_branches()
@@ -355,7 +357,8 @@ class TranscriptStore:
 			f"{PATH} SELECT {self._TURN_COLUMNS} FROM path WHERE {where} ORDER BY at",
 			{"session": session_id, "branch": branch_id, **values},
 		).fetchall()
-		return [Turn(*row) for row in rows]
+		files = attachments.of_turns(self._conn, [row[0] for row in rows if row[3] == "user"])
+		return [Turn(*row, files.get(row[0], ())) for row in rows]
 
 	# Everything below reads the active branch unless branch_id names another. It can't move while a conversation is leased.
 

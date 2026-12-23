@@ -14,6 +14,9 @@ final class FakeHub {
     var forks: [String: (parent: String, at: Int)] = [:]
     var rows: [String: Row] = [:]
     var commands: [String: String] = [:]
+    /// Files that are ready, and the ones each message has.
+    var uploads: [String: ChatFile] = [:]
+    var turnFiles: [String: [ChatFile]] = [:]
     var received: [String] = []
     var isUp = true
     /// Acts on the next request of this type, then loses the connection instead of answering.
@@ -56,7 +59,7 @@ final class FakeHub {
             let id = turnID(key, index)
             return ChatTurn(
                 id: id, ts: 1, role: turn.role, text: turn.text, compute: turn.role == "bt" ? "claude" : nil,
-                branchID: branch(String(id[..<id.lastIndex(of: "-")!])), alternatives: others.isEmpty ? [] : [origin] + others
+                branchID: branch(String(id[..<id.lastIndex(of: "-")!])), alternatives: others.isEmpty ? [] : [origin] + others, attachments: turnFiles[id] ?? []
             )
         }
     }
@@ -119,6 +122,11 @@ final class FakeHub {
             var key = key(session, string("branch_id"))
             guard key == session || history[key] != nil else { return error("not_found") }
             if rows.values.contains(where: { $0.session == session && $0.state == "running" }) { return error("busy") }
+            var files: [ChatFile] = []
+            if case .array(let ids)? = asked["attachment_ids"] {
+                files = ids.compactMap { if case .string(let id) = $0 { uploads[id] } else { nil } }
+                guard files.count == ids.count else { return error("attachment_missing") }
+            }
             if case .object(let fork)? = asked["fork"], case .number(let at)? = asked["revision"] {
                 let expected = at == 0 ? JSONValue.null : .string(turnID(key, Int(at) - 1))
                 guard fork["turn_id"] == expected, Int(at) < history[key, default: []].count else { return error("not_found") }
@@ -129,6 +137,7 @@ final class FakeHub {
             }
             guard asked["revision"] == .number(Double(history[key, default: []].count)) else { return error("conflict") }
             history[key, default: []].append(("user", string("text")))
+            turnFiles[turnID(key, history[key]!.count - 1)] = files
             let turn = "turn-\(rows.count + 1)"
             let earlier = rows.values.filter { $0.key == key && $0.ref != nil }.max { $0.final! < $1.final! }
             rows[turn] = Row(ticket: [
@@ -165,6 +174,7 @@ final class FakeHub {
             guard let turns = history[key] else { return error("not_found") }
             return ["type": "status", "session_id": .string(session), "branch_id": .string(branch(key)), "revision": .number(Double(turns.count)),
                     "ticket": row.map { .object(ticket($0.value)) } ?? .null,
+                    "resume_refs": rows.values.first { $0.key == key && $0.ref != nil }.map { ["claude": .string($0.ref!)] } ?? [:],
                     "receipt": row.flatMap { $0.value.state == "running" ? nil : .object(receipt($0.key)) } ?? .null]
         case "read":
             guard let row = rows[string("turn_id")], row.state == "running" else { return error("conflict") }
@@ -198,7 +208,7 @@ final class FakeHub {
     private func receipt(_ id: String) -> [String: JSONValue] {
         let row = rows[id]!
         return ["type": "receipt", "turn_id": .string(id), "session_id": .string(row.session), "branch_id": .string(branch(row.key)), "status": .string(row.state),
-                "revision": .number(Double(row.final!))]
+                "revision": .number(Double(row.final!)), "reply_id": row.state == "completed" ? .string(turnID(row.key, row.final! - 1)) : .null]
     }
 }
 
@@ -273,8 +283,13 @@ final class FakeRuntime: DirectRuntime {
         ] : nil, capabilities: capabilities)
     }
 
+    var fitted: [[String: JSONValue]] = [], compacted: [[String: JSONValue]] = []
+    /// Holds each compaction until it's called.
+    var onCompact: (() async throws -> Void)?
+    func compact(_ body: [String: JSONValue]) async throws { compacted.append(body); try await onCompact?() }
+
     var onFit: (() async -> Void)?
-    func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit { await onFit?(); return fit }
+    func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit { fitted.append(body); await onFit?(); return fit }
 
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, any Error> {
         bodies.append(body)
@@ -364,6 +379,9 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
             "hello": .hello(profileID: "mac-dev-1"),
             "begin a branch": .begin(
                 sessionID: "session-1", branchID: "main", requestID: "req-6", revision: 0, provider: "claude", text: "Hello again", fork: DirectFork(turnID: nil)
+            ),
+            "begin with a file that isn't there": .begin(
+                sessionID: "session-1", branchID: "main", requestID: "req-7", revision: 3, provider: "claude", text: "Look", attachmentIDs: ["file-1"]
             ),
             "read": .read(turnID: "turn-3", at: 1, count: 1, textOffset: 0), "status of a branch": .sessionStatus(sessionID: "session-1", branchID: "main"),
             "begin a new conversation": .begin(sessionID: "", branchID: "main", requestID: "req-1", revision: 0, provider: "claude", text: "Hello"),
@@ -549,7 +567,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         let second = try await setup.connected()
         try await eventually { setup.pending == nil }
         #expect(provider.starts == 0 && hub.rows.values.allSatisfy { $0.state == "cancelled" })
-        #expect(setup.settled == [reserved ? .closed(sessionID: "s-1") : .neverSent(sessionID: "", text: "Hi", edit: nil)])
+        #expect(setup.settled == [reserved ? .closed(sessionID: "s-1") : .neverSent(sessionID: "", text: "Hi", files: [], edit: nil)])
         _ = second
     }
 

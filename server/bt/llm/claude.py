@@ -7,7 +7,7 @@ import json
 import logging
 import time
 import warnings
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
@@ -35,7 +35,20 @@ from bt.approvals import APPROVALS
 from bt.config import get_config
 from bt.llm.capabilities import Controls, Model, Observed, Reading, number
 from bt.llm.claude_tools import PREFIX, bt_mcp_server
-from bt.llm.provider import Conversation, EventStream, Failure, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
+from bt.llm.files import image_blocks, message_text
+from bt.llm.provider import (
+	Compacted,
+	Conversation,
+	Declined,
+	EventStream,
+	Failure,
+	Reasoning,
+	TextDelta,
+	ToolItem,
+	TurnEnd,
+	TurnInput,
+	TurnIO,
+)
 from bt.llm.status import STATUS, ProviderStatus
 from bt.llm.tool_catalog import summarize
 from bt.llm.telemetry import CallMetrics
@@ -49,6 +62,11 @@ USAGE_LIMIT = "Claude's usage limit was reached."
 USAGE_READ_SECS = 10.0
 AUTH_FAILED = "Claude rejected the sign-in."
 OTHER_ERROR = "Claude returned an error."
+# Models that read all four image kinds and sent reasoning summaries when BT tried them (docs/research/mac-11/
+# r5-capabilities.md). The CLI doesn't say, so the others get neither until they're tried.
+CHECKED = frozenset({"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"})
+IMAGE_TOKENS = 4_784  # Anthropic's most for one image on these models
+IMAGE_BYTES = 7_500_000  # 10 MB once encoded, Anthropic's most
 # The CLI's own memory would keep facts from BT's chats outside BT.
 NO_AUTO_MEMORY_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 NO_AUTO_MEMORY_SETTINGS = json.dumps({"autoMemoryEnabled": False})
@@ -77,6 +95,7 @@ def claude_options(
 		cwd=cfg.claude_cwd,
 		model=conv.model or cfg.claude_model,
 		effort=conv.effort,
+		thinking={"type": "adaptive", "display": "summarized"} if conv.summaries else None,
 		env=NO_AUTO_MEMORY_ENV,
 		settings=NO_AUTO_MEMORY_SETTINGS,
 		stderr=_drop_stderr,
@@ -92,11 +111,14 @@ CanUseTool = Callable[[str, dict[str, Any], Any], Awaitable[PermissionResultAllo
 
 
 # Anything Claude wants beyond BT's own tools becomes a saved request the owner answers.
-def ask_owner(conversation_id: str) -> CanUseTool:
+# On the Mac nobody is asked: it's declined, and `declined` hears the tool's name.
+def ask_owner(conversation_id: str, declined: Callable[[str], None] | None = None) -> CanUseTool:
 	async def can_use_tool(tool_name: str, input: dict[str, Any], context: Any) -> PermissionResultAllow | PermissionResultDeny:
 		if tool_name.startswith(PREFIX):
 			return PermissionResultAllow()
 		if get_config().direct:
+			if declined:
+				declined(tool_name)
 			return PermissionResultDeny(message=DECLINED)
 		summary = summarize(tool_name, input)
 		answer = await APPROVALS.ask(conversation_id, "claude", tool_name, summary)
@@ -128,9 +150,12 @@ def model_info(model: dict[str, Any]) -> Model:
 	efforts = model.get("supportedEffortLevels")
 	if efforts is None and model.get("supportsEffort") is False:
 		efforts = []
+	checked = model.get("resolvedModel") in CHECKED
 	return Model(
 		model["value"], model.get("displayName") or model["value"], model["value"] == "default",
 		efforts=None if efforts is None else tuple(efforts), native=model.get("resolvedModel"),
+		input_types=("text", "image") if checked else None, file_limits={"image": IMAGE_BYTES} if checked else None,
+		image_tokens=IMAGE_TOKENS if checked else None, summaries=checked,
 	)
 
 
@@ -174,6 +199,11 @@ def _epoch(value: Any) -> float | None:
 		return float(round(datetime.fromisoformat(value).timestamp()))  # turns report whole seconds
 	except (TypeError, ValueError):
 		return None
+
+
+# The SDK takes a message with more than text only as a stream.
+async def _message(content: list[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:
+	yield {"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None}
 
 
 class ClaudeSession:
@@ -231,11 +261,15 @@ class ClaudeSession:
 			await self._end(TurnEnd("failed", Failure("crashed", reason, True)), "error")
 			return
 		try:
-			await self._client.query("\n\n".join(p for p in (turn.preamble, turn.text, turn.note) if p))
+			text, images = message_text(turn), image_blocks(turn)
+			await self._client.query(_message([*images, {"type": "text", "text": text}]) if images else text)
 		except Exception as exc:
 			self.dead = True
 			log.warning("claude send failed error_type=%s", type(exc).__name__)
 			await self._end(TurnEnd("failed", Failure("crashed", type(exc).__name__, True)), "error")
+
+	def declined(self, name: str) -> None:
+		self._events.put(Declined(name))
 
 	# The CLI answers an interrupt with a result, which becomes this turn's only TurnEnd.
 	async def interrupt(self) -> None:
@@ -271,6 +305,8 @@ class ClaudeSession:
 	async def _handle(self, message: Any) -> None:
 		if isinstance(message, SystemMessage) and message.subtype == "init":
 			self.native_ref = message.data.get("session_id") or self.native_ref
+		elif isinstance(message, SystemMessage) and message.subtype == "compact_boundary" and self._in_turn:
+			self._events.put(Compacted())
 		elif isinstance(message, StreamEvent):
 			self._stream(message.event)
 		elif isinstance(message, AssistantMessage):
@@ -309,6 +345,9 @@ class ClaudeSession:
 		kind = event.get("type")
 		if kind == "message_start":
 			self._message_id = event.get("message", {}).get("id", "")
+		elif kind == "content_block_delta" and event.get("delta", {}).get("type") == "thinking_delta":
+			if text := event["delta"].get("thinking"):  # empty unless a summary was asked for
+				self._events.put(Reasoning(f"{self._message_id}:{event.get('index', 0)}", text))
 		elif kind == "content_block_delta" and event.get("delta", {}).get("type") == "text_delta":
 			item = f"{self._message_id}:{event.get('index', 0)}"
 			if item not in self._offsets:
@@ -351,7 +390,7 @@ class ClaudeProvider:
 		Path(get_config().claude_cwd).mkdir(parents=True, exist_ok=True)
 		session = ClaudeSession(conv.model or self.model, self.observed)
 		server, allowed = bt_mcp_server(conv, lambda: session.io)
-		options = claude_options(conv, resume_ref, server, allowed, ask_owner(conv.session_id))
+		options = claude_options(conv, resume_ref, server, allowed, ask_owner(conv.session_id, session.declined))
 		transport = self._transport_factory() if self._transport_factory else None
 		try:
 			await session.connect(ClaudeSDKClient(options, transport=transport))

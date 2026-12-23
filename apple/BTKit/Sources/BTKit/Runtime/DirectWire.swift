@@ -6,7 +6,7 @@ struct DirectFork: Codable, Equatable, Sendable { let turnID: String? }
 /// Frames of Firefly's `/runtime/v1/ws`. `server/tests/fixtures/direct/v2.json` shows every one.
 enum DirectRequest: Equatable, Sendable {
     case hello(profileID: String)
-    case begin(sessionID: String, branchID: String, requestID: String, revision: Int, provider: String, text: String, fork: DirectFork? = nil)
+    case begin(sessionID: String, branchID: String, requestID: String, revision: Int, provider: String, text: String, attachmentIDs: [String] = [], fork: DirectFork? = nil)
     case finish(turnID: String, revision: Int, status: String, text: String, nativeRef: String?)
     case cancel(turnID: String)
     case requestStatus(requestID: String)
@@ -31,11 +31,13 @@ enum DirectRequest: Equatable, Sendable {
         return switch self {
         case .hello(let profileID):
             frame("hello", ["profile_id": .string(profileID)])
-        case .begin(let sessionID, let branchID, let requestID, let revision, let provider, let text, let fork):
+        case .begin(let sessionID, let branchID, let requestID, let revision, let provider, let text, let attachmentIDs, let fork):
             frame("begin", [
                 "session_id": .string(sessionID), "branch_id": .string(branchID), "request_id": .string(requestID),
                 "revision": .number(Double(revision)), "provider": .string(provider), "text": .string(text),
-            ].merging(fork.map { ["fork": ["turn_id": $0.turnID.map(JSONValue.string) ?? .null]] } ?? [:]) { $1 })
+            ].merging(fork.map { ["fork": ["turn_id": $0.turnID.map(JSONValue.string) ?? .null]] } ?? [:]) { $1 }
+                // Left out when there are none, so a server from before attachments still takes the message.
+                .merging(attachmentIDs.isEmpty ? [:] : ["attachment_ids": .array(attachmentIDs.map(JSONValue.string))]) { $1 })
         case .finish(let turnID, let revision, let status, let text, let nativeRef):
             frame("finish", [
                 "turn_id": .string(turnID), "revision": .number(Double(revision)), "status": .string(status),
@@ -59,7 +61,11 @@ enum DirectRequest: Equatable, Sendable {
 
 /// Firefly's permission to run one turn here.
 struct DirectTicket: Decodable, Equatable, Sendable {
-    struct Message: Decodable, Equatable, Sendable { let role: String, text: String }
+    struct Message: Decodable, Equatable, Sendable {
+        let role: String, text: String
+        /// The names of its files.
+        var attachments: [String]?
+    }
 
     let turnID: String
     let sessionID: String
@@ -81,8 +87,12 @@ struct DirectReceipt: Decodable, Equatable, Sendable {
     let branchID: String
     let status: String
     let revision: Int
+    /// The stored reply, if there is one.
+    let replyID: String?
 
-    private enum CodingKeys: String, CodingKey { case turnID = "turn_id", sessionID = "session_id", branchID = "branch_id", status, revision }
+    private enum CodingKeys: String, CodingKey {
+        case turnID = "turn_id", sessionID = "session_id", branchID = "branch_id", status, revision, replyID = "reply_id"
+    }
 }
 
 struct DirectStatus: Decodable, Equatable, Sendable {
@@ -91,8 +101,12 @@ struct DirectStatus: Decodable, Equatable, Sendable {
     let revision: Int
     let ticket: DirectTicket?
     let receipt: DirectReceipt?
+    /// This Mac's own session on that branch, by provider.
+    let resumeRefs: [String: String]?
 
-    private enum CodingKeys: String, CodingKey { case sessionID = "session_id", branchID = "branch_id", revision, ticket, receipt }
+    private enum CodingKeys: String, CodingKey {
+        case sessionID = "session_id", branchID = "branch_id", revision, ticket, receipt, resumeRefs = "resume_refs"
+    }
 }
 
 struct DirectCommandReceipt: Decodable, Equatable, Sendable {

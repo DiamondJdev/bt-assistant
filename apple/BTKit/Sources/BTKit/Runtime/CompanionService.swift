@@ -9,7 +9,13 @@ public actor CompanionService: CodexSignInAPI, DirectRuntime {
         public var errorDescription: String? {
             switch code {
             case "notPackaged": "This build has no local runtime. Run `make companion`, then build again."
+            case "unsupported_attachment": "BT can't send images to that model yet. Pick another model or remove the image."
+            case "attachments_too_large": "Those images are too large to send together. Remove one or make them smaller."
+            case "attachment_missing": "BT can't find its copy of a file on this message. Remove it and attach it again."
+            case "auth": "The sign-in on this Mac no longer works. Sign in again, then send your message."
+            case "usage_limit": "The usage limit was reached. Try again after it resets."
             case "unavailable": "Could not reach the CLI on this Mac. Check that it's installed."
+            case "timeout": "It took too long, so BT stopped waiting. Try again."
             default: "BT's local runtime didn't answer. Try again."
             }
         }
@@ -45,6 +51,9 @@ public actor CompanionService: CodexSignInAPI, DirectRuntime {
     public func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit {
         try decode(.object(try await request(.fit, body)))
     }
+
+    /// Returns once the provider has shortened its session, and throws if it couldn't.
+    public func compact(_ body: [String: JSONValue]) async throws { _ = try await request(.compact, body) }
 
     /// The turn's frames, tool calls included. Ends after `ended`, and throws if the runtime stops first.
     public func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, Error> {
@@ -142,7 +151,7 @@ public actor CompanionService: CodexSignInAPI, DirectRuntime {
             if case .string(let turn)? = frame.body["turn"] { turns[turn]?.yield(frame) }
         } else if let turn = turns[frame.id] {
             turn.yield(frame)
-            guard frame.type != .delta else { return }
+            guard frame.type != .delta, frame.type != .activity else { return }
             turns[frame.id] = nil
             turn.finish()
         } else {

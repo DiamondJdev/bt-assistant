@@ -36,6 +36,8 @@ public protocol DirectRuntime: Sendable {
     /// `refresh` asks the CLI again instead of using what it said in the last few minutes.
     func report(on provider: String, refresh: Bool) async throws -> RuntimeReport
     func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit
+    /// Has a provider shorten its own session. Returns once it's done.
+    func compact(_ body: [String: JSONValue]) async throws
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, Error>
     func interrupt(id: String) async
     func answerTool(id: String, ok: Bool, content: String) async
@@ -58,6 +60,8 @@ public final class DirectTurnCoordinator {
         /// An earlier turn needs the owner before a new one can start.
         case blocked(String)
         case refused(String)
+        /// Firefly doesn't have one of the files, or it belongs to another conversation.
+        case attachmentMissing
 
         public var errorDescription: String? {
             switch self {
@@ -65,6 +69,7 @@ public final class DirectTurnCoordinator {
             case .unsure: "The connection dropped while your message was being sent. BT will check whether it arrived."
             case .busy: "BT is still answering."
             case .changed: "This conversation changed somewhere else. BT reloaded it; send your message again."
+            case .attachmentMissing: "BT's server doesn't have a file on this message any more. It's being uploaded again; send the message when that's done."
             case .blocked(let reason), .refused(let reason): reason
             }
         }
@@ -74,8 +79,8 @@ public final class DirectTurnCoordinator {
         public let sessionID: String
         public let branchID: String
         public fileprivate(set) var text = ""
-        /// The tools BT has asked for so far, by name.
-        public fileprivate(set) var tools: [String] = []
+        /// What BT has done so far besides writing.
+        public fileprivate(set) var steps: [ActivityStep] = []
     }
 
     public struct Outcome: Equatable, Sendable {
@@ -89,6 +94,9 @@ public final class DirectTurnCoordinator {
         public let resetAt: Date?
         /// The conversation's length once Firefly has the reply. Nil while it's still waiting to be saved.
         public let revision: Int?
+        /// The stored reply. Nil when there is none, or it isn't saved yet.
+        public var replyID: String?
+        public var steps: [ActivityStep] = []
     }
 
     /// Where a message was to start a new version.
@@ -105,7 +113,7 @@ public final class DirectTurnCoordinator {
         /// Firefly has the message, but no reply will come.
         case closed(sessionID: String)
         /// The message never reached Firefly.
-        case neverSent(sessionID: String, text: String, edit: Edit?)
+        case neverSent(sessionID: String, text: String, files: [ChatFile], edit: Edit?)
     }
 
     private let runtime: any DirectRuntime
@@ -142,6 +150,12 @@ public final class DirectTurnCoordinator {
     var onConnection: ((Bool) -> Void)?
     var onSettled: ((Settled) -> Void)?
     var onConflict: ((String?) -> Void)?
+    /// The message being sent is safe on disk.
+    var onRecorded: (() -> Void)?
+    var root: URL { profile.root }
+    func profileID() throws -> String { try store.profileID(prefix: profile.id) }
+    /// The files of the message still on its way. Nil if that can't be read.
+    var pendingFiles: [ChatFile]? { do { return try store.load()?.files ?? [] } catch { return nil } }
 
     public convenience init(runtime: any DirectRuntime, dispatcher: LocalToolDispatcher, profile: RuntimeProfile) {
         self.init(
@@ -292,18 +306,25 @@ public final class DirectTurnCoordinator {
     }
 
     /// Asked before Firefly stores the message, so one that is too large stays a draft.
-    private func checkFit(_ text: String, choice: ModelChoice, context: String?, revision: Int) async throws {
+    private func checkFit(_ text: String, files: [ChatFile], choice: ModelChoice, context: String?, revision: Int) async throws {
         var body: [String: JSONValue] = [
             "provider": .string(choice.provider), "model": .string(choice.model), "text": .string(text),
             "tools": Self.tools(dispatcher.offer(with: reader(revision: revision + 1, turnID: ""))),
         ]
         body["context"] = context.map(JSONValue.string)
+        body["attachments"] = attachments(files)
         let fit: RuntimeFit
         do { fit = try await runtime.fit(body) } catch { throw Failure.refused(error.localizedDescription) }
         guard !fit.fits else { return }
         throw Failure.refused(
-            "This message is too large: it needs about \(fit.needed.formatted()) tokens and the model holds \(fit.window.formatted()). Shorten it or pick another model."
+            "This message is too large: it needs about \(fit.needed.formatted()) tokens and the model holds \(fit.window.formatted()). Shorten it\(files.isEmpty ? "" : ", remove a file") or pick another model."
         )
+    }
+
+    private func attachments(_ files: [ChatFile]) -> JSONValue? {
+        files.isEmpty ? nil : .array(files.compactMap { file in
+            file.url(in: root).map { ["name": .string(file.name), "media_type": .string(file.mediaType), "path": .string($0.path)] }
+        })
     }
 
     private static func tools(_ offered: [ToolDefinition]) -> JSONValue {
@@ -354,14 +375,14 @@ public final class DirectTurnCoordinator {
     @discardableResult
     func send(
         sessionID: String, branchID: String = DirectRequest.mainBranch, revision: Int, choice: ModelChoice, text: String,
-        context: String? = nil, fork: DirectFork? = nil
+        files: [ChatFile] = [], context: String? = nil, fork: DirectFork? = nil
     ) async throws -> Outcome {
         guard !isSending else { throw Failure.busy }
         isSending = true
         cancelRequested = false
         defer { isSending = false }
         try await reconnect()
-        try await checkFit(text, choice: choice, context: context, revision: revision)
+        try await checkFit(text, files: files, choice: choice, context: context, revision: revision)
         guard !cancelRequested else { throw CancellationError() }
         guard let server else { throw Failure.offline }
         ownsRecord = true
@@ -372,13 +393,14 @@ public final class DirectTurnCoordinator {
             turn = PendingTurn(
                 requestID: UUID().uuidString.lowercased(), hub: server.absoluteString,
                 profileID: try store.profileID(prefix: profile.id), sessionID: sessionID,
-                branchID: branchID, fork: fork, revision: revision, choice: choice, text: text
+                branchID: branchID, fork: fork, revision: revision, choice: choice, text: text, files: files
             )
             try keep(turn)
         } catch {
             try? forget()
             throw Failure.refused("BT couldn't save your message on this Mac: \(error.localizedDescription)")
         }
+        onRecorded?()
         let ticket = try await reserve(turn)
         turn.reserved = .init(turnID: ticket.turnID, sessionID: ticket.sessionID, revision: ticket.revision)
         do {
@@ -390,7 +412,8 @@ public final class DirectTurnCoordinator {
             throw Failure.refused("BT couldn't save your message on this Mac: \(error.localizedDescription)")
         }
 
-        let end = await run(ticket, choice: choice, context: context)
+        let end = await run(ticket, files: files, choice: choice, context: context)
+        let steps = active?.steps ?? []
         active = nil
         turn.result = .init(status: end.status, text: end.text, nativeRef: end.nativeRef)
         // If the disk is full, the copy in memory still gets sent.
@@ -403,8 +426,28 @@ public final class DirectTurnCoordinator {
         let receipt = try? await settle()
         return Outcome(
             sessionID: ticket.sessionID, branchID: ticket.branchID, status: end.status, text: end.text, code: end.code, message: end.message,
-            resetAt: end.resetAt, revision: receipt?.revision
+            resetAt: end.resetAt, revision: receipt?.revision, replyID: receipt?.replyID, steps: steps
         )
+    }
+
+    /// Has the provider shorten its own session on a branch. Firefly's copy stays whole. Nothing is sent meanwhile,
+    /// and it isn't done until the runtime says so.
+    func compact(sessionID: String, branchID: String?, choice: ModelChoice) async throws {
+        guard !isSending else { throw Failure.busy }
+        isSending = true
+        defer { isSending = false }
+        try await reconnect()
+        let name = BTLive.providerName(choice.provider) ?? choice.provider
+        guard let ref = try await status(.sessionStatus(sessionID: sessionID, branchID: branchID)).resumeRefs?[choice.provider] else {
+            throw Failure.refused("\(name) hasn't answered here from this Mac yet, so there's nothing to compact.")
+        }
+        do {
+            try await runtime.compact([
+                "provider": .string(choice.provider), "model": .string(choice.model), "session_id": .string(sessionID), "resume_ref": .string(ref),
+            ])
+        } catch {
+            throw Failure.refused("\(name) couldn't compact this conversation. \(error.localizedDescription)")
+        }
     }
 
     /// Stops the running turn. It still ends once, through `send`.
@@ -429,14 +472,18 @@ public final class DirectTurnCoordinator {
             return try await recoverTicket(turn)
         } catch let refusal as DirectRefusal {
             try? forget()
-            throw refusal.code == "conflict" ? Failure.changed : .refused(refusal.message)
+            switch refusal.code {
+            case "conflict": throw Failure.changed
+            case "attachment_missing": throw Failure.attachmentMissing
+            default: throw Failure.refused(refusal.message)
+            }
         }
     }
 
     private func begin(_ turn: PendingTurn) async throws -> DirectTicket {
         let request = DirectRequest.begin(
             sessionID: turn.sessionID, branchID: turn.branchID, requestID: turn.requestID, revision: turn.revision, provider: turn.choice.provider,
-            text: turn.text, fork: turn.fork
+            text: turn.text, attachmentIDs: turn.files.map(\.id), fork: turn.fork
         )
         do {
             return try await ticket(request)
@@ -482,14 +529,14 @@ public final class DirectTurnCoordinator {
         var resetAt: Date?
     }
 
-    private func run(_ ticket: DirectTicket, choice: ModelChoice, context: String?) async -> End {
-        let end = await play(ticket, choice: choice, context: context, resumeRef: ticket.resumeRef, seen: ticket.seenRevision)
+    private func run(_ ticket: DirectTicket, files: [ChatFile], choice: ModelChoice, context: String?) async -> End {
+        let end = await play(ticket, files: files, choice: choice, context: context, resumeRef: ticket.resumeRef, seen: ticket.seenRevision)
         guard end.code == "resume_failed", ticket.resumeRef != nil, !cancelRequested else { return end }
         // The provider lost that conversation before it answered. Once more, with the history instead.
-        return await play(ticket, choice: choice, context: context, resumeRef: nil, seen: 0)
+        return await play(ticket, files: files, choice: choice, context: context, resumeRef: nil, seen: 0)
     }
 
-    private func play(_ ticket: DirectTicket, choice: ModelChoice, context: String?, resumeRef: String?, seen: Int) async -> End {
+    private func play(_ ticket: DirectTicket, files: [ChatFile], choice: ModelChoice, context: String?, resumeRef: String?, seen: Int) async -> End {
         show(Active(sessionID: ticket.sessionID, branchID: ticket.branchID))
         guard !cancelRequested else { return End(status: "interrupted") }
         let turnID = ticket.turnID
@@ -500,13 +547,17 @@ public final class DirectTurnCoordinator {
         }
         var body: [String: JSONValue] = [
             "provider": .string(choice.provider), "model": .string(choice.model), "session_id": .string(ticket.sessionID),
-            "history": .array(ticket.history.map { ["role": .string($0.role), "text": .string($0.text)] }),
+            "history": .array(ticket.history.map { message in
+                .object(["role": .string(message.role), "text": .string(message.text)]
+                    .merging(message.attachments.map { ["attachments": .array($0.map(JSONValue.string))] } ?? [:]) { $1 })
+            }),
             "revision": .number(Double(ticket.revision)), "seen_revision": .number(Double(seen)),
             "resume_ref": resumeRef.map(JSONValue.string) ?? .null,
             "tools": Self.tools(tools),
         ]
         body["effort"] = choice.effort.map(JSONValue.string)
         body["context"] = context.map(JSONValue.string)
+        body["attachments"] = attachments(files)
         do {
             let frames = try await runtime.run(id: turnID, body: body)
             runningID = turnID
@@ -517,9 +568,13 @@ public final class DirectTurnCoordinator {
                     guard case .string(let chunk)? = frame.body["text"], var shown = active else { continue }
                     shown.text += chunk
                     show(shown)
+                case .activity:
+                    guard var shown = active else { continue }
+                    shown.steps = shown.steps.adding(frame.body)
+                    show(shown)
                 case .toolRequest:
                     if case .string(let name)? = frame.body["name"], var shown = active {
-                        shown.tools.append(name)
+                        shown.steps.append(.tool(id: frame.id, name: name, worked: nil))
                         show(shown)
                     }
                     // Beside the loop, so a slow tool can't hold up the text or the end.
@@ -550,10 +605,18 @@ public final class DirectTurnCoordinator {
         do {
             let arguments = try JSONEncoder().encode(frame.body["arguments"] ?? [:])
             let content = try await dispatcher.call(turnID: turnID, callID: frame.id, name: name, arguments: arguments)
+            settle(frame.id, worked: true)
             await runtime.answerTool(id: frame.id, ok: true, content: content)
         } catch {
+            settle(frame.id, worked: false)
             await runtime.answerTool(id: frame.id, ok: false, content: error.localizedDescription)
         }
+    }
+
+    private func settle(_ callID: String, worked: Bool) {
+        guard var shown = active else { return }
+        shown.steps = shown.steps.settling(callID, worked: worked)
+        if shown != active { show(shown) }
     }
 
     private func show(_ active: Active) {
@@ -634,7 +697,7 @@ public final class DirectTurnCoordinator {
                 return (status.receipt, .closed(sessionID: status.sessionID))
             } catch let refusal as DirectRefusal where refusal.code == "not_found" {
                 return (nil, .neverSent(
-                    sessionID: turn.sessionID, text: turn.text, edit: turn.fork.map { Edit(branchID: turn.branchID, after: $0.turnID) }
+                    sessionID: turn.sessionID, text: turn.text, files: turn.files, edit: turn.fork.map { Edit(branchID: turn.branchID, after: $0.turnID) }
                 ))
             }
         }

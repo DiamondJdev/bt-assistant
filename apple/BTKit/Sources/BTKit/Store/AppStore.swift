@@ -491,8 +491,7 @@ public final class AppStore {
         if let chat, btIsLive {
             guard !trimmed.isEmpty else { return nil }
             chat.startNewConversation()
-            chat.draft = trimmed
-            Task { await chat.send() }
+            Task { await chat.send(trimmed) }
             return nil
         }
         guard !liveDataOnly else { return nil }

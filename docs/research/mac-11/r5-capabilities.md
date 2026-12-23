@@ -1,12 +1,12 @@
 # R5 · Claude and Codex capabilities
 
-December 21, 2026 · Architecture recommendation ready · Signed-in capability and temporary-chat checks pending · [Research register](../../superpowers/specs/2026-12-20-mac-11-research.md)
+December 21, 2026 · Architecture recommendation ready · Claude's signed-in checks done December 23 · Codex and temporary-chat checks pending · [Research register](../../superpowers/specs/2026-12-20-mac-11-research.md)
 
 Keep both adapters and let BT own the conversation branch, attachment references and recorded outcomes. Treat native provider sessions as host-local resume state. Start with provider-managed compaction and a bounded handoff when a conversation actually needs a fresh session. Enable temporary chat per provider only after a signed-in artifact audit passes.
 
 ## Existing implementation
 
-Both adapters send text assembled from the current request, turn note and optional historical preamble. Models come from server configuration. Claude runs a streaming Python Agent SDK client with built-in tools, ambient settings and automatic memory disabled. BT supplies an in-process MCP server. Codex runs one long-lived app-server with a dedicated home, read-only thread sandbox and a conversation-scoped BT MCP token. Both adapters can resume and interrupt. Their shared event type carries text deltas, tool names and turn completion. It has no typed image, reasoning summary, compaction or per-turn model selection. [Claude adapter](../../../server/bt/llm/claude.py) · [Codex adapter](../../../server/bt/llm/codex.py) · [Provider types](../../../server/bt/llm/provider.py)
+Both adapters send text assembled from the current request, turn note and optional historical preamble. Models come from server configuration. Claude runs a streaming Python Agent SDK client with built-in tools, ambient settings and automatic memory disabled. BT supplies an in-process MCP server. Codex runs one long-lived app-server with a dedicated home, read-only thread sandbox and a conversation-scoped BT MCP token. Both adapters can resume and interrupt. Their shared event type carries text deltas, tool names and turn completion. When this was written it had no typed image, reasoning summary, compaction or per-turn model selection; Phase 2 added them. [Claude adapter](../../../server/bt/llm/claude.py) · [Codex adapter](../../../server/bt/llm/codex.py) · [Provider types](../../../server/bt/llm/provider.py)
 
 BT stores canonical turns in SQLite and records each provider's native reference and last-seen turn. The existing handoff selects whole historical turns up to 64,000 UTF-8 bytes, prioritizes recent user and assistant turns and the first user message on an initial handoff, and points to omitted turns through `bt_conversation_read`. The limit covers the preamble. The new message, attachments, system prompt and tool definitions have separate context costs. [Handoff](../../../server/bt/llm/handoff.py) · [Turn persistence](../../../server/bt/llm/turns.py)
 
@@ -31,6 +31,26 @@ Executed on arm64 macOS 27.0.1 (26A434) against BT `3ace4d4`. Each CLI received 
 2. Started one regular and one ephemeral thread over stdio with a read-only policy and injected a different synthetic user marker into each through `thread/inject_items`, without model generation. Both threads appeared in `thread/loaded/list`. Both were absent from `thread/list` even with the `appServer` source filter, so that endpoint alone was inconclusive. The regular marker appeared in a JSONL rollout and the regular thread could be read and forked after process restart. The ephemeral marker was absent from scratch Codex files in a literal byte scan, and read/fork returned `-32600` after restart. App-server still created log, memory, state and queue databases, shell snapshot directories and other files. A synthetic injection cannot exercise the stores used only by a generated turn, uploaded image, tool call or crash.
 3. Sent only the Claude Code 2.1.330 initialization frame over print-mode stream JSON with `--no-session-persistence`, empty built-in tools and empty setting sources. The CLI acknowledged the flag combination and advertised `compact`, five model aliases and effort metadata. It wrote settings and plugin artifacts and created a backup and sessions directory. There was no prompt, so this checks startup and discovery only.
 4. Ran BT's `handoff_preamble` with an import-only transcript type substitute because the system Python lacked Pipecat. A 70,000-byte historical turn was omitted and remained addressable as message 1. The renderer kept the recent multilingual response and request in 15,295 bytes and preserved the framing for the separate new request. A standalone message larger than the model window remains untested.
+
+## Signed-in checks, December 23
+
+Six turns on Claude Code 2.1.352 with the owner's Pro sign-in, a temporary state directory, `setting_sources=[]` and `tools=[]`. The inputs were made-up text and generated images. Firefly's image pins 2.1.330, which these turns didn't use.
+
+| Check | Result |
+| --- | --- |
+| PNG, JPEG, GIF and WebP | Opus 5.5, Sonnet 5.5 and Haiku 5.5 each took all four in one message and named their colors |
+| Large image | Haiku 5.5 took a 7,395,863-byte PNG. BT stops at 7,500,000 bytes, which is 10 MB once encoded, Anthropic's limit |
+| Reasoning summaries | The same three models sent 299 to 370 characters with adaptive thinking and `display: summarized`. Without `display`, a later turn's thinking block was empty |
+| Compaction | `/compact` on a resumed Haiku session reported success and `compact_boundary`, going from 16,874 to 1,038 tokens. The session ID stayed the same and the next turn recalled earlier facts |
+| Context window | All three reported 1,000,000 tokens |
+
+BT counts 4,784 tokens for each image, the most Anthropic publishes for these models. It refuses images over 8,000 pixels on a side. [Vision limits](https://platform.claude.com/docs/en/build-with-claude/vision)
+
+These are still unverified:
+
+- Other Claude models the CLI lists. They get text files, but no images or summaries.
+- Codex. BT has no Codex sign-in on this Mac. Its images and manual compaction are off. Text files go in as message text, and summaries show if Codex sends them. Only fakes cover both.
+- A compaction that fails, an attached text file on a live turn, and a session that holds more than 20 images, where Anthropic's size limit is stricter.
 
 ## Architecture and cost
 

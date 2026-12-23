@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from bt.approvals import APPROVALS, Decision
 from bt.config import CONFIG, PROVIDERS
+from bt.gateway.attachments import router as attachments_router
 from bt.gateway.chat_ws import ANSWERED, ChatText, ProviderKey, failure_reply, fallback_wire
 from bt.gateway.chat_ws import router as chat_ws_router
 from bt.gateway.direct import router as direct_router
@@ -33,11 +34,22 @@ from bt.llm.provider import Conversation, TurnIO
 from bt.llm.status import STATUS, ollama_status
 from bt.tools.registry import default_context
 from bt.llm import codex_rpc
+from bt.transcript import attachments
 from bt.transcript.store import ShownTurn, get_store
 
 log = logging.getLogger("bt.gateway")
 store = get_store()
+SWEEP_SECS = 6 * 3600
 STATIC = Path(__file__).parents[1] / "client"
+
+
+async def _sweep_attachments() -> None:
+	while True:
+		try:
+			await asyncio.to_thread(attachments.sweep, store)
+		except (OSError, sqlite3.Error) as exc:
+			log.warning("attachment sweep failed error_type=%s", type(exc).__name__)
+		await asyncio.sleep(SWEEP_SECS)
 
 
 @asynccontextmanager
@@ -51,12 +63,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 		app.state.voice_services = load_speech_services()
 		await app.state.voice_services  # fail startup if voice cannot load
+	sweeping = asyncio.create_task(_sweep_attachments())
 	try:
 		APPROVALS.start()
 		# A mounted app's own lifespan never runs, so BT runs the MCP session manager.
 		async with MCP.running():
 			yield
 	finally:
+		sweeping.cancel()
+		await asyncio.gather(sweeping, return_exceptions=True)
 		app.state.voice_services = None
 		await APPROVALS.stop()
 		await llm_sessions.SESSIONS.close_all()
@@ -69,6 +84,7 @@ app = FastAPI(lifespan=lifespan)
 app.add_middleware(OriginMiddleware)
 app.include_router(chat_ws_router)
 app.include_router(direct_router)
+app.include_router(attachments_router)
 app.include_router(providers_router)
 # A Route, not a Mount: a mount redirects /mcp to /mcp/, which MCP clients do not follow.
 app.router.routes.append(Route("/mcp", endpoint=MCP))
