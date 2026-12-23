@@ -224,7 +224,7 @@ With `BT_LOCAL=1` BT answers through Ollama. Nothing leaves your machine, and th
 - `server/bt/llm/` — chat providers (Claude, Codex, Ollama), sessions, turns and handoff
 - `server/bt/voice/`, `server/bt/stt/`, and `server/bt/tts/` — optional voice pipeline
 - `server/bt/transcript/` — SQLite-backed sessions and turns
-- `server/bt/personality/SOUL.md` — personality source used to build the system prompt
+- `server/bt/personality/SOUL.md` — personality source used to build the system prompt (voice and text output rules are in `system_prompt.py` beside it)
 - `deploy/firefly.yaml` — Kubernetes manifest for `firefly-pi`
 - `docs/DESIGN.md` — design decisions and phase-two ideas
 
