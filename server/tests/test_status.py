@@ -162,6 +162,12 @@ def test_codex_not_ready(codex_server, monkeypatch, account, message):
 	assert (s.status, s.message, s.signed_in) == ('error', message, False)
 
 
+# The Mac app's Settings cuts this hint off by its text (ProviderStatus.settingsMessage in BTKit).
+@pytest.mark.parametrize('message', [CODEX_SIGNED_OUT, CODEX_NOT_CHATGPT])
+def test_codex_sign_in_hint_is_the_one_settings_drops(message):
+	assert message.endswith(". Sign in from BT's settings in the Mac app.")
+
+
 def test_api_key_account_is_not_ready(codex_server, monkeypatch):
 	monkeypatch.setenv('FAKE_CODEX_ACCOUNT', '{"account": {"type": "apiKey"}, "requiresOpenaiAuth": true}')
 	async def go():
