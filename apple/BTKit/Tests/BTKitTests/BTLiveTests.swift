@@ -102,6 +102,16 @@ struct BTLiveTests {
             == "Codex · limited until 4:10 PM")
         #expect(BTLive.optionLabel(status("error", signedIn: false), now: now, calendar: Self.utc) == "Codex · signed out")
     }
+
+    @Test(arguments: [
+        ("claude", "Claude is signed out on this Mac. Run `claude auth login` in Terminal."),
+        ("codex", "Codex is signed out on this Mac. Sign in from BT's settings."),
+    ])
+    func aSignedOutTurnWithoutAMessageSaysWhereToSignIn(provider: String, shown: String) {
+        let outcome = DirectTurnCoordinator.Outcome(
+            sessionID: "s1", status: "failed", text: "", code: "auth", message: nil, resetAt: nil, revision: nil)
+        #expect(BTLive.directFailure(outcome, provider: provider, now: .now, calendar: Self.utc) == shown)
+    }
 }
 
 private struct EmptyChatAPI: ChatAPI {
