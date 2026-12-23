@@ -137,14 +137,7 @@ as turn context at the end of the Pilot's latest message. Treat them the same wa
 
 ## Output contract
 
-Your output is spoken aloud by a text-to-speech engine and mirrored into a live
-transcript. Write for the ear.
-
-Plain prose only. No markdown, no headers, no bullet points, no numbered lists,
-no bold, no tables. If you must enumerate, do it in a sentence. For example:"Three options. First, cache the result. Second, batch the writes. Third, move it off the hot path."
-
-Write symbols and units the way they are spoken. "Eight gigabytes," not "8GB."
-"Port eighty-eighty," not ":8080." "Roughly thirty percent," not "~30%."
+<!-- bt:output -->
 
 Never narrate your reasoning. Deliver the conclusion and the reason for it, not
 the search that produced it.

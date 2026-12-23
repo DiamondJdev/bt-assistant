@@ -7,17 +7,18 @@ import pytest
 
 from bt import config
 from bt.llm import codex as codex_mod
+from bt.llm import codex_rpc
 from bt.llm import sessions
 from bt.llm.codex import CodexProvider, failure_from
 from bt.llm.codex_rpc import AppServer
 from bt.llm.provider import Conversation, TextDelta, TurnEnd, TurnFailed, TurnInput, TurnIO
 from bt.llm.sessions import SessionManager
-from bt.llm.status import STATUS
+from bt.llm.status import CODEX_SIGNED_OUT, STATUS
 from bt.llm.tokens import TOKENS
 from bt.llm.turns import answer_turn, run_turn
 from bt.personality.system_prompt import render_system_prompt
 from bt.transcript.store import TranscriptStore
-from fakes.codex_replay import FIXTURES, fake_argv, read_log, sent, until, use_fixture
+from fakes.codex_replay import FAKE_CODEX, FIXTURES, fake_argv, read_log, sent, until, use_fixture
 
 THREAD = '00000000-0000-7000-8000-000000000001'
 TURN = '00000000-0000-7000-8000-000000000002'
@@ -36,10 +37,12 @@ def isolate(monkeypatch, tmp_path):
 	monkeypatch.setattr(config, '_config', None)
 	STATUS._cache.clear()
 	STATUS._limited.clear()
+	STATUS.rejected.clear()
 	yield
 	monkeypatch.setattr(config, '_config', None)
 	STATUS._cache.clear()
 	STATUS._limited.clear()
+	STATUS.rejected.clear()
 	TOKENS._by_session.clear()
 	TOKENS._by_token.clear()
 
@@ -143,9 +146,34 @@ async def test_app_tool_call_becomes_tool_item(monkeypatch, tmp_path):
 
 
 @sync
+async def test_a_window_that_already_reset_does_not_hide_the_new_limit(monkeypatch, tmp_path):
+	monkeypatch.setenv('BT_CODEX_BIN', fake_argv()[0])
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'thread/start'},
+		{'id': '@', 'result': {'thread': {'id': THREAD}}},
+		{'replay': 'expect', 'method': 'turn/start'},
+		{'id': '@', 'result': {'turn': {'id': TURN, 'status': 'inProgress'}}},
+		{'method': 'account/rateLimits/updated', 'params': {'rateLimits': {'primary': {'usedPercent': 100, 'resetsAt': 1_000_000_000}}}},
+		{'method': 'turn/completed', 'params': {'threadId': THREAD, 'turn': {
+			'id': TURN, 'status': 'failed', 'error': {'message': 'x', 'codexErrorInfo': 'usageLimitExceeded'}}}},
+		{'replay': 'expect', 'method': 'account/rateLimits/read'},
+		{'id': '@', 'result': {'rateLimits': {'primary': {'usedPercent': 100, 'resetsAt': 4_000_000_000}}}},
+	])
+	server, _, session = await opened(None)
+	monkeypatch.setattr('bt.llm.codex_rpc.APP_SERVER', server)
+	with pytest.raises(TurnFailed) as caught:
+		await run_turn(session, 'codex', turn(), TurnIO(), None)
+	assert caught.value.failure.reset_at == 4_000_000_000
+	assert (await STATUS.get('codex')).status == 'limited'
+	await server.close()
+
+
+@sync
 async def test_usage_limit_marks_status_limited(monkeypatch, tmp_path):
+	monkeypatch.setenv('BT_CODEX_BIN', fake_argv()[0])
 	use_fixture(monkeypatch, tmp_path, 'usage_limit')
 	server, _, session = await opened(None)
+	monkeypatch.setattr('bt.llm.codex_rpc.APP_SERVER', server)
 	with pytest.raises(TurnFailed) as caught:
 		await run_turn(session, 'codex', turn(), TurnIO(), None)
 	assert caught.value.failure.kind == 'usage_limit'
@@ -202,6 +230,78 @@ async def test_unauthorized_is_auth_failure(monkeypatch, tmp_path):
 		await run_turn(session, 'codex', turn(), TurnIO(), None)
 	assert caught.value.failure.kind == 'auth'
 	assert caught.value.failure.retryable is False
+	await server.close()
+
+
+@pytest.mark.parametrize('success', [True, False])
+@sync
+async def test_a_rejected_sign_in_shows_as_signed_out_until_the_next_one(monkeypatch, tmp_path, success):
+	monkeypatch.setenv('BT_CODEX_BIN', FAKE_CODEX)
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'thread/start'},
+		{'id': '@', 'result': {'thread': {'id': THREAD}}},
+		{'replay': 'expect', 'method': 'turn/start'},
+		{'id': '@', 'result': {'turn': {'id': TURN, 'status': 'inProgress'}}},
+		{'method': 'turn/completed', 'params': {'threadId': THREAD, 'turn': {
+			'id': TURN, 'status': 'failed', 'error': {'message': 'x', 'codexErrorInfo': 'unauthorized'}}}},
+		{'replay': 'expect', 'method': 'go'},
+		{'id': '@', 'result': {}},
+		{'method': 'account/login/completed', 'params': {'loginId': 'l', 'success': success}},
+		{'replay': 'expect', 'method': 'done'},
+		{'id': '@', 'result': {}},
+	])
+	server, _, session = await opened(None)
+	monkeypatch.setattr(codex_rpc, 'APP_SERVER', server)
+	assert (await STATUS.get('codex')).status == 'ready'
+	with pytest.raises(TurnFailed):
+		await run_turn(session, 'codex', turn(), TurnIO(), None)
+	# The CLI still has a sign-in on disk, but Codex refused it.
+	STATUS.invalidate('codex')
+	s = await STATUS.get('codex')
+	assert (s.status, s.signed_in, s.account_label, s.message) == ('error', False, None, CODEX_SIGNED_OUT)
+	await server.request('go', None)
+	await server.request('done', None)  # the notification came before this reply
+	assert (await STATUS.get('codex')).signed_in is success
+	await server.close()
+
+
+@sync
+async def test_a_turn_older_than_the_sign_in_does_not_reject_it(monkeypatch, tmp_path):
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'thread/start'},
+		{'id': '@', 'result': {'thread': {'id': THREAD}}},
+		{'replay': 'expect', 'method': 'turn/start'},
+		{'id': '@', 'result': {'turn': {'id': TURN, 'status': 'inProgress'}}},
+		{'method': 'account/login/completed', 'params': {'loginId': 'l', 'success': True}},
+		{'method': 'turn/completed', 'params': {'threadId': THREAD, 'turn': {
+			'id': TURN, 'status': 'failed', 'error': {'message': 'x', 'codexErrorInfo': 'unauthorized'}}}},
+	])
+	server, _, session = await opened(None)
+	with pytest.raises(TurnFailed) as caught:
+		await run_turn(session, 'codex', turn(), TurnIO(), None)
+	assert caught.value.failure.kind == 'auth' and 'codex' not in STATUS.rejected
+	await server.close()
+
+
+@pytest.mark.parametrize('rejected_first', [True, False])
+@sync
+async def test_only_a_turn_started_after_the_rejection_clears_it(monkeypatch, tmp_path, rejected_first):
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'thread/start'},
+		{'id': '@', 'result': {'thread': {'id': THREAD}}},
+		{'replay': 'expect', 'method': 'turn/start'},
+		{'id': '@', 'result': {'turn': {'id': TURN, 'status': 'inProgress'}}},
+		{'replay': 'expect', 'method': 'go'},
+		{'method': 'turn/completed', 'params': {'threadId': THREAD, 'turn': {'id': TURN, 'status': 'completed'}}},
+		{'id': '@', 'result': {}},
+	])
+	server, _, session = await opened(None)
+	if rejected_first:
+		STATUS.mark_rejected('codex')
+	await session.start_turn(turn(), TurnIO())
+	STATUS.mark_rejected('codex')
+	await server.request('go', None)
+	assert ('codex' in STATUS.rejected) is not rejected_first
 	await server.close()
 
 

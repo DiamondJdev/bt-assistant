@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -71,6 +72,12 @@ def test_failed_voice_setup_releases_capacity_and_session(client, monkeypatch):
 def test_voice_models_reload_once_in_background_after_disconnect(client, monkeypatch):
     calls = []
     monkeypatch.setattr(routes, 'create_speech_services', lambda: calls.append(1) or ())
+    loads = []
+    load = routes.load_speech_services
+    def tracked_load():
+        loads.append(load())
+        return loads[-1]
+    monkeypatch.setattr(routes, 'load_speech_services', tracked_load)
     with client.websocket_connect('wss://testserver/voice/ws') as ws:
         ws.receive_json()
         assert ws.receive_json()['type'] == 'status'
@@ -80,6 +87,8 @@ def test_voice_models_reload_once_in_background_after_disconnect(client, monkeyp
         ws.receive_json()
         while ws.receive_json()['type'] != 'ready':
             pass
+    # Closing the socket waits for the route, which schedules the reload but does not wait for it to run.
+    client.portal.call(asyncio.wait, loads)
     # Initial load, then one background reload after each session; never a duplicate.
     assert len(calls) == 3
 

@@ -42,8 +42,8 @@ test('fallback notice explains why the other provider answered', () => {
 test('both unavailable lists each provider in order', () => {
   const failures = [
     { provider: 'claude', kind: 'usage_limit', message: "Claude's usage limit was reached.", reset_at: at('2026-12-03T16:10:00Z') },
-    { provider: 'codex', kind: 'auth', message: "Codex is signed out. Sign in from BT's settings." },
+    { provider: 'codex', kind: 'auth', message: "Codex is signed out. Sign in from BT's settings in the Mac app." },
   ];
   assert.equal(bothUnavailable(failures, now, options),
-    "Claude's usage limit was reached. Try again at 4:10 PM. Codex is signed out. Sign in from BT's settings.");
+    "Claude's usage limit was reached. Try again at 4:10 PM. Codex is signed out. Sign in from BT's settings in the Mac app.");
 });
