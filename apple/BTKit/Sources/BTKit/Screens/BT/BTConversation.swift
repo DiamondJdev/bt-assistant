@@ -102,12 +102,22 @@ struct BTMessageView: View {
         }
     }
 
-    /// Inline markdown (bold, code, links) from the server; plain text when it doesn't parse.
+    /// Markdown from the server: bold, code, links and fenced code blocks.
     static func markdown(_ text: String) -> AttributedString {
         BTPerformance.measure(.markdown) {
-            let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-            return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+            let parts = MarkdownPart.split(text).map { $0.isCode ? codeBlock($0.text) : inline($0.text) }
+            return parts.dropFirst().reduce(parts.first ?? AttributedString()) { $0 + AttributedString("\n") + $1 }
         }
+    }
+
+    /// Plain text when it doesn't parse.
+    private static func inline(_ text: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    }
+
+    private static func codeBlock(_ text: String) -> AttributedString {
+        AttributedString(text, attributes: AttributeContainer().inlinePresentationIntent(.code))
     }
 }
 

@@ -273,8 +273,9 @@ private struct ChatMessages: View {
                 ChatBubble(text: turn.text, isOwner: turn.role == "user", note: chat.deliveryNote(turn.id))
             }
             if let text = chat.streamingText {
-                ChatActivity(tools: chat.activity, isThinking: text.isEmpty)
-                if !text.isEmpty { ChatBubble(text: text, isOwner: false, note: nil) }
+                let shows = ChatText.hasSomethingToShow(text)
+                ChatActivity(tools: chat.activity, isThinking: !shows)
+                if shows { ChatBubble(text: text, isOwner: false, note: nil) }
             }
             ForEach(chat.serverRequests) { ChatRequestCard(request: $0, chat: chat) }
             problems
