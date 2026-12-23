@@ -30,6 +30,7 @@ NOT_SUBSCRIPTION = "Claude is not signed in with a subscription."
 CHECK_FAILED = "Could not check Claude's status."
 
 CODEX_NOT_INSTALLED = "The codex CLI is not installed."
+# The Mac app's Settings drops " Sign in from BT's settings…" (`ProviderStatus.settingsMessage`); keep them in step.
 CODEX_SIGNED_OUT = "Codex is signed out. Sign in from BT's settings in the Mac app."
 CODEX_NOT_CHATGPT = "Codex is not signed in with ChatGPT. Sign in from BT's settings in the Mac app."
 CODEX_CHECK_FAILED = "Could not check Codex's status."

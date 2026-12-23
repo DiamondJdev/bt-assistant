@@ -124,6 +124,6 @@ struct CodexSignInControls: View {
         if codex.status == "ready" {
             return ["Signed in", codex.accountLabel].compactMap { $0 }.joined(separator: " · ")
         }
-        return codex.message ?? "Signed out"
+        return codex.settingsMessage ?? "Signed out"
     }
 }

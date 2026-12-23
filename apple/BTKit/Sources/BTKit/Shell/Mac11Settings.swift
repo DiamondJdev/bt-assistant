@@ -306,7 +306,7 @@ private struct Mac11ProviderSettings: View {
             if report.status.status == "ready" {
                 ["Ready", report.status.accountLabel].compactMap { $0 }.joined(separator: " · ")
             } else {
-                report.status.message ?? BTLive.optionLabel(report.status, now: .now, calendar: .current)
+                report.status.settingsMessage ?? BTLive.optionLabel(report.status, now: .now, calendar: .current)
             }
         case .stale?: "Status may be out of date"
         }
