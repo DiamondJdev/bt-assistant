@@ -16,7 +16,8 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from bt.library import MemoryStore, SkillLibrary, get_memory, get_skills
+from bt.library import MemoryStore, get_memory
+from bt.skill_library import SkillLibrary, get_skills
 
 if TYPE_CHECKING:
 	from pipecat.adapters.schemas.function_schema import FunctionSchema
@@ -36,7 +37,7 @@ class ToolContext:
 	memory: MemoryStore
 	skills: SkillLibrary
 	surface: str  # 'text' | 'voice'
-	loaded_skills: set[str] = field(default_factory=set)
+	loaded_skills: set[str] = field(default_factory=set)  # their text, so one edited since is given again
 	used: list[str] = field(default_factory=list)
 
 
@@ -222,12 +223,6 @@ def _function_schema(spec: ToolSpec) -> FunctionSchema:
 
 # One sentence per tool for SOUL.md's capability section.
 # the model imitates prompt formatting and its output
-def manifest_lines(surface: str, skills: SkillLibrary | None = None) -> list[str]:
+def manifest_lines() -> list[str]:
 	load_builtins()
-	lines = [spec.manifest for spec in specs() if spec.manifest]
-
-	available = (skills or get_skills()).manifest(surface)
-	if available:
-		listed = " ".join(f"{s.name}: {s.description}" for s in available)
-		lines.append(f"You can open a skill with load_skill. Available skills. {listed}")
-	return lines
+	return [spec.manifest for spec in specs() if spec.manifest]

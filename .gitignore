@@ -15,6 +15,9 @@ result
 # Memory files: personal facts written by the model, never reviewed before commit
 memory/
 
+# Imported skills (BT_SKILLS_DIR), beside a database kept in the checkout
+/server/skills/
+
 # Claude session working directory (BT_CLAUDE_CWD)
 claude-home/
 codex-home/

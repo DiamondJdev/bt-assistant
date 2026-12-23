@@ -14,6 +14,7 @@ from pathlib import Path
 
 from bt.config import CONFIG
 from bt.library import get_memory, recall
+from bt.skill_library import get_skills
 
 log = logging.getLogger("bt.personality")
 
@@ -23,6 +24,7 @@ CONTEXT_MARKER = "<!-- bt:context -->"
 OUTPUT_MARKER = "<!-- bt:output -->"
 NO_TOOLS = "No tools are available."
 RECALL_LIMIT = 3
+SKILL_NAMES = 30
 RECALL_TURNS = 2
 
 # How to write the reply. Only this part of SOUL.md's output contract depends on the surface.
@@ -62,7 +64,7 @@ def render_system_prompt(
 	context: Sequence[str] | None = None,
 ) -> str:
 	if tools is None:
-		tools = _tool_lines(surface)
+		tools = _tool_lines()
 	if context is None:
 		context = situation(surface)
 	# Our own text goes in first, so a marker inside a memory title is never expanded.
@@ -75,13 +77,13 @@ def render_system_prompt(
 
 
 # SOUL.md tells the model this section is authoritative
-def _tool_lines(surface: str) -> list[str]:
+def _tool_lines() -> list[str]:
 	if not CONFIG.tools_enabled:
 		return []
 	# Imported here so the personality stays importable without pipecat.
 	from bt.tools.registry import manifest_lines
 
-	return manifest_lines(surface)
+	return manifest_lines()
 
 # Facts that hold for the whole session. Anything that changes per turn goes in turn_note,
 # because a changed system prompt makes Ollama re-read the tool list and history.
@@ -103,7 +105,7 @@ def situation(surface: str) -> list[str]:
 # Per-turn facts and the memories matching the request, so reads need no tool call.
 def turn_note(
 	user_text: str, *, session_id: str | None = None, turns: int | None = None, context: str | None = None,
-	memories: bool = True,
+	surface: str = "text", memories: bool = True,
 ) -> str:
 	now = datetime.now().astimezone()
 	lines = [
@@ -119,9 +121,22 @@ def turn_note(
 		found = []
 	if found:
 		lines.append("Stored memories matching this request. " + recall(found))
+	# Here and not in the system prompt, which has to stay the same when a skill is synced.
+	if CONFIG.tools_enabled:
+		lines += _skill_lines(user_text, surface)
 	if context:
 		lines.append(f"App context: {context}")
 	return " ".join(lines)
+
+
+# Matching is by word, so when nothing matches the model gets the names to judge for itself.
+def _skill_lines(user_text: str, surface: str) -> list[str]:
+	fitting = get_skills().fitting(user_text, surface)
+	if fitting:
+		return ["Skills that may fit this request, for load_skill. " + " ".join(s.line for s in fitting)]
+	names = [s.name for s in get_skills().scan().skills if surface in s.surfaces]
+	more = " and more" if len(names) > SKILL_NAMES else ""
+	return [f"Skills, for load_skill: {', '.join(names[:SKILL_NAMES])}{more}."] if names else []
 
 
 # Short replies like "Yes." match no memory, so recall also searches the turn they answer.

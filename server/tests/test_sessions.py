@@ -828,3 +828,48 @@ async def test_cancel_after_output_moves_the_marker_to_the_message(monkeypatch, 
     b = [t for t in db.history(sid) if t.text == 'b'][0]
     assert db.seen_turn(sid, 'claude') == b.id
     await manager.close_all()
+
+
+@sync
+async def test_a_corrected_memory_leaves_a_live_session_too(monkeypatch, db, tmp_path):
+    from bt import library
+    memory = library.MemoryStore(tmp_path)
+    monkeypatch.setattr(library, '_MEMORY', memory)
+    memory.write('coffee', 'Drinks it black.', '')
+    provider, manager = _install(monkeypatch, _reply('One'), _reply('Two'), _reply('Three'))
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    memory.write('tea', 'Likes tea.', '')
+    await _ask(db, sid, 'b')
+    assert provider.opened == [None]  # a new memory doesn't make the old prompt wrong
+    memory.write('coffee', 'Quit coffee.', '')
+    await _ask(db, sid, 'c')
+    assert provider.opened == [None, 'ref-1']
+    await manager.close_all()
+
+
+@pytest.mark.parametrize('closed', [False, True])
+@sync
+async def test_a_memory_the_owner_edits_leaves_conversations_that_recalled_it(monkeypatch, db, tmp_path, closed):
+    from bt import library
+    from bt.llm import turns
+    from bt.transcript.commands import Commands
+    memory = library.MemoryStore(tmp_path)
+    monkeypatch.setattr(library, '_MEMORY', memory)
+    memory.write('coffee', 'How they drink it.', 'Black.')
+    provider, manager = _install(monkeypatch, _reply('One'), _reply('Two'), _reply('Three'))
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    args = {'memory_id': 'coffee', 'revision': memory.index()[0].revision, 'description': 'How they drink it.', 'body': 'White.'}
+    Commands(db).run('mac', 'r1', 'correct_memory', args)
+    if closed:
+        await manager.close_all()
+    else:
+        # A turn that was running meanwhile must not bring the old session back.
+        await turns._save_ref(db, sid, 'claude', 'ref-1', None)
+        assert db.native_ref(sid, 'claude') is None
+    await _ask(db, sid, 'b')
+    assert provider.opened == [None, None]
+    await _ask(db, sid, 'c')
+    assert provider.opened == [None, None]
+    await manager.close_all()

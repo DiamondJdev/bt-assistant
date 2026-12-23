@@ -23,6 +23,7 @@ from bt.gateway.attachments import router as attachments_router
 from bt.gateway.chat_ws import ANSWERED, ChatText, ProviderKey, failure_reply, fallback_wire
 from bt.gateway.chat_ws import router as chat_ws_router
 from bt.gateway.direct import router as direct_router
+from bt.gateway.library import router as library_router
 from bt.gateway.mcp import MCP
 from bt.gateway.origin import OriginMiddleware
 from bt.gateway.providers import router as providers_router
@@ -35,7 +36,7 @@ from bt.llm.provider import Conversation, TurnIO
 from bt.llm.status import STATUS, ollama_status
 from bt.tools.registry import default_context
 from bt.llm import codex_rpc
-from bt.transcript import attachments
+from bt.transcript import attachments, memory_edits
 from bt.transcript.store import ShownTurn, get_store
 
 log = logging.getLogger("bt.gateway")
@@ -66,6 +67,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 		await app.state.voice_services  # fail startup if voice cannot load
 	sweeping = asyncio.create_task(_sweep_attachments())
 	try:
+		memory_edits.recover(store)  # before anything reads or writes memories
 		APPROVALS.start()
 		# A mounted app's own lifespan never runs, so BT runs the MCP session manager.
 		async with MCP.running():
@@ -91,6 +93,7 @@ app.include_router(chat_ws_router)
 app.include_router(direct_router)
 app.include_router(attachments_router)
 app.include_router(providers_router)
+app.include_router(library_router)
 # A Route, not a Mount: a mount redirects /mcp to /mcp/, which MCP clients do not follow.
 app.router.routes.append(Route("/mcp", endpoint=MCP))
 if STATIC.exists():
