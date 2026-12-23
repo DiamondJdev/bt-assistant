@@ -143,7 +143,7 @@ class Observed:
 		if self._reading is None and (force or self._is_due()):
 			self._read_at, self._read_ok = time.time(), False
 			self._reading = asyncio.create_task(self._run(self._read))
-		if self._reading:
+		if self._reading and (force or not self._readings):  # what's known can be shown while the read runs
 			await asyncio.wait({self._reading}, timeout=None if force else READ_WAIT_SECS)
 
 	def _is_due(self) -> bool:

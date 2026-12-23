@@ -192,7 +192,7 @@ private struct ChatUsage: View {
 
     private func block(_ provider: String, now: Date) -> some View {
         let record = chat.capabilities(of: provider)
-        let levels = [("Session", record?.session), ("Week", record?.week)].map { ($0, UsageLevel($1, now: now, calendar: .current)) }
+        let levels = [("Five-hour", record?.session), ("Week", record?.week)].map { ($0, UsageLevel($1, now: now, calendar: .current)) }
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 ProviderMark(provider: provider, size: 10)
@@ -203,7 +203,7 @@ private struct ChatUsage: View {
             } else {
                 ForEach(levels, id: \.0) { name, level in
                     HStack(spacing: 8) {
-                        Text(name).frame(width: 56, alignment: .leading)
+                        Text(name).frame(width: 64, alignment: .leading)
                         if let fraction = level.fraction { bar(fraction, isHigh: level.isHigh) }
                         Text(level.label).lineLimit(1).fixedSize().frame(minWidth: 40, alignment: level.fraction == nil ? .leading : .trailing)
                     }
