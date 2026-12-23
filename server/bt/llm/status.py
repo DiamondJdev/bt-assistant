@@ -10,7 +10,7 @@ import os
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal
 
 import httpx
@@ -49,9 +49,11 @@ class ProviderStatus:
 	status: Literal["ready", "limited", "error"]
 	reset_at: float | None = None
 	message: str | None = None
+	# Tells accounts apart within this process. A salted hash, never sent, logged or stored.
+	account: int | None = field(default=None, repr=False)
 
 	def wire(self) -> dict[str, Any]:
-		return asdict(self)
+		return {k: v for k, v in asdict(self).items() if k != "account"}
 
 
 class CliError(ValueError):
@@ -96,13 +98,16 @@ async def claude_status(binary: str) -> ProviderStatus:
 		# Signed out, the CLI still prints the JSON but exits 1.
 		auth = json.loads(await _run(binary, "auth", "status", "--json", ok_codes=(0, 1)))
 		logged_in, method, label = auth["loggedIn"], auth.get("authMethod"), auth.get("subscriptionType")
+		email, org = auth.get("email"), auth.get("orgId")
 	except (asyncio.TimeoutError, ValueError, OSError, KeyError, TypeError, AttributeError):
 		return error(CHECK_FAILED, version=version)
 	if logged_in is not True:
 		return error(SIGNED_OUT_ON_MAC if get_config().direct else SIGNED_OUT, version=version)
 	if method != "claude.ai":
 		return error(NOT_SUBSCRIPTION, version=version)
-	return ProviderStatus("claude", True, version, True, label if isinstance(label, str) else None, "ready")
+	# One email can belong to several organizations, each with its own limits.
+	account = hash((str(email), str(org))) if email or org else None
+	return ProviderStatus("claude", True, version, True, label if isinstance(label, str) else None, "ready", account=account)
 
 
 # account/read runs on the one app-server (started if needed) and opens no thread. The email is never kept.
@@ -166,7 +171,9 @@ Listener = Callable[[list[ProviderStatus]], None]
 class StatusBoard:
 	def __init__(self) -> None:
 		self._cache: dict[str, tuple[float, ProviderStatus]] = {}
-		self._limited: dict[str, float | None] = {}
+		# By provider, or by (provider, account) once a check has said whose limit it is.
+		self._limited: dict[str | tuple[str, int], float | None] = {}
+		self._accounts: dict[str, int | None] = {}  # the last one a check saw
 		# Providers that refused their sign-in. Their CLI can still say signed in.
 		self.rejected: set[str] = set()
 		# Goes up when a provider's cached status is dropped, so a check already running isn't kept.
@@ -180,8 +187,8 @@ class StatusBoard:
 	def listen(self, listener: Listener) -> Callable[[], None]:
 		self._listeners.append(listener)
 		# Limits stored while nobody listened have no timer yet. One already past re-checks at once.
-		for key, reset_at in self._limited.items():
-			self._schedule_reset(key, reset_at)
+		for key in {k if isinstance(k, str) else k[0] for k in self._limited}:
+			self._schedule_reset(key, self._current_reset(key))
 
 		def stop() -> None:
 			if listener in self._listeners:
@@ -201,9 +208,9 @@ class StatusBoard:
 				log.warning("status listener failed error_type=%s", type(exc).__name__)
 
 	# Re-checks in the background so listeners hear the change. Nobody listening, nothing to do.
-	def _refresh(self, key: str) -> None:
+	def _refresh(self, key: str, unheard: bool = False) -> None:
 		loop = _loop()
-		if not self._listeners or loop is None:
+		if not (self._listeners or unheard) or loop is None:
 			return
 		task = loop.create_task(self.get(key))
 		self._tasks.add(task)
@@ -237,13 +244,22 @@ class StatusBoard:
 				hit = (now, await self._check(key))
 				if drops == self._drops[key]:
 					self._cache[key] = hit
+					self._accounts[key] = hit[1].account or self._accounts.get(key)
 			if key in self.rejected and hit[1].signed_in:
 				return replace(hit[1], signed_in=False, account_label=None, status="error", message=CODEX_SIGNED_OUT)
+			owner = _owner(key, hit[1].account)
 			if key in self._limited:
-				reset_at = self._limited[key]
+				# A check overtaken by the limit can't say whose it is; the next one will.
+				if self._cache.get(key) is hit:
+					self._limited[owner] = self._limited.pop(key)
+				else:
+					owner = key
+			if owner in self._limited:
+				reset_at = self._limited[owner]
 				if reset_at is not None and reset_at <= now:
-					del self._limited[key]
+					del self._limited[owner]
 				elif hit[1].status != "error":
+					self._schedule_reset(key, reset_at)  # the timer may be another account's
 					return replace(hit[1], status="limited", reset_at=reset_at)
 			return hit[1]
 
@@ -269,7 +285,12 @@ class StatusBoard:
 		self._drop(key)
 		# A reset time already past schedules nothing (T3 Code ignores an expired window the same way).
 		self._schedule_reset(key, reset_at if reset_at is not None and reset_at > time.time() else None)
-		self._refresh(key)
+		# Claude sign-ins happen outside BT, so ask now whose limit this is, before the owner can switch.
+		self._refresh(key, unheard=key == "claude")
+
+	# When the limit of the account last seen signed in ends.
+	def _current_reset(self, key: str) -> float | None:
+		return self._limited.get(key, self._limited.get(_owner(key, self._accounts.get(key))))
 
 	# Replaces the key's timer, so there is never more than one. None only cancels.
 	def _schedule_reset(self, key: str, reset_at: float | None) -> None:
@@ -282,7 +303,7 @@ class StatusBoard:
 
 	def _at_reset(self, key: str) -> None:
 		self._timers.pop(key, None)
-		reset_at = self._limited.get(key)
+		reset_at = self._current_reset(key)
 		if reset_at is not None and reset_at > time.time():  # the wall clock was set back
 			self._schedule_reset(key, reset_at)
 		else:
@@ -290,6 +311,7 @@ class StatusBoard:
 
 	def clear_limited(self, key: str) -> None:
 		self._limited.pop(key, None)
+		self._limited.pop(_owner(key, self._accounts.get(key)), None)
 		self._schedule_reset(key, None)
 		self._refresh(key)
 
@@ -302,6 +324,10 @@ class StatusBoard:
 	async def all(self) -> list[ProviderStatus]:
 		keys = ["claude", "codex"] + (["ollama"] if get_config().local else [])
 		return [await self.get(key) for key in keys]
+
+
+def _owner(key: str, account: int | None) -> str | tuple[str, int]:
+	return key if account is None else (key, account)
 
 
 # Sync callers may run outside the event loop (tests, startup).
