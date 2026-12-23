@@ -62,6 +62,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - Mac 11's variable font has no bold for `Text` to find, so Markdown bold draws as regular. Set the font on those runs, as `ChatBubble.markdown` does.
 - Never put `accessibilityLabel` on a `Text` with `textSelection`: reading it recursed until BT crashed. Label a container with `.accessibilityElement(children: .contain)`.
 - `SMAppService.mainApp.status` is `.notFound`, not `.notRegistered`, until an app is first registered. Registering still works.
+- Change chat Markdown in `InlineMarkdown` by asking Foundation's parser where the styles are, not with regexes that guess. In inline mode its source positions are UTF-8 bytes on line 1, counted after CRLF becomes LF, and a link's text comes back as one run with no styles.
 - EventKit returns no events, not an error, once Calendar access is off. Check access before saying a day is free. Pass what a source knows as `SourceState`; only `.available` may mean "there is nothing".
 - `bt/gateway/mcp.py` also runs in the companion, so it imports `bt.llm.turns` only inside the function that needs it.
 - `uv sync` may pick Python 3.15, which `ctranslate2` has no wheels for. Use `uv sync --python 3.14`.

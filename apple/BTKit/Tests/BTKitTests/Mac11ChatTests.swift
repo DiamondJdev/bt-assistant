@@ -251,6 +251,68 @@ import Testing
         #expect(runs.filter { $0.font != nil }.count == 1 && runs.filter { $0.underlineStyle == .single }.count == 1)
     }
 
+    nonisolated static let underscoreCases: [(String, String, [String])] = [
+        ("def __init__(self):", "def __init__(self):", []),
+        ("def __init__(self, x): return self.__y__", "def __init__(self, x): return self.__y__", []),
+        ("if __name__ == \"__main__\":", "if __name__ == \"__main__\":", []),
+        ("__x, __y = 1, 2", "__x, __y = 1, 2", []),
+        ("__x = 1\ny = z__", "__x = 1\ny = z__", []),
+        ("a__b ___ c", "a__b ___ c", []),
+        ("\\_\\_init\\_\\_", "__init__", []),
+        ("**__init__** and **b**", "__init__ and b", ["__init__", "b"]),
+        ("__Note__ (__two words__)", "__Note__ (two words)", ["two words"]),
+        ("__init__ is __very `__x__` important__.", "__init__ is very __x__ important.", ["very ", "__x__", " important"]),
+        ("`__x__` `__two words__` `\\__x__`", "__x__ __two words__ \\__x__", []),
+        ("``a ` __x__`` ```\n__y__\n``` it's a ` __z__", "a ` __x__ __y__ it's a ` __z__", []),
+        ("___two words___ ___x___", "two words ___x___", ["two words"]),
+        ("__use the ` key now__", "use the ` key now", ["use the ` key now"]),
+        ("__`a b`__ __`__x__` is__", "a b __x__ is", ["a b", "__x__", " is"]),
+        ("<input name=\"__x__\"> <!-- __x__ -->", "<input name=\"__x__\"> <!-- __x__ -->", []),
+        ("__see https://e.com/__x__.py now__", "see https://e.com/__x__.py now", ["see ", "https://e.com/__x__.py", " now"]),
+        ("__two words, __init__ too__", "two words, __init__ too", ["two words, __init__ too"]),
+        ("f\"https://{__host__}/x\" ['https://e.com/',__x__]", "f\"https://{__host__}/x\" ['https://e.com/',__x__]", []),
+        ("a@np.__array__.T A<B::__x__> f](__x__)", "a@np.__array__.T A<B::__x__> f](__x__)", []),
+        ("é😀 __x__\r\n__y__", "é😀 __x__\n__y__", []),
+        ("__x = `a`\ny = z__", "__x = a\ny = z__", []),
+        ("__a*b*c__ __**x**__ __`y`__", "__abc__ __x__ __y__", ["x"]),
+        ("**__init__ and `__x__` b**", "__init__ and __x__ b", ["__init__ and ", "__x__", " b"]),
+        ("a\0 __x__", "a\u{FFFD} __x__", []),
+        ("![alt __x__](https://e.com/a.png)", "alt __x__", []),
+        ("self.__a = b; c = self.d__", "self.__a = b; c = self.d__", []),
+        ("`__x__`**b**`__y__`", "__x__b__y__", ["b"]),
+        ("private \u{E000} __x__", "private \u{E000} __x__", []),
+    ]
+
+    /// `__` is bold only around two or more words on one line, so names in unfenced code stay as written.
+    @Test(arguments: underscoreCases)
+    func doubleUnderscoresInNamesAreKept(source: String, shown: String, bold: [String]) {
+        for styled in [BTMessageView.markdown(source), ChatBubble.markdown(source, size: 15)] {
+            #expect(String(styled.characters) == shown)
+            let strong = styled.runs.filter { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }
+            #expect(strong.map { String(styled[$0.range].characters) } == bold)
+        }
+    }
+
+    @Test(arguments: [
+        ("[see __init__](https://example.com/__init__.py?a=__b__)", "see __init__", "https://example.com/__init__.py?a=__b__"),
+        ("[__x__ `__y__` __two words__](https://e.com)", "__x__ __y__ two words", "https://e.com"),
+        ("[`__x__`](https://e.com)", "__x__", "https://e.com"),
+        ("[`` __x__ `` and `__y__`](https://e.com)", "__x__ and __y__", "https://e.com"),
+        ("<https://example.com/__init__.py?a=__b__>", "https://example.com/__init__.py?a=__b__", "https://example.com/__init__.py?a=__b__"),
+        ("https://example.com/__init__.py", "https://example.com/__init__.py", "https://example.com/__init__.py"),
+        ("Https://e.com/__init__.py", "Https://e.com/__init__.py", "Https://e.com/__init__.py"),
+        ("[x](https://my__bucket.example.com/a)", "x", "https://my__bucket.example.com/a"),
+        ("__[two words](https://e.com/__init__.py)__", "two words", "https://e.com/__init__.py"),
+        ("a__b@example.com", "a__b@example.com", "mailto:a__b@example.com"),
+        ("<a__b@example.com>", "a__b@example.com", "mailto:a__b@example.com"),
+    ])
+    func linksKeepDoubleUnderscores(source: String, shown: String, address: String) {
+        let styled = ChatBubble.markdown(source, size: 15)
+        #expect(String(styled.characters) == shown)
+        #expect(styled.runs.map { $0.link?.absoluteString } == [address])
+        #expect(styled.runs.allSatisfy { $0.underlineStyle == .single })
+    }
+
     /// Fenced code keeps its characters and line breaks; the fences and language tag go.
     @Test(arguments: [
         ("a\n```python\ndef __init__(self):\n    x = \"**y**\"\n\n    z\n```\n**b**", "a\ndef __init__(self):\n    x = \"**y**\"\n\n    z\nb"),
