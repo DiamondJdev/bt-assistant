@@ -143,6 +143,27 @@ async def test_app_tool_call_becomes_tool_item(monkeypatch, tmp_path):
 
 
 @sync
+async def test_a_window_that_already_reset_does_not_hide_the_new_limit(monkeypatch, tmp_path):
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'thread/start'},
+		{'id': '@', 'result': {'thread': {'id': THREAD}}},
+		{'replay': 'expect', 'method': 'turn/start'},
+		{'id': '@', 'result': {'turn': {'id': TURN, 'status': 'inProgress'}}},
+		{'method': 'account/rateLimits/updated', 'params': {'rateLimits': {'primary': {'usedPercent': 100, 'resetsAt': 1_000_000_000}}}},
+		{'method': 'turn/completed', 'params': {'threadId': THREAD, 'turn': {
+			'id': TURN, 'status': 'failed', 'error': {'message': 'x', 'codexErrorInfo': 'usageLimitExceeded'}}}},
+		{'replay': 'expect', 'method': 'account/rateLimits/read'},
+		{'id': '@', 'result': {'rateLimits': {'primary': {'usedPercent': 100, 'resetsAt': 4_000_000_000}}}},
+	])
+	server, _, session = await opened(None)
+	with pytest.raises(TurnFailed) as caught:
+		await run_turn(session, 'codex', turn(), TurnIO(), None)
+	assert caught.value.failure.reset_at == 4_000_000_000
+	assert (await STATUS.get('codex')).status == 'limited'
+	await server.close()
+
+
+@sync
 async def test_usage_limit_marks_status_limited(monkeypatch, tmp_path):
 	use_fixture(monkeypatch, tmp_path, 'usage_limit')
 	server, _, session = await opened(None)

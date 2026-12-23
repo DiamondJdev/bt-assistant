@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from contextlib import suppress
 from types import SimpleNamespace
 from typing import Any
@@ -346,10 +347,13 @@ class CodexProvider:
 		if isinstance(limits, dict):
 			self._limits = {**self._limits, **{k: v for k, v in limits.items() if v is not None}}
 
+	# A window that has already reset says nothing about the current limit.
 	def _spent_reset(self) -> float | None:
+		now = time.time()
 		resets = [
 			w["resetsAt"] for w in self._limits.values()
 			if isinstance(w, dict) and (w.get("usedPercent") or 0) >= 100 and isinstance(w.get("resetsAt"), (int, float))
+			and w["resetsAt"] > now
 		]
 		return float(max(resets)) if resets else None
 
