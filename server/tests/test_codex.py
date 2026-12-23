@@ -144,8 +144,10 @@ async def test_app_tool_call_becomes_tool_item(monkeypatch, tmp_path):
 
 @sync
 async def test_usage_limit_marks_status_limited(monkeypatch, tmp_path):
+	monkeypatch.setenv('BT_CODEX_BIN', fake_argv()[0])
 	use_fixture(monkeypatch, tmp_path, 'usage_limit')
 	server, _, session = await opened(None)
+	monkeypatch.setattr('bt.llm.codex_rpc.APP_SERVER', server)
 	with pytest.raises(TurnFailed) as caught:
 		await run_turn(session, 'codex', turn(), TurnIO(), None)
 	assert caught.value.failure.kind == 'usage_limit'

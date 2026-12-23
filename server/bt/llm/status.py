@@ -211,7 +211,7 @@ class StatusBoard:
 				reset_at = self._limited[key]
 				if reset_at is not None and reset_at <= now:
 					del self._limited[key]
-				else:
+				elif hit[1].status != "error":
 					return replace(hit[1], status="limited", reset_at=reset_at)
 			return hit[1]
 
