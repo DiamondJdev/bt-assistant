@@ -155,6 +155,26 @@ async def test_usage_limit_marks_status_limited(monkeypatch, tmp_path):
 	await server.close()
 
 
+@pytest.mark.parametrize('success', [True, False])
+@sync
+async def test_only_a_successful_sign_in_clears_the_old_limit(monkeypatch, tmp_path, success):
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'go'},
+		{'method': 'account/login/completed', 'params': {'loginId': 'l', 'success': success}},
+		{'id': '@', 'result': {}},
+	])
+	server = AppServer(fake_argv)
+	provider = CodexProvider(app_server=server)
+	provider._merge_limits({'rateLimits': {'secondary': {'usedPercent': 100, 'resetsAt': 4_000_000_000}}})
+	STATUS.mark_limited('codex', 4_000_000_000)
+	await server.ensure()
+	await server.request('go', None)
+	assert ('codex' in STATUS._limited) is not success
+	# The new account's next limit must not get the old account's reset time.
+	assert await provider.reset_at() == (None if success else 4_000_000_000)
+	await server.close()
+
+
 def test_failure_mapping():
 	assert failure_from({'codexErrorInfo': 'usageLimitExceeded'}, 5.0).kind == 'usage_limit'
 	assert failure_from({'codexErrorInfo': 'rateLimitExceeded'}, None).kind == 'usage_limit'

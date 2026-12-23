@@ -335,11 +335,18 @@ class CodexProvider:
 		app_server.on_global("account/rateLimits/updated", self._merge_limits)
 		# A sign-in or sign-out changes what the status check would say.
 		app_server.on_global("account/updated", lambda _p: STATUS.invalidate("codex"))
-		app_server.on_global("account/login/completed", lambda _p: STATUS.invalidate("codex"))
+		app_server.on_global("account/login/completed", self._signed_in)
 
 	@property
 	def model(self) -> str:
 		return get_config().codex_model or "default"
+
+	# The new sign-in may be another account, so the old one's limits no longer apply.
+	def _signed_in(self, params: dict) -> None:
+		if params.get("success") is True:
+			self._limits = {}
+			STATUS.clear_limited("codex")
+		STATUS.invalidate("codex")
 
 	def _merge_limits(self, params: dict) -> None:
 		limits = params.get("rateLimits")
