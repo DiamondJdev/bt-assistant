@@ -53,10 +53,13 @@ struct CodexSignInSection: View {
 struct CodexSignInControls: View {
     @State private var model: CodexSignInModel
     let mac11: Bool
+    /// Codex's status as the rest of the screen shows it. Without one, this asks for its own.
+    let known: ProviderStatus?
     let onSignIn: () async -> Void
 
-    init(api: any CodexSignInAPI, mac11: Bool = false, onSignIn: @escaping () async -> Void = {}) {
+    init(api: any CodexSignInAPI, mac11: Bool = false, known: ProviderStatus? = nil, onSignIn: @escaping () async -> Void = {}) {
         self.mac11 = mac11
+        self.known = known
         self.onSignIn = onSignIn
         _model = State(initialValue: CodexSignInModel(api: api))
     }
@@ -88,7 +91,7 @@ struct CodexSignInControls: View {
                     Spacer()
                     action("Cancel") { Task { await model.cancel() } }
                 }
-            } else if Self.offersSignIn(model.codex, login: model.login) {
+            } else if Self.offersSignIn(codex, login: model.login) {
                 action("Sign in", primary: true) {
                     Task {
                         await model.signIn()
@@ -119,8 +122,10 @@ struct CodexSignInControls: View {
             .foregroundStyle(mac11 ? Color.mac11(.warn) : Color.btAccentText)
     }
 
+    private var codex: ProviderStatus? { known ?? model.codex }
+
     private var statusLine: String {
-        guard let codex = model.codex else { return model.error == nil ? "Checking Codex…" : "Codex status unavailable" }
+        guard let codex else { return model.error == nil ? "Checking Codex…" : "Codex status unavailable" }
         return Self.statusLine(codex, now: .now, calendar: .current)
     }
 
@@ -139,6 +144,6 @@ struct CodexSignInControls: View {
         if codex.status == "ready" {
             return ["Signed in", codex.accountLabel].compactMap { $0 }.joined(separator: " · ")
         }
-        return codex.message ?? "Signed out"
+        return codex.settingsMessage ?? "Signed out"
     }
 }

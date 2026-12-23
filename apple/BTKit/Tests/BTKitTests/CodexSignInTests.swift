@@ -43,6 +43,20 @@ struct CodexSignInTests {
         #expect(CodexSignInControls.offersSignIn(nil))
     }
 
+    /// The messages are the server's, from `bt/llm/status.py`.
+    @Test(arguments: [
+        ("Codex is signed out. Sign in from BT's settings in the Mac app.", "Codex is signed out."),
+        ("Codex is not signed in with ChatGPT. Sign in from BT's settings in the Mac app.", "Codex is not signed in with ChatGPT."),
+        ("Claude is signed out. Run `claude auth login` in Terminal.", "Claude is signed out. Run `claude auth login` in Terminal."),
+        ("Could not check Codex's status.", "Could not check Codex's status."),
+    ])
+    func settingsDropsTheHintToOpenSettings(message: String, shown: String) {
+        let status = ProviderStatus(key: "codex", installed: true, version: nil, signedIn: false, accountLabel: nil,
+                                    status: "error", resetAt: nil, message: message)
+        #expect(status.settingsMessage == shown)
+        #expect(status.message == message)
+    }
+
     @Test func signInPollsUntilSucceeded() async {
         let api = FakeSignInAPI()
         api.polls = [Self.login("pending"), Self.login("succeeded")]
