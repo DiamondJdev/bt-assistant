@@ -51,7 +51,7 @@ Scheduled checkpoints and significant changes feed the same background system. T
 | Both are constrained | Reduce routine activity or use lighter supported models. Preserve urgent work and scheduled briefings where possible. |
 | Neither is available | Suspend model work and retry while useful. Local functions continue. |
 
-For an authorized background job, either signed-in provider can receive the relevant inputs when routing changes. Keep the job's original scope. Delegating a chat task makes the selected task context available to that job. It does not switch the interactive thread or give the job unrelated chat history. Never expand integration permissions during a handoff.
+For an authorized background job, either signed-in provider can receive the relevant inputs when routing changes. Keep the job's original scope. Delegating a chat task lets that job read the conversation's current branch up to the turn it was delegated from. It does not switch the interactive thread or give the job other branches or conversations. Never expand integration permissions during a handoff.
 
 Treat unreported usage as unknown. Validate actual signals and fallback behavior in [research](2026-12-20-mac-11-research.md). Fixed per-hour caps from the old Mac plan are superseded by usage-aware throttling. Background switches must preserve pending approvals and avoid repeated writes. A new inference solely for notification prioritization is out of scope.
 
