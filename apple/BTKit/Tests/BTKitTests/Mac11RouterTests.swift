@@ -183,7 +183,7 @@ private final class FlakyAPI: ChatAPI, @unchecked Sendable {
         guard isUp else { throw URLError(.cannotConnectToHost) }
         return []
     }
-    func history(sessionID: String) async throws -> [ChatTurn] { [] }
+    func history(sessionID: String, branchID: String?) async throws -> [ChatTurn] { [] }
     func memories() async throws -> [ServerMemory] {
         [ServerMemory(name: "tea", description: "Likes tea", type: "user", updated: "2026-10-01T00:00:00Z")]
     }

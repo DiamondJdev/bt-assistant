@@ -33,7 +33,7 @@ struct InboxThread: View {
             .padding(.leading, 24).padding(.trailing, 12)
             .frame(height: 60)
             .overlay(alignment: .bottom) { Rectangle().fill(.mac11(.line)).frame(height: 1) }
-            if chat.selectedSessionID == pitchID { ChatMessages(store: store, chat: chat) } else { Spacer() }
+            if chat.selectedSessionID == pitchID { ChatMessages(store: store, chat: chat, router: nil) } else { Spacer() }
             if let pitch {
                 ScrollView { InboxCard(pitch: pitch, inbox: inbox) }
                     .scrollBounceBehavior(.basedOnSize)

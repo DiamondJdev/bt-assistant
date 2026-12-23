@@ -11,16 +11,29 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from bt.config import CONFIG
-from bt.transcript import changes, pitches
+from bt.transcript import branches, changes, pitches
+from bt.transcript.branches import MAIN_BRANCH, PATH
 from bt.llm.streaming import CUT_OFF_NOTICE
 
 if TYPE_CHECKING:
 	from pipecat.processors.aggregators.llm_context import LLMContextMessage
+
+PROVIDER_REFS = """
+CREATE TABLE IF NOT EXISTS provider_refs (
+	session_id TEXT NOT NULL REFERENCES sessions(id),
+	provider TEXT NOT NULL,
+	native_ref TEXT NOT NULL,
+	updated_at REAL NOT NULL,
+	seen_turn_id TEXT,           -- the last transcript turn this provider has seen
+	branch_id TEXT NOT NULL DEFAULT 'main',
+	PRIMARY KEY (session_id, branch_id, provider)
+);
+"""
 
 # DB Schema storing sessions and turns. We create an index on session_id+ts for efficient retrieval of recent turns
 SCHEMA = """
@@ -29,7 +42,8 @@ CREATE TABLE IF NOT EXISTS sessions (
 	started_at REAL NOT NULL,
 	label TEXT,
 	provider TEXT,               -- the conversation's chosen provider; NULL means BT_PROVIDER
-	fallback_from TEXT           -- set when a fallback moved the conversation off this provider
+	fallback_from TEXT,          -- set when a fallback moved the conversation off this provider
+	active_branch TEXT NOT NULL DEFAULT 'main'  -- where the last message went (transcript/branches.py)
 );
 
 CREATE TABLE IF NOT EXISTS turns (
@@ -40,20 +54,14 @@ CREATE TABLE IF NOT EXISTS turns (
 	text TEXT NOT NULL,
 	input_mode TEXT,             -- 'voice_wake' | 'voice_ptt' | 'text' (user turns)
 	compute TEXT,                -- 'claude' | 'ollama' | 'openai' (bt turns)
-	context TEXT                 -- app context sent with a user turn; a record, never replayed
+	context TEXT,                -- app context sent with a user turn; a record, never replayed
+	branch_id TEXT NOT NULL DEFAULT 'main'
 );
 
 CREATE INDEX IF NOT EXISTS idx_turns_session ON turns(session_id, ts);
 
--- A provider's own id for a conversation, so a restarted server can resume it.
-CREATE TABLE IF NOT EXISTS provider_refs (
-	session_id TEXT NOT NULL REFERENCES sessions(id),
-	provider TEXT NOT NULL,
-	native_ref TEXT NOT NULL,
-	updated_at REAL NOT NULL,
-	seen_turn_id TEXT,           -- the last transcript turn this provider has seen
-	PRIMARY KEY (session_id, provider)
-);
+-- A provider's own id for one branch of a conversation, so a restarted server can resume it.
+""" + PROVIDER_REFS + """
 
 -- Approval requests from a turn that waits for the answer. Rows with arguments are agent calls an older
 -- server queued; transcript/actions.py turns those into pitches.
@@ -77,7 +85,7 @@ CREATE TABLE IF NOT EXISTS direct_turns (
 	request_id TEXT NOT NULL,    -- the app's own id for the send
 	requested_session TEXT NOT NULL,  -- '' when the send created the conversation
 	provider TEXT NOT NULL,
-	revision INTEGER NOT NULL,   -- turns in the conversation, this message included
+	revision INTEGER NOT NULL,   -- turns on the branch's path, this message included
 	resume_ref TEXT,
 	seen_revision INTEGER NOT NULL,
 	state TEXT NOT NULL,         -- 'running' | 'completed' | 'failed' | 'interrupted' | 'cancelled'
@@ -85,6 +93,9 @@ CREATE TABLE IF NOT EXISTS direct_turns (
 	partial TEXT,                -- what an unfinished reply had said; never shown as an answer
 	native_ref TEXT,
 	final_revision INTEGER,
+	branch_id TEXT NOT NULL DEFAULT 'main',         -- where the message is, and where the reply goes
+	requested_branch TEXT NOT NULL DEFAULT 'main',  -- the branch the send named
+	forked INTEGER NOT NULL DEFAULT 0,              -- 1 when the send made branch_id
 	UNIQUE (profile_id, request_id)
 );
 
@@ -116,6 +127,12 @@ class Turn:
 	input_mode: str | None = None
 	compute: str | None = None
 	context: str | None = None
+	branch_id: str = MAIN_BRANCH
+
+
+@dataclass
+class ShownTurn(Turn):
+	alternatives: tuple[str, ...] = ()  # the branch of every version of this turn, when there are several
 
 
 @dataclass(frozen=True)
@@ -135,6 +152,9 @@ class RequestRow:
 		return {k: v for k, v in self.__dict__.items() if k != "arguments"}
 
 
+_REF = """session_id = ?1 AND provider = ?2
+	AND branch_id = (SELECT active_branch FROM sessions WHERE id = ?1)"""
+
 # A request's revisions in the change feed: it settles once.
 REQUEST_PENDING, REQUEST_SETTLED = 1, 2
 _REQUEST_COLUMNS = "id, conversation_id, provider, kind, summary, status, decision, created_at, arguments"
@@ -152,20 +172,40 @@ class TranscriptStore:
 		self._listeners: tuple[Callable[[], None], ...] = ()
 		self._conn.execute("PRAGMA foreign_keys=ON")
 		self._conn.execute("PRAGMA journal_mode=WAL")
-		self._conn.executescript(SCHEMA + pitches.SCHEMA)
-		columns = {row[1] for row in self._conn.execute("PRAGMA table_info(turns)")}
-		if "context" not in columns:
-			self._conn.execute("ALTER TABLE turns ADD COLUMN context TEXT")
+		self._conn.executescript(SCHEMA + branches.SCHEMA + pitches.SCHEMA)
+		self._add_columns("turns", context="TEXT")
 		self._migrate_providers()
+		self._migrate_branches()
 		changes.open_feed(self._conn)
 		self._conn.commit()
 
+	def _add_columns(self, table: str, **wanted: str) -> None:
+		have = {row[1] for row in self._conn.execute(f"PRAGMA table_info({table})")}
+		for name, kind in wanted.items():
+			if name not in have:
+				self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+
+	# Everything written before branches is on main, which the defaults say without touching a row.
+	def _migrate_branches(self) -> None:
+		on_main = "TEXT NOT NULL DEFAULT 'main'"
+		self._add_columns("sessions", active_branch=on_main)
+		self._add_columns("turns", branch_id=on_main)
+		self._add_columns("direct_turns", branch_id=on_main, requested_branch=on_main, forked="INTEGER NOT NULL DEFAULT 0")
+		if "branch_id" in {row[1] for row in self._conn.execute("PRAGMA table_info(provider_refs)")}:
+			return
+		# The branch joins the primary key, which only a new table can do.
+		self._conn.commit()
+		with self._conn:
+			self._conn.execute("BEGIN")
+			self._conn.execute("ALTER TABLE provider_refs RENAME TO old_provider_refs")
+			self._conn.execute(PROVIDER_REFS)
+			self._conn.execute("""INSERT INTO provider_refs (session_id, provider, native_ref, updated_at, seen_turn_id)
+				SELECT session_id, provider, native_ref, updated_at, seen_turn_id FROM old_provider_refs""")
+			self._conn.execute("DROP TABLE old_provider_refs")
+
 	# Phase 5 columns for databases made before them. An old ref saw up to its provider's last reply.
 	def _migrate_providers(self) -> None:
-		session_columns = {row[1] for row in self._conn.execute("PRAGMA table_info(sessions)")}
-		for column in ("provider", "fallback_from"):
-			if column not in session_columns:
-				self._conn.execute(f"ALTER TABLE sessions ADD COLUMN {column} TEXT")
+		self._add_columns("sessions", provider="TEXT", fallback_from="TEXT")
 		ref_columns = {row[1] for row in self._conn.execute("PRAGMA table_info(provider_refs)")}
 		if "seen_turn_id" not in ref_columns:
 			self._conn.execute("ALTER TABLE provider_refs ADD COLUMN seen_turn_id TEXT")
@@ -230,13 +270,24 @@ class TranscriptStore:
 				SELECT s.id, COALESCE(s.label,
 					(SELECT substr(text, 1, 80) FROM turns WHERE session_id=s.id ORDER BY ts, rowid LIMIT 1),
 					'New conversation'),
-				COALESCE((SELECT MAX(ts) FROM turns WHERE session_id=s.id), s.started_at) AS updated,
+				MAX(COALESCE((SELECT MAX(ts) FROM turns WHERE session_id=s.id), 0), s.started_at) AS updated,
 				s.provider, s.fallback_from
 				FROM sessions s WHERE {pitches.IN_CHAT} ORDER BY updated DESC LIMIT 50
 			""").fetchall()
 		return [
 			dict(id=row[0], label=row[1], updated_at=row[2], provider=row[3], fallback_from=row[4]) for row in rows
 		]
+
+	def active_branch(self, session_id: str) -> str:
+		with self._lock:
+			return branches.active(self._conn, session_id)
+
+	# Call under the lock. The branch asked for, or the active one. Raises KeyError if there is no such branch.
+	def _branch(self, session_id: str, branch_id: str | None) -> str:
+		self._require_session(session_id)
+		if branch_id is not None and not branches.exists(self._conn, session_id, branch_id):
+			raise KeyError(branch_id)
+		return branch_id or branches.active(self._conn, session_id)
 
 	def conversation_provider(self, session_id: str) -> tuple[str | None, str | None]:
 		with self._lock:
@@ -271,92 +322,95 @@ class TranscriptStore:
 		compute: str | None = None,
 		context: str | None = None,
 	) -> Turn:
-		turn = Turn(
-			id=str(uuid.uuid4()),
-			session_id=session_id,
-			ts=time.time(),
-			role=role,
-			text=text,
-			input_mode=input_mode,
-			compute=compute,
-			context=context,
-		)
-		with self.transaction():
+		"""Add a turn to the active branch."""
+		with self.transaction() as conn:
+			turn = Turn(
+				id=str(uuid.uuid4()),
+				session_id=session_id,
+				ts=time.time(),
+				role=role,
+				text=text,
+				input_mode=input_mode,
+				compute=compute,
+				context=context,
+				branch_id=branches.active(conn, session_id),
+			)
 			self.insert_turn(turn)
 		return turn
 
 	# Call inside transaction().
 	def insert_turn(self, turn: Turn) -> None:
 		self._conn.execute(
-			"""INSERT INTO turns (id, session_id, ts, role, text, input_mode, compute, context)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-			(turn.id, turn.session_id, turn.ts, turn.role, turn.text, turn.input_mode, turn.compute, turn.context),
+			f"""INSERT INTO turns ({self._TURN_COLUMNS})
+					VALUES (:id, :session_id, :ts, :role, :text, :input_mode, :compute, :context, :branch_id)""", asdict(turn),
 		)
-		count = self._conn.execute("SELECT COUNT(*) FROM turns WHERE session_id = ?", (turn.session_id,)).fetchone()[0]
-		changes.record(self._conn, "branch", changes.branch_key(turn.session_id), count)
+		count = branches.revision(self._conn, turn.session_id, turn.branch_id)
+		changes.record(self._conn, "branch", changes.branch_key(turn.session_id, turn.branch_id), count)
 
-	# Returns the most recent 'limit' turns for a given session with session id equal to 'session_id'
-	def history(self, session_id: str, limit: int = 200) -> list[Turn]:
-		with self._lock:
-			self._require_session(session_id)
-			rows = self._conn.execute(
-				"""SELECT id, session_id, ts, role, text, input_mode, compute, context
-						FROM turns WHERE session_id = ? ORDER BY ts DESC, rowid DESC LIMIT ?""", (session_id, limit),
-			).fetchall()
-		return [Turn(*row) for row in reversed(rows)]
+	_TURN_COLUMNS = "id, session_id, ts, role, text, input_mode, compute, context, branch_id"
 
-	_TURN_COLUMNS = "id, session_id, ts, role, text, input_mode, compute, context"
-
-	# Turns after turn_id's position (ts, rowid), oldest first, at most the newest `limit`.
-	# An id that is None or not in this conversation means from the start.
-	def turns_after(self, session_id: str, turn_id: str | None, limit: int) -> list[Turn]:
-		with self._lock:
-			after = None
-			if turn_id is not None:
-				after = self._conn.execute(
-					"SELECT ts, rowid FROM turns WHERE id = ? AND session_id = ?", (turn_id, session_id)
-				).fetchone()
-			where, args = ("AND (ts, rowid) > (?, ?)", after) if after else ("", ())
-			rows = self._conn.execute(
-				f"""SELECT {self._TURN_COLUMNS} FROM turns WHERE session_id = ? {where}
-					ORDER BY ts DESC, rowid DESC LIMIT ?""", (session_id, *args, limit),
-			).fetchall()
-		return [Turn(*row) for row in reversed(rows)]
-
-	# Turns at positions max(1, at - count + 1)..at, counted from 1 at the first turn, oldest first.
-	def turns_upto(self, session_id: str, at: int, count: int) -> list[Turn]:
-		first = max(1, at - count + 1)
-		with self._lock:
-			rows = self._conn.execute(
-				f"""SELECT {self._TURN_COLUMNS} FROM turns WHERE session_id = ?
-					ORDER BY ts, rowid LIMIT ? OFFSET ?""", (session_id, max(0, at - first + 1), first - 1),
-			).fetchall()
+	# Turns on a branch's path that match `where`, oldest first. Call under the lock.
+	def _on_path(self, session_id: str, branch_id: str, where: str, **values: int) -> list[Turn]:
+		rows = self._conn.execute(
+			f"{PATH} SELECT {self._TURN_COLUMNS} FROM path WHERE {where} ORDER BY at",
+			{"session": session_id, "branch": branch_id, **values},
+		).fetchall()
 		return [Turn(*row) for row in rows]
 
-	def turn_count(self, session_id: str) -> int:
-		with self._lock:
-			return self._conn.execute("SELECT COUNT(*) FROM turns WHERE session_id = ?", (session_id,)).fetchone()[0]
+	# Everything below reads the active branch unless branch_id names another. It can't move while a conversation is leased.
 
-	# A turn's position, counted from 1 at the conversation's first turn; None if it isn't there.
+	# Returns the most recent 'limit' turns on a branch of a given session
+	def history(self, session_id: str, limit: int = 200, *, branch_id: str | None = None) -> list[Turn]:
+		with self._lock:
+			branch = self._branch(session_id, branch_id)
+			return self._on_path(session_id, branch, "at > (SELECT COUNT(*) FROM path) - :limit", limit=limit)
+
+	# history(), with where each turn's other versions are
+	def shown_history(self, session_id: str, branch_id: str | None = None) -> list[ShownTurn]:
+		with self._lock:
+			branch = self._branch(session_id, branch_id)
+			turns = self._on_path(session_id, branch, "at > (SELECT COUNT(*) FROM path) - 200")
+			others = branches.alternatives(self._conn, session_id, branch)
+		return [ShownTurn(**asdict(turn), alternatives=others.get(turn.id, ())) for turn in turns]
+
+	# Turns after turn_id's position, oldest first, at most the newest `limit`.
+	# An id that is None or not on this branch means from the start.
+	def turns_after(self, session_id: str, turn_id: str | None, limit: int) -> list[Turn]:
+		with self._lock:
+			branch = self._branch(session_id, None)
+			after = branches.position(self._conn, session_id, branch, turn_id) if turn_id else None
+			return self._on_path(
+				session_id, branch, "at > MAX(:after, (SELECT COUNT(*) FROM path) - :limit)", after=after or 0, limit=limit
+			)
+
+	# Turns at positions max(1, at - count + 1)..at, counted from 1 at the first turn, oldest first.
+	def turns_upto(self, session_id: str, at: int, count: int, *, branch_id: str | None = None) -> list[Turn]:
+		with self._lock:
+			branch = self._branch(session_id, branch_id)
+			return self._on_path(session_id, branch, "at > :last - :count AND at <= :last", last=at, count=count)
+
+	def turn_count(self, session_id: str, *, branch_id: str | None = None) -> int:
+		with self._lock:
+			return branches.revision(self._conn, session_id, self._branch(session_id, branch_id))
+
+	# A turn's position, counted from 1 at the branch's first turn; None if it isn't there.
 	def turn_position(self, session_id: str, turn_id: str) -> int | None:
 		with self._lock:
-			row = self._conn.execute(
-				"""SELECT COUNT(*) FROM turns t, turns x WHERE x.id = ? AND x.session_id = ?
-					AND t.session_id = x.session_id AND (t.ts, t.rowid) <= (x.ts, x.rowid)""", (turn_id, session_id),
-			).fetchone()
-		return row[0] or None
+			return branches.position(self._conn, session_id, self._branch(session_id, None), turn_id)
+
+	# The provider references below are the active branch's.
 
 	def seen_turn(self, session_id: str, provider: str) -> str | None:
 		with self._lock:
 			row = self._conn.execute(
-				"SELECT seen_turn_id FROM provider_refs WHERE session_id = ? AND provider = ?", (session_id, provider)
+				f"SELECT seen_turn_id FROM provider_refs WHERE {_REF}", (session_id, provider)
 			).fetchone()
 		return row[0] if row else None
 
 	def native_ref(self, session_id: str, provider: str) -> str | None:
 		with self._lock:
 			row = self._conn.execute(
-				"SELECT native_ref FROM provider_refs WHERE session_id = ? AND provider = ?", (session_id, provider)
+				f"SELECT native_ref FROM provider_refs WHERE {_REF}", (session_id, provider)
 			).fetchone()
 		return row[0] if row else None
 
@@ -366,16 +420,14 @@ class TranscriptStore:
 	) -> None:
 		with self._lock:
 			if ref is None:
-				self._conn.execute(
-					"DELETE FROM provider_refs WHERE session_id = ? AND provider = ?", (session_id, provider)
-				)
+				self._conn.execute(f"DELETE FROM provider_refs WHERE {_REF}", (session_id, provider))
 			else:
 				self._conn.execute(
-					"""INSERT INTO provider_refs (session_id, provider, native_ref, updated_at, seen_turn_id)
-						VALUES (?, ?, ?, ?, ?)
-						ON CONFLICT (session_id, provider) DO UPDATE SET native_ref = excluded.native_ref,
+					"""INSERT INTO provider_refs (session_id, branch_id, provider, native_ref, updated_at, seen_turn_id)
+						VALUES (?, ?, ?, ?, ?, ?)
+						ON CONFLICT (session_id, branch_id, provider) DO UPDATE SET native_ref = excluded.native_ref,
 						updated_at = excluded.updated_at, seen_turn_id = excluded.seen_turn_id""",
-					(session_id, provider, ref, time.time(), seen_turn_id),
+					(session_id, branches.active(self._conn, session_id), provider, ref, time.time(), seen_turn_id),
 				)
 			self._conn.commit()
 

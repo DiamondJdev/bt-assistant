@@ -304,7 +304,12 @@ private struct Mac11ProviderSettings: View {
             }
             Button("Refresh provider status") { Task { await chat.loadLocalProviders(refresh: true) } }
         }
-        .task { await chat.loadLocalProviders() }
+        .task {
+            await chat.loadLocalProviders()
+            // That shows what's known, and may start a usage read. Not a refresh, which also clears a refused sign-in.
+            guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            await chat.loadLocalProviders()
+        }
         if let local {
             Section("Codex sign-in on this Mac") {
                 CodexSignInControls(api: local, mac11: true, known: chat.runtimes["codex"]?.value?.status, onSignIn: { await chat.loadLocalProviders() })
@@ -339,10 +344,6 @@ private struct Mac11ProviderSettings: View {
                         LabeledContent("Usage", value: "Unknown")
                     }
                 }
-            }
-            if let controls = record?.controls {
-                LabeledContent("Compact conversation", value: controls.compaction.label)
-                LabeledContent("Reasoning summaries", value: controls.reasoningSummary.label)
             }
         }
     }

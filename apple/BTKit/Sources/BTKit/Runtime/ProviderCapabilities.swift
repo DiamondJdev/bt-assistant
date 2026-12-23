@@ -53,14 +53,6 @@ public struct ProviderCapabilities: Decodable, Equatable, Sendable {
 
 public enum ControlSupport: String, Sendable {
     case supported, unsupported, unknown
-
-    var label: String {
-        switch self {
-        case .supported: "Supported"
-        case .unsupported: "Not supported"
-        case .unknown: "Unknown"
-        }
-    }
 }
 
 public struct ProviderControls: Decodable, Equatable, Sendable {
@@ -110,17 +102,17 @@ public struct UsageReading: Decodable, Equatable, Sendable {
 
     func hasReset(by now: Date) -> Bool { resetsAt.map { $0 <= now } ?? false }
 
-    /// "Session usage", "Opus weekly usage".
+    /// "Five-hour limit", "Opus weekly limit".
     func title(for provider: String) -> String {
         let period = switch windowMinutes {
-        case 300: "session"
+        case 300: "five-hour"
         case 7 * 24 * 60: "weekly"
         case let minutes? where minutes >= 24 * 60: "\(minutes / (24 * 60))-day"
         case let minutes? where minutes >= 60: "\(minutes / 60)-hour"
         case let minutes?: "\(minutes)-minute"
         case nil: window
         }
-        let words = ((limitID == provider || limitID == period ? [] : [limitID]) + [period, "usage"]).joined(separator: " ").replacingOccurrences(of: "_", with: " ")
+        let words = ((limitID == provider || limitID == period ? [] : [limitID]) + [period, "limit"]).joined(separator: " ").replacingOccurrences(of: "_", with: " ")
         return words.prefix(1).uppercased() + words.dropFirst()
     }
 

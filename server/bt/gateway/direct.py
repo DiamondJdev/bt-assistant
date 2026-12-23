@@ -17,10 +17,11 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from bt.gateway.chat_ws import FAILED, UNRECOGNIZED, ChatText, ProviderKey
+from bt.llm.handoff import READ_MAX_COUNT, read_conversation
 from bt.transcript import changes
 from bt.transcript.actions import StaleActions
 from bt.transcript.commands import Commands
-from bt.transcript.direct import DirectError, DirectTurns
+from bt.transcript.direct import DirectError, DirectTurns, Fork
 from bt.transcript.store import TranscriptStore, get_store
 
 log = logging.getLogger("bt.gateway")
@@ -47,6 +48,11 @@ class Hello(_Frame):
 	profile_id: Id
 
 
+class ForkFrom(BaseModel):
+	model_config = ConfigDict(strict=True, extra="forbid")
+	turn_id: Id | None  # null replaces the first message
+
+
 class Begin(_Frame):
 	type: Literal["begin"]
 	session_id: str = Field(max_length=128)  # empty starts a conversation
@@ -55,6 +61,7 @@ class Begin(_Frame):
 	revision: Revision
 	provider: ProviderKey
 	text: ChatText
+	fork: ForkFrom | None = None  # send as a new branch, in place of the message after this turn
 
 
 class Finish(_Frame):
@@ -75,12 +82,24 @@ class StatusOf(_Frame):
 	type: Literal["status"]
 	request_id: Id | None = None
 	session_id: Id | None = None
+	branch_id: Id | None = None  # with session_id; the active branch if left out
 
 	@model_validator(mode="after")
 	def _one_subject(self) -> StatusOf:
 		if (self.request_id is None) == (self.session_id is None):
 			raise ValueError("Ask about a request or a conversation")
+		if self.branch_id is not None and self.session_id is None:
+			raise ValueError("A branch needs its conversation")
 		return self
+
+
+# Earlier messages for the model, while its turn runs. Only from that turn's branch.
+class Read(_Frame):
+	type: Literal["read"]
+	turn_id: Id
+	at: Annotated[int, Field(ge=1)]
+	count: Annotated[int, Field(ge=1, le=READ_MAX_COUNT)]
+	text_offset: Annotated[int, Field(ge=0)] = 0
 
 
 class RunCommand(_Frame):
@@ -102,7 +121,7 @@ class Sync(_Frame):
 
 
 Request = TypeAdapter(
-	Annotated[Begin | Finish | Cancel | StatusOf | RunCommand | CommandStatus, Field(discriminator="type")]
+	Annotated[Begin | Finish | Cancel | StatusOf | Read | RunCommand | CommandStatus, Field(discriminator="type")]
 )
 
 
@@ -135,13 +154,19 @@ def _answer(store: TranscriptStore, profile_id: str, asked: dict[str, Any]) -> d
 		if isinstance(request, Begin):
 			ticket = turns.begin(
 				request.session_id, request.request_id, request.revision, request.provider, request.text, profile_id,
-				request.branch_id,
+				request.branch_id, Fork(request.fork.turn_id) if request.fork else None,
 			)
 			return _frame("ticket", **asdict(ticket))
 		if isinstance(request, StatusOf):
-			status = turns.status(profile_id, request_id=request.request_id, session_id=request.session_id)
+			status = turns.status(profile_id, request_id=request.request_id, session_id=request.session_id, branch_id=request.branch_id)
 			return _frame("status", **asdict(status))
 		turns.require_owner(request.turn_id, profile_id)
+		if isinstance(request, Read):
+			session_id, branch_id = turns.open_branch(request.turn_id)
+			text = read_conversation(
+				store, session_id, request.at, request.count, request.text_offset, branch_id=branch_id
+			)
+			return _frame("read", turn_id=request.turn_id, text=text)
 		if isinstance(request, Cancel):
 			return _frame("receipt", **asdict(turns.cancel(request.turn_id)))
 		receipt = turns.finish(request.turn_id, request.revision, request.status, request.text, request.native_ref)

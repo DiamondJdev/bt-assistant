@@ -33,7 +33,7 @@ from bt.llm.provider import Conversation, TurnIO
 from bt.llm.status import STATUS, ollama_status
 from bt.tools.registry import default_context
 from bt.llm import codex_rpc
-from bt.transcript.store import Turn, get_store
+from bt.transcript.store import ShownTurn, get_store
 
 log = logging.getLogger("bt.gateway")
 store = get_store()
@@ -164,9 +164,9 @@ async def new_session() -> dict[str, str]:
 
 
 @app.get("/history")
-async def get_history(session_id: str) -> list[Turn]:
+async def get_history(session_id: str, branch_id: str | None = None) -> list[ShownTurn]:
 	try:
-		return await asyncio.to_thread(store.history, session_id)
+		return await asyncio.to_thread(store.shown_history, session_id, branch_id)
 	except KeyError:
 		raise HTTPException(404, "Conversation not found") from None
 

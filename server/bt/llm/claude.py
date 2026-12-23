@@ -9,6 +9,7 @@ import time
 import warnings
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -45,6 +46,7 @@ log = logging.getLogger("bt.llm")
 DECLINED = "The owner declined."
 CANCELLED = "Cancelled."
 USAGE_LIMIT = "Claude's usage limit was reached."
+USAGE_READ_SECS = 10.0
 AUTH_FAILED = "Claude rejected the sign-in."
 OTHER_ERROR = "Claude returned an error."
 # The CLI's own memory would keep facts from BT's chats outside BT.
@@ -159,6 +161,21 @@ def usage_reading(info: RateLimitInfo, now: float) -> Reading | None:
 	return Reading(limit, window, minutes, None if used is None else used * 100, number(info.resets_at), "session", now)
 
 
+def account_readings(limits: dict[str, Any], now: float) -> list[Reading]:
+	"""The windows in the CLI's answer about usage. Here percentages are whole and reset times are ISO."""
+	return [
+		Reading(*limit, number(w.get("utilization")), _epoch(w.get("resets_at")), "account", now)
+		for name, limit in _LIMITS.items() if isinstance(w := limits.get(name), dict)
+	]
+
+
+def _epoch(value: Any) -> float | None:
+	try:
+		return float(round(datetime.fromisoformat(value).timestamp()))  # turns report whole seconds
+	except (TypeError, ValueError):
+		return None
+
+
 class ClaudeSession:
 	def __init__(self, model: str, observed: Observed):
 		self._observed = observed
@@ -188,6 +205,14 @@ class ClaudeSession:
 
 	async def server_info(self) -> dict[str, Any]:
 		return (await self._client.get_server_info() if self._client else None) or {}
+
+	# ponytail: the Python SDK has no public call for this yet; use it once it does. If a new SDK breaks this, usage
+	# still comes from turns.
+	async def usage(self) -> dict[str, Any]:
+		if self._client is None or self._client._query is None:
+			return {}
+		# Without skip_behaviors the CLI first reads every local transcript.
+		return await self._client._query._send_control_request({"subtype": "get_usage", "skip_behaviors": True})
 
 	def events(self) -> EventStream:
 		return self._events
@@ -316,8 +341,7 @@ class ClaudeProvider:
 	def __init__(self, transport_factory: Callable[[], Transport] | None = None):
 		self._transport_factory = transport_factory
 		self.controls = Controls()
-		# The Python SDK has no usage request (the CLI does, as `get_usage`), so readings come from turns.
-		self.observed = Observed()
+		self.observed = Observed(self._read_limits)
 
 	@property
 	def model(self) -> str:
@@ -345,6 +369,27 @@ class ClaudeProvider:
 			return [model_info(m) for m in info["models"]]  # raises when it didn't say, which isn't "none"
 		finally:
 			await session.close()
+
+	# The CLI answers this without a message, so it costs none of the subscription.
+	async def _read_limits(self) -> bool:
+		asked_at, drops = time.time(), self.observed.drops
+		async with asyncio.timeout(USAGE_READ_SECS):
+			session = await self.open_session(Conversation("usage", None), None)
+			try:
+				reply = await session.usage()
+			finally:
+				await session.close()
+		if drops != self.observed.drops:
+			return False  # the account changed meanwhile
+		if reply.get("rate_limits_available") is False:
+			self.observed.record_all([], asked_at)  # this account has none
+			return True
+		limits = reply.get("rate_limits")
+		if not isinstance(limits, dict) or not any(name in limits for name in _LIMITS):
+			return False
+		# Not record_all: turns also report limits this doesn't list.
+		self.observed.record(*account_readings(limits, asked_at))
+		return True
 
 	async def status(self) -> ProviderStatus:
 		return await STATUS.get("claude")

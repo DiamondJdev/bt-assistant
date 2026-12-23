@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Failure:
-	kind: Literal["usage_limit", "auth", "crashed", "other"]
+	kind: Literal["usage_limit", "auth", "crashed", "too_large", "other"]
 	message: str
 	retryable: bool
 	reset_at: float | None = None
@@ -54,6 +54,7 @@ class TurnInput:
 	history: list[LLMContextMessage]  # ends with the current user message
 	preamble: str | None = None
 	turn_id: str | None = None  # the stored user turn
+	history_bytes: int = 64_000  # room for the preamble
 
 
 # The chosen provider failed before any output, so the other one takes the same turn.

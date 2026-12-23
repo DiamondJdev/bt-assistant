@@ -245,7 +245,7 @@ private final class SwitchAPI: ChatAPI, @unchecked Sendable {
         guard isUp else { throw URLError(.cannotConnectToHost) }
         return list
     }
-    func history(sessionID: String) async throws -> [ChatTurn] { [] }
+    func history(sessionID: String, branchID: String?) async throws -> [ChatTurn] { [] }
     func memories() async throws -> [ServerMemory] { [] }
     func requests() async throws -> [ServerRequest] { [] }
     func answer(requestID: String, decision: String, feedback: String?) async throws {}

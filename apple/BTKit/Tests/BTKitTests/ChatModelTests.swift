@@ -742,7 +742,7 @@ private final class FakeChatAPI: ChatAPI, @unchecked Sendable {
         try await beforeSessions?()
         return summaries
     }
-    func history(sessionID: String) async throws -> [ChatTurn] {
+    func history(sessionID: String, branchID: String?) async throws -> [ChatTurn] {
         if historyFails { throw SendFailed() }
         return turns
     }

@@ -1,13 +1,19 @@
 import Foundation
 
+/// Sends a message as a new branch, in place of the one after `turnID`. Nil replaces the first message.
+struct DirectFork: Codable, Equatable, Sendable { let turnID: String? }
+
 /// Frames of Firefly's `/runtime/v1/ws`. `server/tests/fixtures/direct/v2.json` shows every one.
 enum DirectRequest: Equatable, Sendable {
     case hello(profileID: String)
-    case begin(sessionID: String, branchID: String, requestID: String, revision: Int, provider: String, text: String)
+    case begin(sessionID: String, branchID: String, requestID: String, revision: Int, provider: String, text: String, fork: DirectFork? = nil)
     case finish(turnID: String, revision: Int, status: String, text: String, nativeRef: String?)
     case cancel(turnID: String)
     case requestStatus(requestID: String)
-    case sessionStatus(sessionID: String)
+    /// Without a branch, the one the last message went to.
+    case sessionStatus(sessionID: String, branchID: String? = nil)
+    /// Earlier messages on a running turn's own branch.
+    case read(turnID: String, at: Int, count: Int, textOffset: Int)
     /// Changes Firefly's state once, however often it's sent with the same id and arguments.
     case command(requestID: String, name: String, args: [String: JSONValue])
     case commandStatus(requestID: String)
@@ -25,11 +31,11 @@ enum DirectRequest: Equatable, Sendable {
         return switch self {
         case .hello(let profileID):
             frame("hello", ["profile_id": .string(profileID)])
-        case .begin(let sessionID, let branchID, let requestID, let revision, let provider, let text):
+        case .begin(let sessionID, let branchID, let requestID, let revision, let provider, let text, let fork):
             frame("begin", [
                 "session_id": .string(sessionID), "branch_id": .string(branchID), "request_id": .string(requestID),
                 "revision": .number(Double(revision)), "provider": .string(provider), "text": .string(text),
-            ])
+            ].merging(fork.map { ["fork": ["turn_id": $0.turnID.map(JSONValue.string) ?? .null]] } ?? [:]) { $1 })
         case .finish(let turnID, let revision, let status, let text, let nativeRef):
             frame("finish", [
                 "turn_id": .string(turnID), "revision": .number(Double(revision)), "status": .string(status),
@@ -37,7 +43,12 @@ enum DirectRequest: Equatable, Sendable {
             ])
         case .cancel(let turnID): frame("cancel", ["turn_id": .string(turnID)])
         case .requestStatus(let requestID): frame("status", ["request_id": .string(requestID)])
-        case .sessionStatus(let sessionID): frame("status", ["session_id": .string(sessionID)])
+        case .sessionStatus(let sessionID, let branchID):
+            frame("status", ["session_id": .string(sessionID)].merging(branchID.map { ["branch_id": .string($0)] } ?? [:]) { $1 })
+        case .read(let turnID, let at, let count, let textOffset):
+            frame("read", [
+                "turn_id": .string(turnID), "at": .number(Double(at)), "count": .number(Double(count)), "text_offset": .number(Double(textOffset)),
+            ])
         case .command(let requestID, let name, let args):
             frame("command", ["request_id": .string(requestID), "name": .string(name), "args": .object(args)])
         case .commandStatus(let requestID): frame("command_status", ["request_id": .string(requestID)])
@@ -103,11 +114,12 @@ enum DirectReply: Decodable, Equatable, Sendable {
     case ticket(DirectTicket)
     case receipt(DirectReceipt)
     case status(DirectStatus)
+    case read(String)
     case commandReceipt(DirectCommandReceipt)
     case changes(ChangePage)
     case error(DirectRefusal)
 
-    private enum CodingKeys: String, CodingKey { case v, type, profileID = "profile_id" }
+    private enum CodingKeys: String, CodingKey { case v, type, text, profileID = "profile_id" }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -121,6 +133,7 @@ enum DirectReply: Decodable, Equatable, Sendable {
         case "ticket": .ticket(try DirectTicket(from: decoder))
         case "receipt": .receipt(try DirectReceipt(from: decoder))
         case "status": .status(try DirectStatus(from: decoder))
+        case "read": .read(try values.decode(String.self, forKey: .text))
         case "command_receipt": .commandReceipt(try DirectCommandReceipt(from: decoder))
         case "changes": .changes(try ChangePage(from: decoder))
         case "error": .error(try DirectRefusal(from: decoder))

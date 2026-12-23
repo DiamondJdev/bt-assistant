@@ -1,6 +1,6 @@
 """Turns the Mac app runs itself. Firefly reserves each one, then stores its reply exactly once.
 
-A conversation's revision is its number of turns, so every other writer advances it too.
+A branch's revision is the number of turns on its path, so every other writer advances it too.
 """
 
 from __future__ import annotations
@@ -11,7 +11,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
-from bt.transcript.changes import MAIN_BRANCH
+from bt.transcript import branches
+from bt.transcript.branches import MAIN_BRANCH, PATH
 from bt.transcript.store import TranscriptStore, Turn
 
 HISTORY_TURNS = 50
@@ -25,7 +26,13 @@ class DirectError(Exception):
 	def __init__(self, code: Code, message: str, revision: int | None = None) -> None:
 		super().__init__(message)
 		self.code = code
-		self.revision = revision  # the conversation's current one, when it helps the app catch up
+		self.revision = revision  # the branch's current one, when it helps the app catch up
+
+
+@dataclass(frozen=True)
+class Fork:
+	"""Sends a message as a new branch, in place of the one after `turn_id`. None replaces the first."""
+	turn_id: str | None
 
 
 @dataclass(frozen=True)
@@ -72,22 +79,28 @@ class DirectTurns:
 
 	def begin(
 		self, session_id: str, request_id: str, revision: int, provider: str, text: str, profile_id: str,
-		branch_id: str = MAIN_BRANCH,
+		branch_id: str = MAIN_BRANCH, fork: Fork | None = None,
 	) -> Ticket:
+		"""Store the owner's message and reserve its reply. `branch_id` is where it goes, or what it forks from."""
 		with self._store.transaction() as conn:
-			if branch_id != MAIN_BRANCH:  # the only one until conversations can fork
-				raise DirectError("not_found", "Branch not found.")
+			current = _revision(conn, session_id, branch_id) if session_id else 0
+			if fork:
+				_check_fork(conn, session_id, branch_id, fork, revision, current)
 			known = _find(conn, "d.profile_id = ? AND d.request_id = ?", profile_id, request_id)
 			if known:
-				same = (known["provider"], known["text"], known["revision"] - 1) == (provider, text, revision)
+				# With the revision, the branch asked for also says which turn a fork came after.
+				same = tuple(known[key] for key in ("provider", "text", "requested_branch", "forked")) == (
+					provider, text, branch_id, bool(fork)
+				) and known["revision"] - 1 == revision
 				if not same or session_id not in (known["requested_session"], known["session_id"]):
 					raise DirectError("conflict", "That request was already used for another message.")
 				return _ticket(conn, known)
-			current = _revision(conn, session_id) if session_id else 0
 			if session_id and self._store.is_busy(session_id):
 				raise DirectError("busy", "Another reply is still open in this conversation.", current)
-			if revision != current:
+			if not fork and revision != current:
 				raise DirectError("conflict", "The conversation has changed.", current)
+			if not session_id and branch_id != MAIN_BRANCH:
+				raise DirectError("not_found", "Branch not found.")
 			target = session_id or new_id()
 			if not session_id:
 				conn.execute("INSERT INTO sessions (id, started_at) VALUES (?, ?)", (target, time.time()))
@@ -95,14 +108,20 @@ class DirectTurns:
 				"UPDATE sessions SET provider = ?, fallback_from = NULL WHERE id = ? AND provider IS NOT ?",
 				(provider, target, provider),
 			)
-			resume_ref, seen = _resume(conn, target, profile_id, provider)
-			turn = Turn(new_id(), target, time.time(), "user", text, input_mode="text")
+			branch = branch_id
+			if fork:
+				branch = new_id()
+				branches.create(conn, target, branch, fork.turn_id)
+			branches.activate(conn, target, branch)
+			resume_ref, seen = _resume(conn, target, branch, profile_id, provider)
+			turn = Turn(new_id(), target, time.time(), "user", text, input_mode="text", branch_id=branch)
 			self._store.insert_turn(turn)
 			conn.execute(
 				"""INSERT INTO direct_turns (turn_id, session_id, profile_id, request_id, requested_session,
-					provider, revision, resume_ref, seen_revision, state)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running')""",
-				(turn.id, target, profile_id, request_id, session_id, provider, current + 1, resume_ref, seen),
+					provider, revision, resume_ref, seen_revision, state, branch_id, requested_branch, forked)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)""",
+				(turn.id, target, profile_id, request_id, session_id, provider, revision + 1, resume_ref, seen,
+					branch, branch_id, bool(fork)),
 			)
 			return _ticket(conn, _get(conn, turn.id))
 
@@ -122,7 +141,10 @@ class DirectTurns:
 			if status == "completed":
 				reply_id = new_id()
 				self._store.insert_turn(
-					Turn(reply_id, row["session_id"], time.time(), "bt", text, compute=row["provider"])
+					Turn(
+						reply_id, row["session_id"], time.time(), "bt", text,
+						compute=row["provider"], branch_id=row["branch_id"],
+					)
 				)
 			return _close(conn, row, status, reply_id, None if reply_id else text, native_ref)
 
@@ -132,22 +154,37 @@ class DirectTurns:
 			row = _get(conn, turn_id)
 			return _close(conn, row, "cancelled") if row["state"] == "running" else _receipt(row)
 
-	def status(self, profile_id: str, *, request_id: str | None = None, session_id: str | None = None) -> Status:
-		"""One of this profile's requests, or a conversation with this profile's open turn, if any."""
+	def status(
+		self, profile_id: str, *, request_id: str | None = None, session_id: str | None = None, branch_id: str | None = None,
+	) -> Status:
+		"""One of this profile's requests, or a branch (the active one unless named) with this profile's open turn.
+
+		The open turn may be on another branch: a conversation has at most one.
+		"""
 		with self._store.transaction() as conn:
 			if request_id is not None:
 				row = _find(conn, "d.profile_id = ? AND d.request_id = ?", profile_id, request_id)
 				if row is None:
 					raise DirectError("not_found", "No such turn.")
+				target, branch = row["session_id"], row["branch_id"]
 			else:
 				row = _find(
 					conn, "d.session_id = ? AND d.profile_id = ? AND d.state = 'running'", session_id, profile_id
 				)
-			target = row["session_id"] if row else session_id
+				target, branch = session_id, branch_id or branches.active(conn, session_id)
 			ended = row and row["state"] != "running"
 			return Status(
-				target, MAIN_BRANCH, _revision(conn, target), _ticket(conn, row) if row else None, _receipt(row) if ended else None
+				target, branch, _revision(conn, target, branch), _ticket(conn, row) if row else None,
+				_receipt(row) if ended else None,
 			)
+
+	def open_branch(self, turn_id: str) -> tuple[str, str]:
+		"""The conversation and branch a running turn may read."""
+		with self._store.transaction() as conn:
+			row = _get(conn, turn_id)
+			if row["state"] != "running":
+				raise DirectError("conflict", "That turn has ended.")
+			return row["session_id"], row["branch_id"]
 
 	def require_owner(self, turn_id: str, profile_id: str) -> None:
 		with self._store.transaction() as conn:
@@ -172,21 +209,34 @@ def _get(conn: sqlite3.Connection, turn_id: str) -> dict:
 	return row
 
 
-def _revision(conn: sqlite3.Connection, session_id: str) -> int:
-	row = conn.execute(
-		"SELECT (SELECT COUNT(*) FROM turns WHERE session_id = s.id) FROM sessions s WHERE s.id = ?", (session_id,)
-	).fetchone()
-	if row is None:
+def _revision(conn: sqlite3.Connection, session_id: str, branch_id: str) -> int:
+	if not conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone():
 		raise DirectError("not_found", "Conversation not found.")
-	return row[0]
+	if not branches.exists(conn, session_id, branch_id):
+		raise DirectError("not_found", "Branch not found.")
+	return branches.revision(conn, session_id, branch_id)
+
+
+def _check_fork(
+	conn: sqlite3.Connection, session_id: str, branch_id: str, fork: Fork, revision: int, current: int
+) -> None:
+	at = branches.position(conn, session_id, branch_id, fork.turn_id) if fork.turn_id else 0
+	if not session_id or at is None:
+		raise DirectError("not_found", "That message isn't in this conversation.")
+	if at != revision:
+		raise DirectError("conflict", "That message is somewhere else in the conversation.", current)
+	if at == current:
+		raise DirectError("invalid", "There is no message there to replace.")
 
 
 # Kept apart from provider_refs: Firefly must never resume a session that lives on the Mac.
-def _resume(conn: sqlite3.Connection, session_id: str, profile_id: str, provider: str) -> tuple[str | None, int]:
+def _resume(
+	conn: sqlite3.Connection, session_id: str, branch_id: str, profile_id: str, provider: str
+) -> tuple[str | None, int]:
 	row = conn.execute(
-		"""SELECT native_ref, final_revision FROM direct_turns WHERE session_id = ? AND profile_id = ?
+		"""SELECT native_ref, final_revision FROM direct_turns WHERE session_id = ? AND branch_id = ? AND profile_id = ?
 			AND provider = ? AND native_ref IS NOT NULL ORDER BY final_revision DESC, rowid DESC LIMIT 1""",
-		(session_id, profile_id, provider),
+		(session_id, branch_id, profile_id, provider),
 	).fetchone()
 	return row or (None, 0)
 
@@ -196,9 +246,8 @@ def _history(conn: sqlite3.Connection, row: dict) -> tuple[dict[str, str], ...]:
 	kept: list[dict[str, str]] = []
 	budget = HISTORY_BYTES
 	for role, text in conn.execute(
-		"""SELECT role, text FROM turns WHERE session_id = ?
-			AND (ts, rowid) <= (SELECT ts, rowid FROM turns WHERE id = ?)
-			ORDER BY ts DESC, rowid DESC LIMIT ?""", (row["session_id"], row["turn_id"], HISTORY_TURNS),
+		f"{PATH} SELECT role, text FROM path WHERE at <= :at ORDER BY at DESC LIMIT :limit",
+		{"session": row["session_id"], "branch": row["branch_id"], "at": row["revision"], "limit": HISTORY_TURNS},
 	):
 		budget -= len(text.encode())
 		if kept and budget < 0:
@@ -209,14 +258,14 @@ def _history(conn: sqlite3.Connection, row: dict) -> tuple[dict[str, str], ...]:
 
 def _ticket(conn: sqlite3.Connection, row: dict) -> Ticket:
 	return Ticket(
-		request_id=row["request_id"], turn_id=row["turn_id"], session_id=row["session_id"], branch_id=MAIN_BRANCH,
+		request_id=row["request_id"], turn_id=row["turn_id"], session_id=row["session_id"], branch_id=row["branch_id"],
 		revision=row["revision"], provider=row["provider"], profile_id=row["profile_id"], state=row["state"],
 		history=_history(conn, row), resume_ref=row["resume_ref"], seen_revision=row["seen_revision"],
 	)
 
 
 def _receipt(row: dict) -> Receipt:
-	return Receipt(row["turn_id"], row["session_id"], MAIN_BRANCH, row["state"], row["final_revision"], row["reply_id"])
+	return Receipt(row["turn_id"], row["session_id"], row["branch_id"], row["state"], row["final_revision"], row["reply_id"])
 
 
 def _close(
@@ -226,6 +275,6 @@ def _close(
 	conn.execute(
 		"""UPDATE direct_turns SET state = ?, reply_id = ?, partial = ?, native_ref = ?, final_revision = ?
 			WHERE turn_id = ?""",
-		(state, reply_id, partial, native_ref, _revision(conn, row["session_id"]), row["turn_id"]),
+		(state, reply_id, partial, native_ref, _revision(conn, row["session_id"], row["branch_id"]), row["turn_id"]),
 	)
 	return _receipt(_get(conn, row["turn_id"]))

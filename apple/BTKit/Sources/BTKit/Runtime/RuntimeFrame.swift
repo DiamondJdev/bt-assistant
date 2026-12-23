@@ -3,7 +3,7 @@ import Foundation
 /// One line between the app and its Python companion. Separate from Firefly's `/runtime/v1/ws` contract.
 public struct RuntimeFrame: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable {
-        case start, status, auth, interrupt, shutdown
+        case start, status, auth, fit, interrupt, shutdown
         case toolResult = "tool_result"
         case ready, delta, ended, error
         case toolRequest = "tool_request"

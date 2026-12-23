@@ -35,6 +35,7 @@ Paths below are relative to `server/`.
 | `bt/tools/`, `bt/library.py` | The `@tool` registry and built-in tools; memory and skills kept as Markdown files |
 | `bt/transcript/`, `bt/backup.py` | SQLite sessions and conversation history; consistent database backups |
 | `bt/transcript/direct.py`, `bt/gateway/direct.py` | Turns the Mac app runs itself: one reservation and one receipt each, over `/runtime/v1/ws` (protocol version 2; frames in `tests/fixtures/direct/v2.json`, shared with the Swift tests) |
+| `bt/transcript/branches.py` | Versions of one conversation: each branch's path, the active branch, and copying a path into a new conversation (`ChatBranches.swift` is the Mac side) |
 | `bt/transcript/changes.py`, `bt/transcript/commands.py` | The change feed apps sync from (`ChangeFeed.swift` keeps the Mac's copy); app commands that happen once, with saved receipts |
 | `bt/voice/` | Streaming voice pipeline, WebSocket audio, and transcript persistence |
 | `bt/stt/`, `bt/tts/` | Direct speech recognition and playback helpers |
@@ -65,7 +66,9 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - Never run an `uncertain` action again. Only a lookup by action ID or a readback settles it. Give a tool that needs approval a `Readback`, or a crash during its call leaves it `uncertain` for good.
 - In Swift tests, don't call `reconnect()` right after a fake server comes back: it can join an attempt that began while the server was down, and fail. Wait with `eventually`.
 - `/runtime/v1/ws` refuses fields it doesn't know, so new optional fields need no version bump, but ship the server before the app that sends them.
-- A conversation's revision is its full turn count. Ask the server for it; `/history` stops at 200 turns.
+- A branch's revision is its full path length, inherited turns included. Ask the server for it; `/history` stops at 200 turns.
+- Never select from `turns` by `session_id` alone: that mixes branches. Read `path` through `branches.PATH`, or use a `TranscriptStore` method.
+- Opening a database with this server changes `provider_refs`' primary key. An older server can still read the database, but it can't save resume references and mixes a conversation's branches, so roll back by restoring a backup.
 - A `Task {}` body runs later, so check state inside it, not before it. `await Task.yield()` and `await task.value` leave the main actor, so in tests they don't fix the order of main-actor work.
 - Mac 11's variable font has no bold for `Text` to find, so Markdown bold draws as regular. Set the font on those runs, as `ChatBubble.markdown` does.
 - `swift build` stamps a binary as linked against SDK 14.0, so SwiftUI keeps its old window behavior (closing Settings doesn't call `onDisappear`). Xcode builds call it and keep the view's `@State`. To check window behavior in a scratch app, link with `-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker <SDK version>`.

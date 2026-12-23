@@ -8,10 +8,15 @@ The selection order and the framing follow T3 Code's handoffBudget.ts.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from bt.transcript.store import TranscriptStore, Turn
 
 HANDOFF_BYTES = 64_000  # about 16k tokens at 4 bytes a token
+# Guesses, to be measured.
+WINDOW_TOKENS = 128_000  # when the provider doesn't say what a model holds
+OUTPUT_TOKENS = 16_000
+BYTES_PER_TOKEN = 3
 READ_TOOL = "bt_conversation_read"
 READ_MAX_COUNT = 50
 READ_ITEM_CHARS = 4_000
@@ -28,6 +33,26 @@ START = "(This is the start of the conversation.)"
 
 def _bytes(text: str) -> int:
 	return len(text.encode())
+
+
+@dataclass(frozen=True)
+class Budget:
+	window: int  # tokens
+	needed: int  # tokens: room for the reply, and everything that can't be left out
+
+	@property
+	def fits(self) -> bool:
+		return self.needed <= self.window
+
+	@property
+	def history_bytes(self) -> int:
+		return min(HANDOFF_BYTES, max(0, self.window - self.needed) * BYTES_PER_TOKEN)
+
+
+# `required` is everything a turn must carry: instructions, tools, the new message and its note.
+def budget(window: int | None, *required: str) -> Budget:
+	tokens = sum(-(-_bytes(text) // BYTES_PER_TOKEN) for text in required)
+	return Budget(window or WINDOW_TOKENS, OUTPUT_TOKENS + tokens)
 
 
 def _label(turn: Turn) -> str:
@@ -64,26 +89,30 @@ def _priority(turns: Sequence[Turn], first: bool) -> list[int]:
 
 
 # `turns` are the unseen turns before the new message, oldest first; `start` is the position of turns[0].
-# The result fits limit_bytes (UTF-8).
+# `omitted` more unseen ones came before them. The result fits limit_bytes (UTF-8), or is None if nothing can.
 def handoff_preamble(
-	turns: Sequence[Turn], *, first: bool, start: int = 1, limit_bytes: int = HANDOFF_BYTES, reader: bool = True
+	turns: Sequence[Turn], *, first: bool, start: int = 1, omitted: int = 0, limit_bytes: int = HANDOFF_BYTES,
+	reader: bool = True,
 ) -> str | None:
-	if not turns:
+	if not turns and not omitted:
 		return None
 	n = len(turns)
 	header = HEADER_FIRST if first else HEADER_DIFF
 	# Reserve the widest note this many turns could need, so the final text cannot overflow.
-	widest = _left_out_note([start + n] * n)
-	budget = limit_bytes - _bytes(header) - _bytes(widest) - _bytes(FOOTER) - 4
+	widest = _left_out_note([start + n] * (n + omitted))
+	room = limit_bytes - _bytes(header) - _bytes(widest) - _bytes(FOOTER) - 4
+	if room < 0:
+		return None
 	kept: set[int] = set()
 	for i in _priority(turns, first):
 		if i in kept:
 			continue
 		cost = _bytes(f"{_label(turns[i])}: {turns[i].text}") + 1
-		if cost <= budget:
+		if cost <= room:
 			kept.add(i)
-			budget -= cost
+			room -= cost
 	left_out = [start + i for i in range(n - 1, -1, -1) if i not in kept]
+	left_out += range(start - 1, start - 1 - omitted, -1)
 	lines = [header] + ([_left_out_note(left_out, reader)] if left_out else [])
 	lines += [f"{_label(turns[i])}: {turns[i].text}" for i in sorted(kept)]
 	return "\n".join(lines) + "\n\n" + FOOTER
@@ -100,16 +129,16 @@ def _read_line(turn: Turn, at: int, offset: int) -> str:
 	return line
 
 
-# `count` turns ending at position `at`, oldest first. text_offset applies only to a single turn.
+# `count` turns ending at position `at` of a branch (the active one unless named), oldest first. text_offset applies only to a single turn.
 def read_conversation(
-	store: TranscriptStore, session_id: str, at: int, count: int, text_offset: int = 0
+	store: TranscriptStore, session_id: str, at: int, count: int, text_offset: int = 0, *, branch_id: str | None = None
 ) -> str:
-	total = store.turn_count(session_id)
+	total = store.turn_count(session_id, branch_id=branch_id)
 	if not 1 <= at <= total:
 		return f"There is no message {at}. This conversation has messages 1 to {total}."
 	count = max(1, min(READ_MAX_COUNT, count))
 	offset = max(0, text_offset) if count == 1 else 0
-	turns = store.turns_upto(session_id, at, count)
+	turns = store.turns_upto(session_id, at, count, branch_id=branch_id)
 	first = at - len(turns) + 1
 	lines = [_read_line(t, first + j, offset) for j, t in enumerate(turns)]
 	# Drop from the oldest end until it fits; the hint below then points at them.

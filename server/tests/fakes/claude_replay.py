@@ -22,7 +22,8 @@ _MCP_INIT = {
 
 
 class ReplayTransport(Transport):
-	def __init__(self, path: str | Path, die_after_lines: int | None = None):
+	def __init__(self, path: str | Path, die_after_lines: int | None = None, answers: dict[str, Any] | None = None):
+		self._answers = answers or {}  # to control requests, by subtype
 		self._lines = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
 		self.die_after_lines = die_after_lines
 		self.writes: list[dict[str, Any]] = []
@@ -62,7 +63,8 @@ class ReplayTransport(Transport):
 				if line["request"].get("subtype") == "interrupt":
 					self._interrupted.set()
 				self._out.put_nowait({"type": "control_response", "response": {
-					"subtype": "success", "request_id": line["request_id"], "response": {},
+					"subtype": "success", "request_id": line["request_id"],
+					"response": self._answers.get(line["request"].get("subtype"), {}),
 				}})
 			elif kind == "control_response":
 				response = line["response"]

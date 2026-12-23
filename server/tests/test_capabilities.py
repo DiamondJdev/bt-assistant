@@ -14,7 +14,7 @@ from bt.companion import direct
 from bt.gateway import gateway
 from bt.llm import capabilities, sessions
 from bt.llm.capabilities import Controls, Model, Observed, Reading, usage_status
-from bt.llm.claude import ClaudeProvider, controls_from, model_info
+from bt.llm.claude import ClaudeProvider, ClaudeSession, controls_from, model_info
 from bt.llm.codex import CodexProvider
 from bt.llm.codex_rpc import AppServer
 from bt.llm.provider import Conversation, TurnEnd, TurnInput, TurnIO
@@ -314,7 +314,7 @@ async def test_a_full_read_drops_limits_codex_no_longer_has(monkeypatch, tmp_pat
 	])
 	provider.observed.record(reading(checked_at=1_700_000_000.0, window='secondary'))
 	# The older reply shows one limit, so it can't say what is gone.
-	await provider.observed.refresh()
+	await provider.observed.refresh(force=True)
 	assert len(provider.observed.usage) == 2
 	await provider.observed.refresh(force=True)
 	assert [(r.window, r.used_percent) for r in provider.observed.usage] == [('primary', 6.0)]
@@ -383,7 +383,7 @@ async def test_codex_drops_usage_when_the_sign_in_changes(monkeypatch, tmp_path,
 		{'id': '@', 'result': {'rateLimits': limits(40)}},
 	])
 	provider.observed.record(reading())
-	await provider.observed.refresh()
+	await provider.observed.refresh(force=True)
 	assert provider.observed.usage == ()
 	await server.close()
 
@@ -460,6 +460,94 @@ async def test_a_claude_turn_before_the_first_report_still_has_an_owner(tmp_path
 	assert len(observed.usage) == 1
 	observed.belongs_to(2)
 	assert observed.usage == ()
+
+
+def claude_answering(usage):
+	"""A provider whose CLI answers a usage request, and the CLIs it started."""
+	started = []
+
+	def start():
+		started.append(ReplayTransport(CLAUDE / 'text.ndjson', answers={'get_usage': usage}))
+		return started[-1]
+	return ClaudeProvider(start), started
+
+
+@sync
+async def test_claude_usage_is_asked_for_without_a_turn():
+	provider, started = claude_answering({'rate_limits_available': True, 'rate_limits': {
+		'five_hour': {'utilization': 91, 'resets_at': '2099-12-23T05:29:59.97+00:00'},
+		'seven_day': {'utilization': 12, 'resets_at': None},
+		'seven_day_opus': None, 'extra_usage': {'is_enabled': False, 'utilization': None}, 'limits': [],
+	}})
+	await provider.observed.refresh()
+	assert [(r.limit_id, r.window, r.window_minutes, r.used_percent, r.resets_at, r.source) for r in provider.observed.usage] == [
+		('claude', 'five_hour', 300, 91.0, 4_101_687_000.0, 'account'),
+		('claude', 'seven_day', 10080, 12.0, None, 'account'),
+	]
+	[cli] = started
+	assert not [w for w in cli.writes if w['type'] == 'user']
+	[asked] = [w['request'] for w in cli.writes if w.get('request', {}).get('subtype') == 'get_usage']
+	assert asked['skip_behaviors'] is True
+
+
+@pytest.mark.parametrize('usage, answered', [
+	({}, False),
+	({'rate_limits_available': True, 'rate_limits': None}, False),
+	({'rate_limits_available': False, 'rate_limits': None}, True),  # this account has no limits to show
+	({'rate_limits_available': True, 'rate_limits': {'five_hour': None, 'seven_day': None}}, True),
+	({'rate_limits_available': True, 'rate_limits': {'renamed': {'utilization': 91}}}, False),
+])
+@sync
+async def test_claude_usage_that_is_not_reported_stays_unknown(usage, answered):
+	provider, _ = claude_answering(usage)
+	await provider.observed.refresh()
+	assert provider.observed.usage == () and provider.observed._read_ok is answered
+
+
+@pytest.mark.parametrize('usage, kept', [
+	({'rate_limits_available': True, 'rate_limits': {'five_hour': {'utilization': 91}}}, ['five_hour', 'overage']),
+	({'rate_limits_available': True, 'rate_limits': {}}, ['five_hour', 'overage']),
+	({'rate_limits_available': False, 'rate_limits': None}, []),
+])
+@sync
+async def test_what_claude_turns_reported_is_dropped_only_when_there_are_no_limits(usage, kept):
+	provider, _ = claude_answering(usage)
+	provider.observed.record(*(reading(limit=name, window=name) for name in ('five_hour', 'overage')))
+	provider.observed.record(reading(limit='claude', window='five_hour'))
+	await provider.observed.refresh(force=True)
+	assert sorted({r.window for r in provider.observed.usage}) == kept
+
+
+@sync
+async def test_a_claude_that_never_starts_does_not_hold_up_a_refresh(monkeypatch):
+	provider = ClaudeProvider()
+	monkeypatch.setattr('bt.llm.claude.USAGE_READ_SECS', 0.05)
+	monkeypatch.setattr(provider, 'open_session', lambda conv, ref: asyncio.sleep(60))
+	await asyncio.wait_for(provider.observed.refresh(force=True), 2)
+	assert provider.observed.usage == ()
+
+
+@sync
+async def test_usage_already_known_is_shown_without_waiting_for_a_read():
+	release = asyncio.Event()
+	observed = Observed(release.wait)
+	observed.record(reading())
+	await asyncio.wait_for(observed.refresh(), 0.5)
+	assert observed._reading is not None
+	release.set()
+
+
+@sync
+async def test_claude_usage_from_before_a_switch_of_account_is_dropped(monkeypatch):
+	provider, _ = claude_answering({})
+	provider.observed.belongs_to(1)
+
+	async def usage(session):
+		provider.observed.belongs_to(2)
+		return {'rate_limits_available': True, 'rate_limits': {'five_hour': {'utilization': 91}}}
+	monkeypatch.setattr(ClaudeSession, 'usage', usage)
+	await provider.observed.refresh()
+	assert provider.observed.usage == ()
 
 
 @sync

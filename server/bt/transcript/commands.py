@@ -15,7 +15,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from bt.transcript import actions
+from bt.transcript import actions, branches, changes
 from bt.transcript.direct import DirectError
 from bt.transcript.store import TranscriptStore
 
@@ -60,8 +60,24 @@ def _decide(conn: sqlite3.Connection, profile_id: str, args: Decide) -> dict[str
 	return actions.decide(conn, args.decision, [(each.action_id, each.revision) for each in args.actions])
 
 
-# The commands apps may send. Phase 2's tasks add theirs here.
-COMMANDS: dict[str, Command] = {"decide": Command(Decide, _decide)}
+class ForkConversation(CommandArgs):
+	session_id: str
+	branch_id: str
+	turn_id: str  # the last one to copy
+
+
+def _fork(conn: sqlite3.Connection, profile_id: str, args: ForkConversation) -> dict[str, Any]:
+	target = branches.copy(conn, args.session_id, args.branch_id, args.turn_id)
+	if target is None:
+		raise DirectError("not_found", "That message isn't in this conversation.")
+	changes.record(conn, "branch", changes.branch_key(target), branches.revision(conn, target, branches.MAIN_BRANCH))
+	return {"session_id": target}
+
+
+COMMANDS: dict[str, Command] = {
+	"decide": Command(Decide, _decide),
+	"fork_conversation": Command(ForkConversation, _fork),
+}
 
 
 class Commands:

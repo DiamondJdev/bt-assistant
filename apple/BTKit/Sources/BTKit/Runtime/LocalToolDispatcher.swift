@@ -7,6 +7,7 @@ public final class LocalToolDispatcher {
     /// Tools that only read, and only on this Mac. Nothing else runs, whatever is granted or a module offers.
     public static let safeReads: Set<String> = [
         "calendar_list_events", "focus_get_status", "focus_get_stats", "coding_get_stats", "coding_list_sessions", "roadmap_get",
+        ConversationReader.name,
     ]
 
     /// What BT may use now. Taking a name out also stops turns that were already offered it.
@@ -20,7 +21,8 @@ public final class LocalToolDispatcher {
 
     /// The app sets these last: the roadmap's module needs the store, which needs the chat.
     public var modules: [any ToolModule]
-    private var turns: Set<String> = []
+    /// Live turns, each with the tools made only for it.
+    private var turns: [String: [any ToolModule]] = [:]
     /// Calls of live turns by call ID, so a repeated one gets the first one's result.
     private var calls: [String: (request: Request, result: Task<String, any Error>)] = [:]
 
@@ -29,14 +31,19 @@ public final class LocalToolDispatcher {
     }
 
     /// Lets a turn call tools, and returns the ones to offer it.
-    public func begin(turnID: String) -> [ToolDefinition] {
-        turns.insert(turnID)
-        return modules.flatMap(\.tools).filter(isAllowed)
+    public func begin(turnID: String, with own: [any ToolModule] = []) -> [ToolDefinition] {
+        turns[turnID] = own
+        return offer(with: own)
+    }
+
+    /// What a turn would be offered now.
+    func offer(with own: [any ToolModule]) -> [ToolDefinition] {
+        (modules + own).flatMap(\.tools).filter(isAllowed)
     }
 
     /// Call this as soon as a turn ends or is interrupted.
     public func end(turnID: String) {
-        turns.remove(turnID)
+        turns[turnID] = nil
         for (id, call) in calls where call.request.turnID == turnID {
             call.result.cancel()
             calls[id] = nil
@@ -66,8 +73,8 @@ public final class LocalToolDispatcher {
 
     /// The module to run `request` now, or an error for the model. macOS's own permissions are the module's to check.
     private func module(for request: Request) throws -> any ToolModule {
-        guard turns.contains(request.turnID) else { throw ToolError.failed("That turn has ended.") }
-        for module in modules {
+        guard let own = turns[request.turnID] else { throw ToolError.failed("That turn has ended.") }
+        for module in modules + own {
             guard let tool = module.tools.first(where: { $0.name == request.name }) else { continue }
             guard isAllowed(tool) else { throw ToolError.failed("BT may not use \(request.name) on this Mac.") }
             if let problem = schemaProblem(request.arguments, tool.parameters, at: "arguments") {
