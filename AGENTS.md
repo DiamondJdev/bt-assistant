@@ -67,6 +67,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - A direct turn stays open after its socket closes and after a restart, and web chat and voice see that conversation as busy until the same `profile_id` finishes or cancels it. Its `native_ref` stays in `direct_turns`, never `provider_refs`, or Firefly would try to resume a session that lives on the Mac.
 - `BT_PROVIDER` is only the default for new conversations; the stored `sessions.provider` wins (see README for switching and fallback).
 - Claude sessions must keep `setting_sources=[]` and `tools=[]`, or the owner's own Claude Code settings and built-in tools load into BT.
+- A running `codex app-server` keeps the account it started with, even after `codex logout`. `codex_status` asks `codex login status` first; never restart the app-server to find out, a turn may be running on it.
 - Codex's app-server runs with `CODEX_HOME=<state dir>/codex-home`; sign in there through BT, never with the owner's `~/.codex`. Tests block the real `codex` through `BT_CODEX_BIN` and replay `tests/fixtures/codex/` through `tests/fakes/codex`.
 - Tests block the real `claude` binary through `BT_CLAUDE_BIN`; record new fixtures with `scripts/record_claude_fixture.py` and scrub them before committing.
 - `/mcp` is a Route, not a Mount (a mount redirects `/mcp` to `/mcp/`), and its session manager runs from BT's lifespan because a mounted app's own lifespan never runs. A manager's `run()` works once, so each lifespan builds a new one.

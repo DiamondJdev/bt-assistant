@@ -75,7 +75,7 @@ def _bt_version() -> str:
 _CHILD_STRIPPED = (*_API_KEY_VARS, "CODEX_API_KEY")
 
 
-def _child_env() -> dict[str, str]:
+def child_env() -> dict[str, str]:
 	env = {k: v for k, v in os.environ.items() if k not in _CHILD_STRIPPED}
 	env["CODEX_HOME"] = get_config().codex_home
 	if get_config().direct:
@@ -118,7 +118,7 @@ class AppServer:
 					stdin=asyncio.subprocess.PIPE,
 					stdout=asyncio.subprocess.PIPE,
 					stderr=asyncio.subprocess.PIPE,
-					env=_child_env(),
+					env=child_env(),
 					limit=_LINE_LIMIT,
 				)
 			except OSError as exc:

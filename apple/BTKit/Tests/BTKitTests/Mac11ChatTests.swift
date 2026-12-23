@@ -114,6 +114,33 @@ import Testing
         #expect(chat.choice == nil)
     }
 
+    /// The provider list has to stop offering a sign-in the provider just refused.
+    @Test func aRejectedSignInRefreshesTheProviders() async throws {
+        let chat = try await connected()
+        provider.scripts = [[FakeRuntime.ended(["status": "failed", "code": "auth", "text": "", "native_ref": .null])]]
+        provider.onStart = { [provider] in provider.signedOut = ["claude"] }
+        provider.refreshes = []
+        await send("Hi", in: chat)
+        try await eventually { chat.runtimes["claude"]?.value?.status.signedIn == false }
+        // Only the owner's refresh asks the CLIs again; it also forgets that the sign-in was refused.
+        #expect(!provider.refreshes.contains(true))
+        await chat.loadLocalProviders(refresh: true)
+        #expect(provider.refreshes.suffix(2) == [true, true])
+    }
+
+    @Test func aRejectedSignInInAnotherConversationStillCounts() async throws {
+        let chat = try await connected()
+        provider.hold = true
+        chat.draft = "Hi"
+        let sending = Task { await chat.send() }
+        try await eventually { provider.starts == 1 && chat.streamingText != nil }
+        chat.startNewConversation()
+        provider.signedOut = ["claude"]
+        provider.finish(FakeRuntime.ended(["status": "failed", "code": "auth", "text": "", "native_ref": .null]))
+        await sending.value
+        try await eventually { chat.runtimes["claude"]?.value?.status.signedIn == false }
+    }
+
     // MARK: Usage
 
     @Test func unknownUsageStaysUnknown() async throws {

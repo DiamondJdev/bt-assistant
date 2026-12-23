@@ -104,6 +104,8 @@ class CodexSession:
 		desync = self._in_turn
 		self.dead = self.dead or desync
 		self._begin_turn_state()
+		self._sign_in = self._provider.sign_ins
+		self._was_rejected = "codex" in STATUS.rejected
 		self.io = io
 		self._in_turn = True
 		if io.telemetry:
@@ -283,6 +285,9 @@ class CodexSession:
 		status = turn.get("status")
 		if status == "completed":
 			STATUS.clear_limited("codex")
+			# A turn from before the rejection could have run on what was left of the old sign-in.
+			if self._was_rejected:
+				STATUS.clear_rejected("codex")
 			self._end(TurnEnd("completed"), "completed")
 		elif status == "interrupted":
 			self._end(TurnEnd("interrupted"), "cancelled")
@@ -301,7 +306,11 @@ class CodexSession:
 			else:
 				STATUS.mark_limited("codex", reset_at)
 		elif failure.kind == "auth":
-			STATUS.invalidate("codex")
+			# A turn from before the latest sign-in says nothing about it.
+			if self._sign_in == self._provider.sign_ins:
+				STATUS.mark_rejected("codex")
+			else:
+				STATUS.invalidate("codex")
 		log.warning("codex turn failed kind=%s", failure.kind)
 		self._end(TurnEnd("failed", failure), "error")
 
@@ -332,14 +341,22 @@ class CodexProvider:
 	def __init__(self, app_server: AppServer = APP_SERVER):
 		self.server = app_server
 		self._limits: dict[str, Any] = {}
+		self.sign_ins = 0
 		app_server.on_global("account/rateLimits/updated", self._merge_limits)
 		# A sign-in or sign-out changes what the status check would say.
 		app_server.on_global("account/updated", lambda _p: STATUS.invalidate("codex"))
-		app_server.on_global("account/login/completed", lambda _p: STATUS.invalidate("codex"))
+		app_server.on_global("account/login/completed", self._signed_in)
 
 	@property
 	def model(self) -> str:
 		return get_config().codex_model or "default"
+
+	def _signed_in(self, params: dict) -> None:
+		if params.get("success") is True:
+			self.sign_ins += 1
+			STATUS.clear_rejected("codex")
+		else:
+			STATUS.invalidate("codex")
 
 	def _merge_limits(self, params: dict) -> None:
 		limits = params.get("rateLimits")

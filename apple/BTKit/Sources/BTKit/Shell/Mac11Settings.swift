@@ -285,12 +285,12 @@ private struct Mac11ProviderSettings: View {
             ForEach(ChatModel.directProviders, id: \.self) { key in
                 provider(key)
             }
-            Button("Refresh provider status") { Task { await chat.loadLocalProviders() } }
+            Button("Refresh provider status") { Task { await chat.loadLocalProviders(refresh: true) } }
         }
         .task { await chat.loadLocalProviders() }
         if let local {
             Section("Sign-in") {
-                CodexSignInControls(api: local, mac11: true, onSignIn: { await chat.loadLocalProviders() })
+                CodexSignInControls(api: local, mac11: true, known: chat.runtimes["codex"]?.value?.status, onSignIn: { await chat.loadLocalProviders() })
                 Text("Claude sign-in is managed outside Settings.")
                     .foregroundStyle(.mac11(.muted))
             }
