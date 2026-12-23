@@ -17,7 +17,8 @@ public struct ChatServerError: LocalizedError, Equatable {
 
 public protocol ChatAPI: Sendable {
     func sessions() async throws -> [ChatSessionSummary]
-    func history(sessionID: String) async throws -> [ChatTurn]
+    /// Without a branch, the one the last message went to.
+    func history(sessionID: String, branchID: String?) async throws -> [ChatTurn]
     func memories() async throws -> [ServerMemory]
     func requests() async throws -> [ServerRequest]
     func answer(requestID: String, decision: String, feedback: String?) async throws
@@ -48,8 +49,8 @@ public struct URLSessionChatAPI: ChatAPI, CodexSignInAPI {
         try await get(endpoints.sessionsURL)
     }
 
-    public func history(sessionID: String) async throws -> [ChatTurn] {
-        try await get(endpoints.historyURL(sessionID: sessionID))
+    public func history(sessionID: String, branchID: String?) async throws -> [ChatTurn] {
+        try await get(endpoints.historyURL(sessionID: sessionID, branchID: branchID))
     }
 
     public func memories() async throws -> [ServerMemory] {

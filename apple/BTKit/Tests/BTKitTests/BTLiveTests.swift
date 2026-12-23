@@ -109,14 +109,14 @@ struct BTLiveTests {
     ])
     func aSignedOutTurnWithoutAMessageSaysWhereToSignIn(provider: String, shown: String) {
         let outcome = DirectTurnCoordinator.Outcome(
-            sessionID: "s1", status: "failed", text: "", code: "auth", message: nil, resetAt: nil, revision: nil)
+            sessionID: "s1", branchID: "main", status: "failed", text: "", code: "auth", message: nil, resetAt: nil, revision: nil)
         #expect(BTLive.directFailure(outcome, provider: provider, now: .now, calendar: Self.utc) == shown)
     }
 }
 
 private struct EmptyChatAPI: ChatAPI {
     func sessions() async throws -> [ChatSessionSummary] { [] }
-    func history(sessionID: String) async throws -> [ChatTurn] { [] }
+    func history(sessionID: String, branchID: String?) async throws -> [ChatTurn] { [] }
     func memories() async throws -> [ServerMemory] { [] }
     func requests() async throws -> [ServerRequest] { [] }
     func answer(requestID: String, decision: String, feedback: String?) async throws {}

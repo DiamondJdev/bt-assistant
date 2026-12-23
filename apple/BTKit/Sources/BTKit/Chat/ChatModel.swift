@@ -57,17 +57,17 @@ public final class ChatModel {
         }
     }
     /// Both subscriptions' readiness, for the composer switch.
-    public private(set) var providers: [ProviderStatus] = []
+    public internal(set) var providers: [ProviderStatus] = []
     /// Why another provider answered the last turn; cleared on the next send.
     public private(set) var notice: String?
     /// The owner's switch, sent with the next message.
     private var picked: String?
     /// What each provider said it can do on this Mac. Empty until asked.
-    private(set) var runtimes: [String: SourceState<RuntimeReport>] = [:]
+    var runtimes: [String: SourceState<RuntimeReport>] = [:]
     private(set) var selection: ModelSelection
-    @ObservationIgnored private var providerLoads = 0
+    @ObservationIgnored var providerLoads = 0
     /// Which load each provider's report came from.
-    @ObservationIgnored private var shownLoads: [String: Int] = [:]
+    @ObservationIgnored var shownLoads: [String: Int] = [:]
     private let defaults: UserDefaults?
     /// The last message, when a usage limit is why it got no answer.
     private(set) var limited: (provider: String, text: String)?
@@ -79,14 +79,6 @@ public final class ChatModel {
     public var fallbackFrom: String? {
         if picked != nil { return nil }
         return framed.provider != nil ? framed.fallbackFrom : currentSummary?.fallbackFrom
-    }
-
-    /// Both subscriptions, in server order, for the composer switch; nil when there is nothing to switch.
-    public var switchOptions: [ProviderStatus]? {
-        // Local mode lists ollama, and every turn goes to it whatever the switch says.
-        if provider == "ollama" || providers.contains(where: { $0.key == "ollama" }) { return nil }
-        let options = providers.filter { ["claude", "codex"].contains($0.key) }
-        return options.count == 2 ? options : nil
     }
 
     /// Switches the conversation's provider from the next message on.
@@ -107,13 +99,20 @@ public final class ChatModel {
         selection.save(defaults)
     }
 
-    public private(set) var turns: [ChatTurn] = []
+    public internal(set) var turns: [ChatTurn] = []
+    /// The branch on screen. Nil until the server has named it.
+    public private(set) var branchID: String?
     public var draft = ""
+    /// The message the draft will replace, on a new branch.
+    public internal(set) var editing: ChatTurn?
+    /// What was in the box before that.
+    var draftBeforeEdit = ""
+    var isCopying = false
     /// Non-nil while a reply is in flight; holds the text streamed so far.
     public private(set) var streamingText: String?
     /// The tools used so far for that reply.
     private(set) var activity: [String] = []
-    public private(set) var errorMessage: String?
+    public internal(set) var errorMessage: String?
     public var isSending: Bool { streamingText != nil || isRunningDirect }
     /// Modules whose tools are offered in `hello` and whose snapshots, in this order, become each
     /// message's context. Set by the app once the sidebar exists.
@@ -137,12 +136,12 @@ public final class ChatModel {
     }
 
     /// Runs this Mac's own turns. Nil in the installed BT, whose turns run on the server.
-    private let direct: DirectTurnCoordinator?
+    let direct: DirectTurnCoordinator?
     /// A direct turn runs until it ends, whichever conversation is on screen.
     private var isRunningDirect = false
     private var stopRequested = false
     /// Changes whenever another conversation takes the screen, so a turn knows whether it is still shown.
-    private var view = 0
+    private(set) var view = 0
     /// The direct message being sent.
     private var sent: SentTurn?
     /// One that may or may not have reached Firefly. It stays shown until that's known.
@@ -156,13 +155,6 @@ public final class ChatModel {
     func deliveryNote(_ turnID: String) -> String? {
         if unsettled?.turnID == turnID { return "Checking whether this arrived…" }
         return sent?.turnID == turnID && sent?.hasArrived == false ? "Sending…" : nil
-    }
-
-    /// Turns on this Mac may only read, so a request to change a roadmap would go nowhere. Says so in the chat.
-    func canChangeRoadmaps(orSay message: String) -> Bool {
-        guard direct != nil else { return true }
-        errorMessage = message
-        return false
     }
 
     private let makeAPI: (ChatEndpoints) -> any ChatAPI
@@ -246,22 +238,29 @@ public final class ChatModel {
         isReachable = answered
     }
 
-    public func select(_ id: String?) async {
+    public func select(_ id: String?) async { await open(id, branch: nil) }
+
+    /// Shows another version of this conversation. Only sending on it makes it the one other devices continue.
+    public func show(branch: String) async { await open(selectedSessionID, branch: branch) }
+
+    private func open(_ id: String?, branch: String?) async {
         #if BT_DIAGNOSTICS
         let historyStart = ProcessInfo.processInfo.systemUptime
         defer { DiagnosticsRecorder.shared.sample(.history, milliseconds: (ProcessInfo.processInfo.systemUptime - historyStart) * 1000) }
         #endif
         reset()
         selectedSessionID = id
+        branchID = branch
         guard let id, let endpoints else { return }
+        let shown = view
         do {
-            let history = try await makeAPI(endpoints).history(sessionID: id)
-            // Ignore history that arrives after the owner picked another conversation.
-            guard selectedSessionID == id else { return }
-            turns = history
-            if let active = direct?.active, active.sessionID == id { (streamingText, activity) = (active.text, active.tools) }
+            let history = try await makeAPI(endpoints).history(sessionID: id, branchID: branch)
+            // Ignore history that arrives after the owner picked another conversation or version.
+            guard view == shown else { return }
+            put(history)
+            if let active = direct?.active, isShown(active.sessionID, active.branchID) { (streamingText, activity) = (active.text, active.tools) }
         } catch {
-            if selectedSessionID == id { errorMessage = error.localizedDescription }
+            if view == shown { errorMessage = error.localizedDescription }
         }
     }
 
@@ -289,14 +288,13 @@ public final class ChatModel {
             if message != nil { takeBack(text, shownAs: nil) }
             return
         }
-        let local = ChatTurn(id: UUID().uuidString, ts: Date().timeIntervalSince1970, role: "user", text: text, compute: nil)
-        turns.append(local)
+        if message == nil, let edited = editing {
+            cancelEdit()
+            return await replace(edited, with: text, isEdit: true)
+        }
         if message == nil { draft = "" }
-        errorMessage = nil
-        notice = nil
-        limited = nil
-        streamingText = ""
-        if let direct { return await sendDirect(text, shownAs: local, over: direct) }
+        let local = showSending(text)
+        if let direct { return await sendDirect(text, shownAs: SentTurn(view: view, turnID: local.id), over: direct) }
         do {
             let fragments = modules.map(\.snapshot)
             let context = contextSnapshot(fragments)
@@ -323,6 +321,14 @@ public final class ChatModel {
             streamingText = nil
             errorMessage = Self.sendFailed
         }
+    }
+
+    func showSending(_ text: String) -> ChatTurn {
+        let local = ChatTurn(id: UUID().uuidString, ts: Date().timeIntervalSince1970, role: "user", text: text, compute: nil)
+        turns.append(local)
+        (errorMessage, notice, limited) = (nil, nil, nil)
+        streamingText = ""
+        return local
     }
 
     private func connectedSocket(_ endpoints: ChatEndpoints) async throws -> any ChatSocket {
@@ -522,7 +528,7 @@ public final class ChatModel {
             clearApprovals()
             // A rejected message may not have been saved; the server's history is the truth.
             if let id = selectedSessionID, let endpoints,
-               let history = try? await makeAPI(endpoints).history(sessionID: id),
+               let history = try? await makeAPI(endpoints).history(sessionID: id, branchID: nil),
                selectedSessionID == id {
                 turns = history
             }
@@ -556,6 +562,8 @@ public final class ChatModel {
         #endif
         dropSocket()
         clearApprovals()
+        cancelEdit()
+        branchID = nil
         turns = []
         streamingText = nil
         activity = []
@@ -578,37 +586,15 @@ public final class ChatModel {
         direct.onConflict = { [weak self] in self?.stuckTurn = $0 }
         direct.onActivity = { [weak self] in self?.show($0) }
         direct.onSettled = { [weak self] settled in
+            let lost = self?.unsettled
             self?.place(settled)
-            Task { await self?.reload(after: settled) }
+            Task { await self?.reload(after: settled, lost: lost) }
         }
     }
 
     /// The permission for servers that aren't on this Mac can change without the address changing.
     private func connectDirect() {
         direct?.use(server: endpoints?.directURL)
-    }
-
-    /// Asks this Mac's runtime who can answer and with which models.
-    /// `refresh` checks each CLI again instead of using its recent status.
-    public func loadLocalProviders(refresh: Bool = false) async {
-        guard let direct else { return }
-        providerLoads += 1
-        let load = providerLoads
-        var overtaken = false
-        for provider in Self.directProviders {
-            let report = await direct.report(on: provider, refresh: refresh)
-            // An answer to an older question must not replace a newer one, or bring back what a sign-out dropped.
-            guard load > shownLoads[provider, default: 0] else {
-                overtaken = true
-                continue
-            }
-            shownLoads[provider] = load
-            runtimes[provider] = report
-        }
-        let found = Self.directProviders.compactMap { runtimes[$0]?.value?.status }
-        if !found.isEmpty { providers = found }
-        // The load that overtook a refresh may show what was known before it. The runtime has the new answer now.
-        if refresh, overtaken { await loadLocalProviders() }
     }
 
     /// Stops the running turn. What BT had said is not kept in the conversation.
@@ -622,15 +608,15 @@ public final class ChatModel {
         await reloadHistory()
     }
 
-    private func sendDirect(_ text: String, shownAs local: ChatTurn, over direct: DirectTurnCoordinator) async {
+    func sendDirect(_ text: String, shownAs sending: SentTurn, over direct: DirectTurnCoordinator) async {
         isRunningDirect = true
         stopRequested = false
         defer { isRunningDirect = false }
-        var sessionID = selectedSessionID ?? ""
+        var (sessionID, branch) = (selectedSessionID ?? "", branchID)
         let (asked, wanted) = (answering, choice)
         let fragments = modules.map(\.snapshot)
         let context = contextSnapshot(fragments)
-        sent = SentTurn(view: view, turnID: local.id)
+        sent = sending
         #if BT_DIAGNOSTICS
         if diagnosticsRequested, DiagnosticsRecorder.shared.enabled {
             let turnID = UUID().uuidString.lowercased()
@@ -643,10 +629,14 @@ public final class ChatModel {
         do {
             let choice = try await direct.choice(for: asked, wanted: wanted)
             // Connecting may have settled the message before this one, which names their conversation.
-            if sent?.view == view { sessionID = selectedSessionID ?? "" }
-            let revision = sessionID.isEmpty ? 0 : try await direct.revision(of: sessionID)
+            if sent?.view == view { (sessionID, branch) = (selectedSessionID ?? "", branchID) }
+            let place = sessionID.isEmpty ? (branchID: DirectRequest.mainBranch, revision: 0)
+                : try await direct.place(in: sessionID, branchID: branch)
             guard !stopRequested else { throw CancellationError() }
-            let outcome = try await direct.send(sessionID: sessionID, revision: revision, choice: choice, text: text, context: context)
+            let outcome = try await direct.send(
+                sessionID: sessionID, branchID: place.branchID, revision: place.revision - (sending.replaced?.rest.count ?? 0),
+                choice: choice, text: text, context: context, fork: sending.replaced.map { DirectFork(turnID: $0.after) }
+            )
             sent = nil
             await finish(outcome, provider: choice.provider, text: text)
         } catch {
@@ -672,7 +662,7 @@ public final class ChatModel {
         #if BT_DIAGNOSTICS
         finishDiagnosticTurn(outcome.status == "completed" ? .completed : outcome.status == "interrupted" ? .cancelled : .failed)
         #endif
-        let isShown = { self.selectedSessionID == outcome.sessionID }
+        let isShown = { self.isShown(outcome.sessionID, outcome.branchID) }
         if isShown() {
             framed = (provider, nil)
             // Another pick made since is for the next message.
@@ -710,8 +700,15 @@ public final class ChatModel {
             selectedSessionID = active.sessionID
             Task { await loadSessions() }
         }
-        sent?.hasArrived = true
-        guard selectedSessionID == active.sessionID else { return }
+        if let arrived = sent, !arrived.hasArrived {
+            sent?.hasArrived = true
+            if arrived.view == view {
+                branchID = active.branchID
+                // The server's copy says where the other versions are.
+                if arrived.replaced != nil { Task { await reloadHistory(onlyWhileAnswering: true) } }
+            }
+        }
+        guard isShown(active.sessionID, active.branchID) else { return }
         #if BT_DIAGNOSTICS
         if streamingText?.isEmpty ?? true, !active.text.isEmpty, let diagnosticTurnID {
             DiagnosticsRecorder.shared.event(.firstText, turnID: diagnosticTurnID)
@@ -723,18 +720,24 @@ public final class ChatModel {
     /// Puts a turn that a lost connection or a restart left open where it belongs, before anything else is sent.
     private func place(_ settled: DirectTurnCoordinator.Settled) {
         switch settled {
-        case .neverSent(_, let text): takeBack(text, shownAs: unsettled)
+        case .neverSent(_, _, .some) where unsettled == nil: break  // `reload` finds what it was to replace
+        case .neverSent(_, let text, _): takeBack(text, shownAs: unsettled)
         case .saved(let sessionID), .closed(let sessionID):
-            if selectedSessionID == nil, unsettled?.view == view { selectedSessionID = sessionID }
+            if unsettled?.view == view {
+                if selectedSessionID == nil { selectedSessionID = sessionID }
+                branchID = nil  // the message made its branch the active one
+            }
         }
         unsettled = nil
     }
 
-    private func reload(after settled: DirectTurnCoordinator.Settled) async {
+    private func reload(after settled: DirectTurnCoordinator.Settled, lost: SentTurn?) async {
         switch settled {
-        case .neverSent(let sessionID, _):
-            if !sessionID.isEmpty, selectedSessionID == nil, !isSending { await select(sessionID) }
-            errorMessage = "Your last message didn't reach BT, so it's back in the box."
+        case .neverSent(let sessionID, let text, let change):
+            if !sessionID.isEmpty, selectedSessionID == nil, !isSending { await open(sessionID, branch: change?.branchID) }
+            if let change, lost == nil { restore(text, change, in: sessionID) }
+            let isRepeat = lost?.replaced?.isEdit == false
+            errorMessage = "Your last message didn't reach BT\(isRepeat ? ". Ask again if you still want another reply." : ", so it's back in the box.")"
         case .saved(let sessionID), .closed(let sessionID):
             guard !isRunningDirect else { return historyIsStale = true }
             await loadSessions()
@@ -748,15 +751,37 @@ public final class ChatModel {
     }
 
     /// Puts a message that didn't go out back in the composer, before anything typed since.
-    private func takeBack(_ text: String, shownAs shown: SentTurn?) {
-        if let shown, shown.view == view { turns.removeAll { $0.id == shown.turnID } }
-        draft = draft.isEmpty ? text : "\(text)\n\(draft)"
+    func takeBack(_ text: String, shownAs shown: SentTurn?) {
+        let isShown = shown?.view == view
+        if let shown, isShown, let index = turns.firstIndex(where: { $0.id == shown.turnID }) {
+            turns.replaceSubrange(index...index, with: shown.replaced?.rest ?? [])
+        }
+        if let replaced = shown?.replaced {
+            guard replaced.isEdit else { return }  // nobody typed it
+            if isShown { return edit(replaced.turn, as: text) }
+        }
+        // Not into an edit made since: it goes under that, with the draft.
+        if editing == nil { draft = joined(text, draft) } else { draftBeforeEdit = joined(text, draftBeforeEdit) }
     }
 
-    private func reloadHistory() async {
-        guard let id = selectedSessionID, let endpoints, let history = try? await makeAPI(endpoints).history(sessionID: id),
-              selectedSessionID == id else { return }
+    private func joined(_ text: String, _ draft: String) -> String { draft.isEmpty ? text : "\(text)\n\(draft)" }
+
+    private func reloadHistory(onlyWhileAnswering: Bool = false) async {
+        let (shown, branch) = (view, branchID)
+        guard let id = selectedSessionID, let endpoints,
+              let history = try? await makeAPI(endpoints).history(sessionID: id, branchID: branch),
+              view == shown, selectedSessionID == id, branchID == branch, !onlyWhileAnswering || streamingText != nil else { return }
+        put(history)
+    }
+
+    /// A branch always ends with a turn of its own.
+    private func put(_ history: [ChatTurn]) {
         turns = history
+        branchID = history.last?.branchID ?? branchID
+    }
+
+    func isShown(_ sessionID: String, _ branch: String) -> Bool {
+        selectedSessionID == sessionID && (branchID ?? branch) == branch
     }
 
     #if BT_DIAGNOSTICS
@@ -766,32 +791,4 @@ public final class ChatModel {
         self.diagnosticTurnID = nil
     }
     #endif
-}
-
-/// A message on its way: which view it was typed in, and its bubble there.
-private struct SentTurn {
-    let view: Int
-    let turnID: String
-    var hasArrived = false
-}
-
-private struct WaitingCall {
-    let module: any ToolModule
-    let name: String
-    let args: JSONValue
-    let socket: any ChatSocket
-}
-
-/// Sorted `key: value` lines for an approval card; strings print bare, anything else as JSON.
-private func argumentLines(_ args: JSONValue) -> [String] {
-    guard case .object(let fields) = args else { return [] }
-    return fields.keys.sorted().map { key in
-        let value: String
-        if case .string(let text) = fields[key] {
-            value = text
-        } else {
-            value = (try? JSONEncoder().encode(fields[key])).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        }
-        return "\(key): \(value)"
-    }
 }

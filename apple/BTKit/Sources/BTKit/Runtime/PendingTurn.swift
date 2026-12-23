@@ -12,6 +12,8 @@ struct PendingTurn: Codable, Equatable, Sendable {
     let profileID: String
     let sessionID: String
     var branchID = DirectRequest.mainBranch
+    /// Set when the message starts a branch of `branchID` instead of adding to it.
+    var fork: DirectFork?
     let revision: Int
     let choice: ModelChoice
     let text: String
@@ -29,6 +31,7 @@ extension PendingTurn {
             profileID: try values.decode(String.self, forKey: .profileID), sessionID: try values.decode(String.self, forKey: .sessionID),
             // Missing from a record saved before branches.
             branchID: try values.decodeIfPresent(String.self, forKey: .branchID) ?? DirectRequest.mainBranch,
+            fork: try values.decodeIfPresent(DirectFork.self, forKey: .fork),
             revision: try values.decode(Int.self, forKey: .revision), choice: try values.decode(ModelChoice.self, forKey: .choice),
             text: try values.decode(String.self, forKey: .text), reserved: try values.decodeIfPresent(Reserved.self, forKey: .reserved),
             result: try values.decodeIfPresent(Result.self, forKey: .result)

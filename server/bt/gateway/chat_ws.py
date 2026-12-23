@@ -53,6 +53,8 @@ def _provider_failure(provider: str | None, failure: Failure) -> tuple[str, dict
 	name = PROVIDER_NAMES.get(key, key)
 	if failure.kind in ("crashed", "other"):
 		return FAILED, {}
+	if failure.kind == "too_large":
+		return failure.message, {}
 	if failure.kind == "auth":
 		return " ".join(filter(None, (f"{name} is signed out.", SIGN_IN.get(key)))), {}
 	return f"{name}'s usage limit was reached.", ({} if failure.reset_at is None else {"reset_at": failure.reset_at})

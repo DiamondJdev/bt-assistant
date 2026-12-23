@@ -19,7 +19,7 @@ struct Mac11Chat: View {
             }
             VStack(spacing: 0) {
                 ChatHeader(chat: chat)
-                ChatMessages(store: store, chat: chat)
+                ChatMessages(store: store, chat: chat, router: router)
                 composer
             }
             .frame(maxWidth: .infinity)
@@ -64,8 +64,17 @@ struct Mac11Chat: View {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
+            if chat.editing != nil {
+                HStack(spacing: 8) {
+                    Text("Editing a message. Sending it starts a new version; the old one stays.")
+                        .mac11(.meta).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Cancel") { chat.cancelEdit() }.buttonStyle(.mac11(.ghost)).keyboardShortcut(.cancelAction)
+                }
+                .padding(.leading, 12)
+            }
             ConversationComposer(
-                text: Bindable(chat).draft, problem: problem, focusID: chat.selectedSessionID ?? "new",
+                text: Bindable(chat).draft, problem: problem,
+                focusID: (chat.selectedSessionID ?? "new") + (chat.editing?.id ?? ""),
                 stop: chat.canStop ? { Task { await chat.stop() } } : nil,
                 send: { Task { await chat.send() } }
             )
@@ -245,6 +254,7 @@ private struct ChatHeader: View {
 private struct ChatMessages: View {
     let store: AppStore
     let chat: ChatModel
+    let router: Mac11Router
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -269,7 +279,10 @@ private struct ChatMessages: View {
                 if let time = ChatText.timeLabel(before: index, in: turns, now: store.now, calendar: store.calendar) {
                     Text(time).mac11(.small).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity)
                 }
-                ChatBubble(text: turn.text, isOwner: turn.role == "user", note: chat.deliveryNote(turn.id))
+                VStack(spacing: 4) {
+                    ChatBubble(text: turn.text, isOwner: turn.role == "user", note: chat.deliveryNote(turn.id))
+                    ChatTurnActions(turn: turn, chat: chat, router: router)
+                }
             }
             if let text = chat.streamingText {
                 let shows = ChatText.hasSomethingToShow(text)

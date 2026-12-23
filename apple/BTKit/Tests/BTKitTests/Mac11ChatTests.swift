@@ -444,6 +444,8 @@ private final class SlowRuntime: DirectRuntime {
         ), models: nil, capabilities: record)
     }
 
+    func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit { RuntimeFit(fits: true, needed: 1, window: 2) }
+
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, any Error> { throw CancellationError() }
     func interrupt(id: String) async {}
     func answerTool(id: String, ok: Bool, content: String) async {}

@@ -23,6 +23,7 @@ class _Live:
 	session: Session
 	provider: str
 	tools: frozenset[str]
+	branch: str
 	idle: asyncio.TimerHandle | None = None
 
 
@@ -56,14 +57,15 @@ class SessionManager:
 		if live and live.idle:
 			live.idle.cancel()
 			live.idle = None
-		tools = _tool_names(conv)
+		store = store or get_store()
+		branch = await asyncio.to_thread(store.active_branch, sid)
+		wanted = (provider_key, _tool_names(conv), branch)
 		if live:
-			if not getattr(live.session, "dead", False) and live.provider == provider_key and live.tools == tools:
+			if not getattr(live.session, "dead", False) and (live.provider, live.tools, live.branch) == wanted:
 				return live.session, False, False
-			# Same conversation on another provider or toolset: keep its /mcp token and chat grants.
+			# Same conversation on another provider, toolset or branch: keep its /mcp token and chat grants.
 			self._live.pop(sid, None)
 			await _close(live.session)
-		store = store or get_store()
 		ref = await asyncio.to_thread(store.native_ref, sid, provider_key)
 		provider = self._providers[provider_key]
 		try:
@@ -76,7 +78,7 @@ class SessionManager:
 			await asyncio.to_thread(store.set_native_ref, sid, provider_key, None)
 			ref = None
 			session = await provider.open_session(conv, None)
-		self._live[sid] = _Live(session, provider_key, tools)
+		self._live[sid] = _Live(session, *wanted)
 		return session, ref is None, ref is not None
 
 	def release(self, session_id: str) -> None:

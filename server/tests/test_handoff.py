@@ -1,7 +1,8 @@
 import asyncio
 import re
 
-from bt.llm.handoff import handoff_preamble, read_conversation
+from bt.llm import handoff
+from bt.llm.handoff import budget, handoff_preamble, read_conversation
 from bt.llm.turns import _handoff
 from bt.transcript.store import TranscriptStore, Turn
 
@@ -157,3 +158,30 @@ def test_reader_refuses_positions_outside_the_conversation():
     store, sid = _store_with(['a', 'b'])
     assert read_conversation(store, sid, 3, 1) == 'There is no message 3. This conversation has messages 1 to 2.'
     assert read_conversation(store, sid, 0, 1).startswith('There is no message 0.')
+
+
+def test_messages_that_never_arrived_are_counted_as_left_out():
+    turns = _alternating(['a', 'b', 'c'])
+    result = handoff_preamble(turns, first=True, start=4, omitted=3)
+    assert '3 messages were left out to save space.' in result and 'at message 3, 2, 1.' in result
+    tight = handoff_preamble(turns, first=True, start=100, omitted=99, limit_bytes=800)
+    assert '99 messages were left out' in tight and len(tight.encode()) <= 800
+
+
+def test_history_gets_what_the_request_leaves():
+    room = budget(20_000, 'x' * 3_000, 'é' * 1_500)  # 1,000 tokens each
+    assert (room.needed, room.window, room.fits) == (18_000, 20_000, True)
+    assert room.history_bytes == 6_000
+    assert budget(None).window == 128_000 and budget(None).history_bytes == handoff.HANDOFF_BYTES
+    assert budget(None, 'four').needed == 16_000 + 2  # rounded up
+
+
+def test_a_request_that_does_not_fit_leaves_nothing_for_history():
+    room = budget(20_000, 'x' * 12_003)
+    assert not room.fits and room.needed == 20_001 and room.history_bytes == 0
+    assert handoff_preamble(_alternating(['a', 'b']), first=True, limit_bytes=room.history_bytes) is None
+
+
+def test_the_model_hears_of_history_even_when_none_of_it_fits():
+    result = handoff_preamble([], first=True, start=8, omitted=7)
+    assert '7 messages were left out' in result and 'at message 7, 6' in result

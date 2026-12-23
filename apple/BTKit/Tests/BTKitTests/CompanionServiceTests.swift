@@ -57,6 +57,12 @@ import Testing
         await service.stop()
     }
 
+    @Test func readsWhetherAMessageFits() async throws {
+        let service = try service(answering("fit", fixtureBody("fit")))
+        #expect(try await service.fit(["text": "Hi"]) == RuntimeFit(fits: false, needed: 130_000, window: 128_000))
+        await service.stop()
+    }
+
     @Test func anErrorFrameThrowsAReadableError() async throws {
         let service = try service(answering("error", #"{"code":"unavailable"}"#))
         await #expect(throws: CompanionService.Failure(code: "unavailable")) { try await service.providers() }

@@ -1,6 +1,6 @@
 {
   "about": "Every frame of /runtime/v1/ws, in one conversation. The server and Swift tests both read this file. Server ids are fixed here and random in real use. The \"example\" command exists only in tests.",
-  "ids": ["session-1", "turn-1", "reply-1", "turn-2", "turn-3"],
+  "ids": ["session-1", "turn-1", "reply-1", "turn-2", "branch-2", "turn-3"],
   "exchanges": [
     {
       "name": "hello",
@@ -75,6 +75,33 @@
       "receive": {"v": 2, "type": "error", "code": "not_found", "message": "Branch not found.", "request_id": "req-5", "turn_id": null, "revision": null}
     },
     {
+      "name": "begin a branch",
+      "send": {"v": 2, "type": "begin", "session_id": "session-1", "branch_id": "main", "request_id": "req-6", "revision": 0, "provider": "claude", "text": "Hello again", "fork": {"turn_id": null}},
+      "receive": {
+        "v": 2, "type": "ticket", "request_id": "req-6", "turn_id": "turn-3", "session_id": "session-1", "branch_id": "branch-2",
+        "revision": 1, "provider": "claude", "profile_id": "mac-dev-1", "state": "running",
+        "history": [{"role": "user", "text": "Hello again"}], "resume_ref": null, "seen_revision": 0
+      }
+    },
+    {
+      "name": "read",
+      "send": {"v": 2, "type": "read", "turn_id": "turn-3", "at": 1, "count": 1, "text_offset": 0},
+      "receive": {"v": 2, "type": "read", "turn_id": "turn-3", "text": "[message 1] Pilot: Hello again\n(This is the start of the conversation.)"}
+    },
+    {
+      "name": "status of a branch",
+      "send": {"v": 2, "type": "status", "session_id": "session-1", "branch_id": "main"},
+      "receive": {
+        "v": 2, "type": "status", "session_id": "session-1", "branch_id": "main", "revision": 3,
+        "ticket": {
+          "request_id": "req-6", "turn_id": "turn-3", "session_id": "session-1", "branch_id": "branch-2",
+          "revision": 1, "provider": "claude", "profile_id": "mac-dev-1", "state": "running",
+          "history": [{"role": "user", "text": "Hello again"}], "resume_ref": null, "seen_revision": 0
+        },
+        "receipt": null
+      }
+    },
+    {
       "name": "unknown field",
       "send": {"v": 2, "type": "cancel", "turn_id": "turn-2", "force": true},
       "receive": {"v": 2, "type": "error", "code": "invalid", "message": "Unrecognized message.", "request_id": null, "turn_id": "turn-2", "revision": null}
@@ -83,14 +110,17 @@
       "name": "first sync",
       "send": {"v": 2, "type": "sync", "epoch": "", "after": 0},
       "receive": {
-        "v": 2, "type": "changes", "live": false, "epoch": "epoch-1", "seq": 3, "reset": true, "more": false,
-        "entries": [{"kind": "branch", "id": "session-1/main", "revision": 3, "deleted": false, "state": {"session_id": "session-1", "branch_id": "main", "revision": 3}}]
+        "v": 2, "type": "changes", "live": false, "epoch": "epoch-1", "seq": 4, "reset": true, "more": false,
+        "entries": [
+          {"kind": "branch", "id": "session-1/main", "revision": 3, "deleted": false, "state": {"session_id": "session-1", "branch_id": "main", "revision": 3}},
+          {"kind": "branch", "id": "session-1/branch-2", "revision": 1, "deleted": false, "state": {"session_id": "session-1", "branch_id": "branch-2", "revision": 1}}
+        ]
       }
     },
     {
       "name": "sync with nothing new",
-      "send": {"v": 2, "type": "sync", "epoch": "epoch-1", "after": 3},
-      "receive": {"v": 2, "type": "changes", "live": false, "epoch": "epoch-1", "seq": 3, "reset": false, "more": false, "entries": []}
+      "send": {"v": 2, "type": "sync", "epoch": "epoch-1", "after": 4},
+      "receive": {"v": 2, "type": "changes", "live": false, "epoch": "epoch-1", "seq": 4, "reset": false, "more": false, "entries": []}
     },
     {
       "name": "command",

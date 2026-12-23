@@ -16,7 +16,7 @@ from bt.companion import direct
 from bt.companion.profiles import login_path, profile_env
 from bt.llm import capabilities
 from bt.llm.claude import ClaudeProvider
-from bt.llm.capabilities import Model
+from bt.llm.capabilities import Controls, Model, Observed
 from bt.llm.codex import CodexProvider
 from bt.llm.codex_rpc import AppServer, default_argv
 from bt.llm.provider import Conversation, TextDelta, TurnEnd, TurnInput, TurnIO
@@ -547,3 +547,97 @@ async def test_codex_sign_in_over_the_pipe(monkeypatch, tmp_path):
 
 def test_the_fake_clis_are_the_ones_found():
     assert os.environ['BT_CLAUDE_BIN'] == str(FAKES / 'claude') and CODEX.is_dir()
+
+
+# -- what fits --
+
+READER = {'name': 'bt_conversation_read', 'description': 'Read.', 'parameters': {'type': 'object', 'properties': {}}}
+
+
+def ticket(texts, seen=0, revision=None, **changes):
+    history = [{'role': 'user' if i % 2 == 0 else 'bt', 'text': t} for i, t in enumerate(texts)]
+    return {'provider': 'claude', 'session_id': 's', 'history': history, 'revision': revision or len(texts),
+            'seen_revision': seen, 'model': 'opus', 'tools': [], **changes}
+
+
+class Windowed:
+    """A provider whose models say how much they hold."""
+    key = 'claude'
+
+    def __init__(self, context):
+        self.context, self.controls, self.observed = context, Controls(), Observed()
+
+    async def status(self):
+        return SimpleNamespace(status='ready', installed=True, signed_in=True, version='1', account=1, account_label=None, message=None)
+
+    async def models(self):
+        return [Model('opus', 'Opus', True, context=self.context, native='claude-opus')]
+
+
+@sync
+async def test_the_note_offers_the_reader_only_when_the_app_does(monkeypatch):
+    # 60 messages, of which the ticket brings the last three.
+    body = ticket(['a', 'b', 'c'], revision=60)
+    without = direct._parse(body).preamble(None)
+    assert '57 messages were left out to save space.' in without and 'bt_conversation_read' not in without
+    offered = direct._parse(body | {'tools': [READER]}).preamble(None)
+    assert 'Read one with bt_conversation_read(at=N, count=1) at message 57, 56' in offered
+    seen = direct._parse(body | {'seen_revision': 40}).preamble(None)
+    assert '17 messages were left out' in seen
+
+
+@sync
+async def test_what_does_not_fit_is_found_before_the_message_is_reserved(monkeypatch):
+    def fit(window, **changes):
+        monkeypatch.setattr(direct, 'provider_for', lambda key: Windowed(window))
+        capabilities._LISTED.clear()
+        return direct.fit({'provider': 'claude', 'model': 'opus', 'text': 'x' * 30_000, 'context': None, 'tools': [], **changes})
+
+    small = await fit(20_000)
+    assert small['fits'] is False and small['window'] == 20_000 and small['needed'] > 26_000
+    assert (await fit(200_000))['fits'] is True
+    assert (await fit(None))['window'] == 128_000
+    assert (await fit(200_000, context='y' * 600_000))['fits'] is False
+    assert (await fit(200_000, tools=[READER | {'description': 'z' * 600_000}]))['fits'] is False
+    assert await fit(200_000, model='gone') == {'code': 'unsupported_model'}
+    assert await fit(200_000, text=3) == {'code': 'invalid'}
+
+
+@sync
+async def test_a_context_size_a_turn_reported_counts_when_the_list_has_none(monkeypatch):
+    provider = Windowed(None)
+    provider.observed.note_window('claude-opus', 1_000_000)
+    monkeypatch.setattr(direct, 'provider_for', lambda key: provider)
+    capabilities._LISTED.clear()
+    room = await direct.fit({'provider': 'claude', 'model': 'opus', 'text': 'Hi', 'context': None, 'tools': []})
+    assert room['window'] == 1_000_000
+
+
+@sync
+async def test_a_small_window_trims_history_and_never_the_message(monkeypatch):
+    asked = []
+
+    class Session:
+        native_ref = None
+        async def start_turn(self, turn, io):
+            asked.append(turn)
+        async def events(self):
+            yield TextDelta('i', 0, 'ok')
+            yield TurnEnd('completed')
+        async def close(self):
+            pass
+
+    class Small(Windowed):
+        async def open_session(self, conv, ref):
+            return Session()
+
+    async def send(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(direct, 'provider_for', lambda key: Small(30_000))
+    texts = [f'{i} ' + 'h' * 6_000 for i in range(11)]
+    texts[-1] = 'NOW ' + 'n' * 9_000
+    ended = await direct.start_turn({'id': 't', 'body': ticket(texts)}, send)
+    assert ended['status'] == 'completed'
+    assert asked[0].text == texts[-1]
+    assert '9 hhh' in asked[0].preamble and '5 hhh' not in asked[0].preamble and 'left out' in asked[0].preamble
