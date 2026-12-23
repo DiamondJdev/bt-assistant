@@ -104,10 +104,7 @@ struct BTMessageView: View {
 
     /// Inline markdown (bold, code, links) from the server; plain text when it doesn't parse.
     static func markdown(_ text: String) -> AttributedString {
-        BTPerformance.measure(.markdown) {
-            let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-            return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
-        }
+        BTPerformance.measure(.markdown) { InlineMarkdown.parse(text) }
     }
 }
 
