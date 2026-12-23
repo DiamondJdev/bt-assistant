@@ -1,6 +1,6 @@
 # Mac 11 Phase 1 installed evidence
 
-December 22, 2026 · Installed at `ec6c597`, retested through `abd61d0` · Phase 1 stays open until the restart check below has a result · [Plan](../../superpowers/plans/2026-12-21-mac-11-phase-1.md#task-9-prove-the-installed-runtime-on-both-hosts) · [Inventory](phase-1-inventory.md)
+December 22, 2026 · Installed at `ec6c597`, retested through `abd61d0` · Phase 1 stays open until a real restart, login item revocation and running beside the production app have results · [Plan](../../superpowers/plans/2026-12-21-mac-11-phase-1.md#task-9-prove-the-installed-runtime-on-both-hosts) · [Inventory](phase-1-inventory.md)
 
 BT Dev ran from `/Applications` against a disposable hub on `127.0.0.1:8081` with its own database. The Mac runs macOS 27.0.1 (26A434) with Xcode 27.2, Claude Code 2.1.352 and Codex 0.175.0. The plan's baseline was Claude Code 2.1.330. The Firefly checks used a throwaway pod in its own `bt-trial` namespace, with its own volume, token and provider homes. The live BT pod kept running with no restarts, and the production Mac app was never opened.
 
@@ -118,6 +118,6 @@ Two wording problems remain. Settings tells a signed-out Codex user to sign in f
 | BT Dev coexists with production and starts silently | Open. Silent start and upgrade passed. A real login, revocation and coexistence are pending. |
 | Approved shell and direct Chat work in the installed app | Met, with one discrepancy at 1200pt. Direct Chat passed with both providers after the crash fix. The VoiceOver, menu bar panel, notification and larger text results are the owner's reports. |
 | A regular turn runs locally with independent subscription profiles | Met for turns: both providers completed turns on the Mac and in the Pi pod. Codex sign-ins are separate on each host. On the Mac, BT Dev shares the owner's Claude sign-in. |
-| Local tool execution respects the current grant | Met. An authorized read, a refused write and a revoked grant passed with Claude and Codex. A revoked grant reached the running app only after a relaunch. |
+| Local tool execution respects the current grant | Partly met. An authorized read, a refused write and a revoked grant passed with Claude and Codex. A revoked grant reached the running app only after a relaunch, and turning access off in System Settings is untested. |
 | One canonical reply survives a disconnect | Met, in the fixture and live against both a local hub and the Pi pod. |
 | Release and backup risks are visible | Met. See the [inventory](phase-1-inventory.md). |
