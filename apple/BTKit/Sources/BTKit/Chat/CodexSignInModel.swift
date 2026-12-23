@@ -27,7 +27,8 @@ public final class CodexSignInModel {
     public func refresh() async {
         do {
             codex = try await api.providers().first { $0.key == "codex" }
-            error = nil
+            // A pending sign-in that nothing polls ended on an error; keep it.
+            if !isPending || polling != nil { error = nil }
         } catch {
             self.error = Self.message(error)
         }
@@ -57,15 +58,32 @@ public final class CodexSignInModel {
         }
         starting = false
         if stopped { return }
-        let task = Task { await self.pollUntilDone() }
-        polling = task
-        await task.value
-        polling = nil
+        await poll()
         if stopped { return }
+        await refreshAfterPolling()
+    }
+
+    private func refreshAfterPolling() async {
         let gaveUp = login == nil ? error : nil
         await refresh()
         // The status check clears `error`. Keep it unless the sign-in went through or was started again.
         if let gaveUp, login == nil, codex?.signedIn != true { error = gaveUp }
+    }
+
+    /// Polls again for a sign-in left pending by `stop()`, as when the settings window opens again.
+    /// True if this saw the sign-in end.
+    public func resume() async -> Bool {
+        stopped = false
+        guard isPending else { return false }
+        // A stopped poll can still have a request in flight, and its answer can end the sign-in.
+        if let polling, polling.isCancelled { await polling.value }
+        if isPending {
+            guard !starting, polling == nil, !Task.isCancelled else { return false }
+            await poll()
+        }
+        guard !isPending, !Task.isCancelled else { return false }
+        await refreshAfterPolling()
+        return true
     }
 
     public func cancel() async {
@@ -83,6 +101,15 @@ public final class CodexSignInModel {
     public func stop() {
         stopped = true
         polling?.cancel()
+    }
+
+    private func poll() async {
+        let task = Task {
+            await self.pollUntilDone()
+            self.polling = nil  // here, not after the wait below, where it could clear a newer poll
+        }
+        polling = task
+        await task.value
     }
 
     /// Failed polls show their error and are tried again. After `retryFor` without an answer, `login` is cleared

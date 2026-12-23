@@ -73,6 +73,8 @@ struct CodexSignInControls: View {
                 .task { await model.refresh() }
                 .task(id: codex?.resetAt) { await refreshAfterReset() }
                 .onDisappear { model.stop() }
+                // The settings window keeps this model while it's closed.
+                .task { if await model.resume() { await onSignIn() } }
             if let login = model.login, model.isPending {
                 Text(login.userCode)
                     .font(.mono(28, .medium))

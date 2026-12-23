@@ -60,6 +60,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - A conversation's revision is its full turn count. Ask the server for it; `/history` stops at 200 turns.
 - A `Task {}` body runs later, so check state inside it, not before it. `await Task.yield()` and `await task.value` leave the main actor, so in tests they don't fix the order of main-actor work.
 - Mac 11's variable font has no bold for `Text` to find, so Markdown bold draws as regular. Set the font on those runs, as `ChatBubble.markdown` does.
+- `swift build` stamps a binary as linked against SDK 14.0, so SwiftUI keeps its old window behavior (closing Settings doesn't call `onDisappear`). Xcode builds call it and keep the view's `@State`. To check window behavior in a scratch app, link with `-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker <SDK version>`.
 - Never put `accessibilityLabel` on a `Text` with `textSelection`: reading it recursed until BT crashed. Label a container with `.accessibilityElement(children: .contain)`.
 - `SMAppService.mainApp.status` is `.notFound`, not `.notRegistered`, until an app is first registered. Registering still works.
 - Change chat Markdown in `InlineMarkdown` by asking Foundation's parser where the styles are, not with regexes that guess. In inline mode its source positions are UTF-8 bytes on line 1, counted after CRLF becomes LF, and a link's text comes back as one run with no styles.
