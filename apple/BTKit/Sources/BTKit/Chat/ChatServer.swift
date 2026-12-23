@@ -82,7 +82,8 @@ public struct URLSessionChatAPI: ChatAPI, CodexSignInAPI {
     }
 
     public func codexLogin() async throws -> CodexLogin {
-        try await get(endpoints.codexLoginURL)
+        // Polled every 2 seconds, so a request stuck on a dropped connection must not hold up the next one.
+        try await send(endpoints.codexLoginURL, method: "GET", timeout: 10)
     }
 
     public func cancelCodexLogin() async throws -> CodexLogin {
@@ -93,8 +94,8 @@ public struct URLSessionChatAPI: ChatAPI, CodexSignInAPI {
         try await send(url, method: "GET")
     }
 
-    private func send<T: Decodable>(_ url: URL, method: String) async throws -> T {
-        var request = URLRequest(url: url)
+    private func send<T: Decodable>(_ url: URL, method: String, timeout: TimeInterval = 60) async throws -> T {
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = method
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
