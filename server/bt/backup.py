@@ -22,6 +22,10 @@ def backup_database(source: Path, destination: Path) -> None:
 				live.backup(backup)
 				if backup.execute("PRAGMA integrity_check").fetchone() != ("ok",):
 					raise RuntimeError("Backup integrity check failed")
+				# A restored copy must start a new epoch, or apps would trust change numbers it never gave out.
+				if backup.execute("SELECT 1 FROM sqlite_master WHERE name = 'feed'").fetchone():
+					with backup:
+						backup.execute("UPDATE feed SET epoch = NULL")
 		# Linking fails if the destination exists, preserving earlier backups.
 		os.link(temporary, destination)
 	finally:

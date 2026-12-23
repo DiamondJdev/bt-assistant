@@ -96,6 +96,8 @@ public final class DirectTurnCoordinator {
     private let store: PendingTurnStore
     private let channel: DirectChannel
     private let backoff: [Duration]
+    /// What Firefly shares with every app: conversations' lengths, approval requests and so on.
+    let changes: ChangeFeed
 
     private var server: URL?
     private var keepingConnected: Task<Void, Never>?
@@ -141,6 +143,8 @@ public final class DirectTurnCoordinator {
         self.channel = channel
         self.backoff = backoff
         store = PendingTurnStore(root: profile.root)
+        changes = ChangeFeed(root: profile.root)
+        channel.onChanges = { [changes] in changes.receive($0) }
     }
 
     // MARK: Connection
@@ -197,6 +201,7 @@ public final class DirectTurnCoordinator {
             defer { if self.server == server { connecting = nil } }
             try Task.checkCancellation()  // the address changed before this began
             try await channel.connect(to: server, profileID: store.profileID(prefix: profile.id))
+            Task { await followChanges() }  // beside the turn work
         }
         connecting = task
         do {
@@ -210,6 +215,22 @@ public final class DirectTurnCoordinator {
         }
         guard self.server == server else { throw Failure.offline }
         onConnection?(true)
+    }
+
+    /// Firefly sends nothing by itself until a sync has reached the end, so one it refuses is tried again.
+    /// If the connection goes instead, the next one starts this over from the same place.
+    private func followChanges() async {
+        var failures = 0
+        while channel.isReady {
+            do {
+                return try await changes.sync(over: channel)
+            } catch is DirectRefusal {
+                try? await Task.sleep(for: backoff[min(failures, backoff.count - 1)])
+                failures += 1
+            } catch {
+                return
+            }
+        }
     }
 
     // MARK: Sending
@@ -330,7 +351,7 @@ public final class DirectTurnCoordinator {
 
     private func begin(_ turn: PendingTurn) async throws -> DirectTicket {
         let request = DirectRequest.begin(
-            sessionID: turn.sessionID, requestID: turn.requestID, revision: turn.revision, provider: turn.choice.provider, text: turn.text
+            sessionID: turn.sessionID, branchID: turn.branchID, requestID: turn.requestID, revision: turn.revision, provider: turn.choice.provider, text: turn.text
         )
         do {
             return try await ticket(request)

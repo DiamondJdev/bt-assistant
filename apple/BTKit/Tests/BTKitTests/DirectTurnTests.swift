@@ -23,7 +23,12 @@ final class FakeHub {
     var dropRequest: String?
     /// Answers the next request of this type with an error of this code.
     var refuse: (type: String, code: String)?
-    var version = 1
+    var version = 2
+    /// Answers to `sync`, in order. Once they run out, there is nothing new.
+    var pages: [JSONValue] = []
+    var syncs: [JSONValue] = []
+    /// Sent right behind the next answer to `sync`.
+    var pushAfterSync: JSONValue?
     private(set) var sockets: [FakeSocket] = []
     private(set) var urls: [URL] = []
 
@@ -50,9 +55,13 @@ final class FakeHub {
         var reply = refuse?.type == type ? error(refuse!.code) : handle(type, string, asked, socket)
         if refuse?.type == type { refuse = nil }
         if dropReplyTo == type { dropReplyTo = nil; return socket.close() }
-        reply["v"] = 1
+        reply["v"] = .number(Double(version))
         let data = try JSONEncoder().encode(JSONValue.object(reply))
-        guard delayReplyTo == type else { return socket.push(data) }
+        guard delayReplyTo == type else {
+            socket.push(data)
+            if type == "sync", let pushed = pushAfterSync { pushAfterSync = nil; socket.push(try JSONEncoder().encode(pushed)) }
+            return
+        }
         delayReplyTo = nil
         socket.lingers = true
         late = { socket.push(data) }
@@ -66,10 +75,15 @@ final class FakeHub {
     private func handle(_ type: String, _ string: (String) -> String, _ asked: [String: JSONValue], _ socket: FakeSocket) -> [String: JSONValue] {
         switch type {
         case "hello":
-            if version != 1 { return error("unsupported_version") }
+            if version != 2 { return error("unsupported_version") }
             socket.profile = string("profile_id")
             return ["type": "ready", "profile_id": .string(socket.profile), "providers": ["claude", "codex"]]
+        case "sync":
+            syncs.append(.object(asked))
+            if !pages.isEmpty, case .object(let page) = pages.removeFirst() { return page }
+            return ["type": "changes", "live": false, "epoch": asked["epoch"]!, "seq": asked["after"]!, "reset": false, "more": false, "entries": []]
         case "begin":
+            guard string("branch_id") == "main" else { return error("not_found") }
             if let known = rows.values.first(where: { $0.profile == socket.profile && $0.request == string("request_id") }) {
                 return known.text == string("text") ? ticket(known) : error("conflict")
             }
@@ -80,7 +94,7 @@ final class FakeHub {
             let turn = "turn-\(rows.count + 1)"
             let earlier = rows.values.filter { $0.session == session && $0.ref != nil }.max { $0.final! < $1.final! }
             rows[turn] = Row(ticket: [
-                "turn_id": .string(turn), "session_id": .string(session), "revision": .number(Double(history[session]!.count)),
+                "turn_id": .string(turn), "session_id": .string(session), "branch_id": "main", "revision": .number(Double(history[session]!.count)),
                 "provider": .string(string("provider")),
                 "history": .array(history[session]!.map { ["role": .string($0.role), "text": .string($0.text)] }),
                 "resume_ref": earlier?.ref.map(JSONValue.string) ?? .null, "seen_revision": .number(Double(earlier?.final ?? 0)),
@@ -109,7 +123,7 @@ final class FakeHub {
             let row = rows.first { $0.value.profile == socket.profile
                 && (byRequest ? $0.value.request == string("request_id") : $0.value.session == string("session_id") && $0.value.state == "running") }
             guard let session = row?.value.session ?? (byRequest ? nil : string("session_id")), let turns = history[session] else { return error("not_found") }
-            return ["type": "status", "session_id": .string(session), "revision": .number(Double(turns.count)),
+            return ["type": "status", "session_id": .string(session), "branch_id": "main", "revision": .number(Double(turns.count)),
                     "ticket": row.map { .object(ticket($0.value)) } ?? .null,
                     "receipt": row.flatMap { $0.value.state == "running" ? nil : .object(receipt($0.key)) } ?? .null]
         default: return error("invalid")
@@ -122,7 +136,7 @@ final class FakeHub {
 
     private func receipt(_ id: String) -> [String: JSONValue] {
         let row = rows[id]!
-        return ["type": "receipt", "turn_id": .string(id), "session_id": .string(row.session), "status": .string(row.state),
+        return ["type": "receipt", "turn_id": .string(id), "session_id": .string(row.session), "branch_id": "main", "status": .string(row.state),
                 "revision": .number(Double(row.final!))]
     }
 }
@@ -278,13 +292,15 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     @Test func framesMatchTheSharedFixture() throws {
         struct Fixture: Decodable { struct Exchange: Decodable { let name: String, send: JSONValue, receive: JSONValue }; let exchanges: [Exchange] }
         let root = URL(fileURLWithPath: #filePath).pathComponents.dropLast(5).joined(separator: "/")
-        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: URL(fileURLWithPath: root + "/server/tests/fixtures/direct/v1.json")))
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: URL(fileURLWithPath: root + "/server/tests/fixtures/direct/v2.json")))
         let ours: [String: DirectRequest] = [
             "hello": .hello(profileID: "mac-dev-1"),
-            "begin a new conversation": .begin(sessionID: "", requestID: "req-1", revision: 0, provider: "claude", text: "Hello"),
+            "begin a new conversation": .begin(sessionID: "", branchID: "main", requestID: "req-1", revision: 0, provider: "claude", text: "Hello"),
             "finish": .finish(turnID: "turn-1", revision: 1, status: "completed", text: "Hi there", nativeRef: "native-1"),
             "cancel": .cancel(turnID: "turn-2"), "status of a request": .requestStatus(requestID: "req-1"),
             "status of a conversation": .sessionStatus(sessionID: "session-1"),
+            "first sync": .sync(epoch: "", after: 0), "status of a command": .commandStatus(requestID: "cmd-1"),
+            "command": .command(requestID: "cmd-1", name: "example", args: ["note": "Hi"]),
         ]
         var checked = 0
         for exchange in fixture.exchanges {
@@ -294,9 +310,18 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
             case "hello": #expect(reply == .ready(profileID: "mac-dev-1"))
             case "begin again, resuming":
                 guard case .ticket(let ticket) = reply else { Issue.record("not a ticket"); break }
-                #expect(ticket.resumeRef == "native-1" && ticket.seenRevision == 2 && ticket.history.count == 3)
+                #expect(ticket.branchID == "main" && ticket.resumeRef == "native-1" && ticket.seenRevision == 2 && ticket.history.count == 3)
             case "finish", "cancel": if case .receipt = reply {} else { Issue.record("not a receipt") }
             case "status of a request", "status of a conversation": if case .status = reply {} else { Issue.record("not a status") }
+            case "first sync":
+                guard case .changes(let page) = reply else { Issue.record("not changes"); break }
+                #expect(page.epoch == "epoch-1" && page.seq == 3 && page.reset && !page.more && !page.live)
+                #expect(page.entries.map(\.id) == ["session-1/main"] && page.entries.first?.revision == 3)
+            case "command", "status of a command":
+                #expect(reply == .commandReceipt(DirectCommandReceipt(requestID: "cmd-1", name: "example", result: ["noted": "Hi"])))
+            case "unsupported version":
+                // Sent in the asker's version, so an app of any version can read why.
+                #expect(reply == .error(DirectRefusal(code: "unsupported_version", message: "This server speaks version 2.")))
             case "busy": #expect(reply == .error(DirectRefusal(code: "busy", message: "Another reply is still open in this conversation.")))
             default: break
             }
@@ -626,7 +651,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         #expect(try await turns.choice(for: "claude") == ModelChoice(provider: "claude", model: "opus"))
         provider.ready = false
         await #expect(throws: DirectTurnCoordinator.Failure.refused("Claude is signed out.")) { try await turns.choice(for: "claude") }
-        #expect(hub.received == ["hello"])
+        #expect(hub.count("begin") == 0)
     }
 
     /// Only a turn that works clears a limit without a reset time, so one has to be allowed to try.
@@ -662,11 +687,17 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func anOlderServerIsNotAskedAgain() async throws {
-        hub.version = 2
+        hub.version = 1
         let turns = try setup.coordinator()
         turns.use(server: setup.url)
         try await eventually { hub.count("hello") == 1 }
         try await Task.sleep(for: .milliseconds(150))
         #expect(hub.count("hello") == 1 && !turns.isConnected)
+    }
+
+    /// Saved by a version of BT from before branches.
+    @Test func aRecordWithoutABranchIsOnTheMainOne() throws {
+        let old = #"{"requestID":"r","hub":"h","profileID":"p","sessionID":"s","revision":1,"choice":{"provider":"claude","model":"opus"},"text":"x"}"#
+        #expect(try JSONDecoder().decode(PendingTurn.self, from: Data(old.utf8)).branchID == "main")
     }
 }

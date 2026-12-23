@@ -15,10 +15,11 @@ from websockets.sync.client import connect
 
 from bt.gateway import chat_ws, gateway
 from bt.transcript import direct as direct_mod
+from bt.transcript.commands import COMMANDS, Command, CommandArgs
 from bt.transcript.direct import DirectError, DirectTurns
 from bt.transcript.store import TranscriptStore
 
-FIXTURE = json.loads((Path(__file__).parent / 'fixtures/direct/v1.json').read_text())
+FIXTURE = json.loads((Path(__file__).parent / 'fixtures/direct/v2.json').read_text())
 MAC = 'mac-dev'
 
 
@@ -226,6 +227,15 @@ def test_history_is_bounded_and_replays_the_same(store, direct):
     assert after.history == ({'role': 'user', 'text': 'next'},)
 
 
+def test_begin_names_a_branch_that_exists(store, direct):
+    sid = store.new_session()
+    _refused(store, 'not_found', direct.begin, sid, 'req-1', 0, 'claude', 'hi', MAC, 'other')
+    _refused(store, 'not_found', direct.begin, '', 'req-1', 0, 'claude', 'hi', MAC, 'other')
+    ticket = direct.begin(sid, 'req-1', 0, 'claude', 'hi', MAC, 'main')
+    assert ticket.branch_id == direct.status(MAC, session_id=sid).branch_id == 'main'
+    assert direct.cancel(ticket.turn_id).branch_id == 'main'
+
+
 def test_a_failure_part_way_leaves_nothing_behind(store, direct):
     sid = store.new_session()
     store._conn.execute("CREATE TRIGGER stop BEFORE INSERT ON direct_turns BEGIN SELECT RAISE(ABORT, 'disk'); END")
@@ -248,18 +258,25 @@ def client(monkeypatch):
 
 
 def _hello(ws, profile=MAC):
-    ws.send_json({'v': 1, 'type': 'hello', 'profile_id': profile})
+    ws.send_json({'v': 2, 'type': 'hello', 'profile_id': profile})
     assert ws.receive_json()['type'] == 'ready'
 
 
 def _begin(ws, **changes):
-    ws.send_json({'v': 1, 'type': 'begin', 'session_id': '', 'request_id': 'r1', 'revision': 0,
+    ws.send_json({'v': 2, 'type': 'begin', 'session_id': '', 'branch_id': 'main', 'request_id': 'r1', 'revision': 0,
                   'provider': 'claude', 'text': 'hi', **changes})
     return ws.receive_json()
 
 
+class Example(CommandArgs):
+    note: str
+
+
 def test_channel_matches_the_shared_fixture(client, monkeypatch):
     ids = iter(FIXTURE['ids'])
+    monkeypatch.setitem(COMMANDS, 'example', Command(Example, lambda conn, profile, args: {'noted': args.note}))
+    with gateway.store.transaction() as conn:
+        conn.execute("UPDATE feed SET epoch = 'epoch-1'")
     monkeypatch.setattr(direct_mod, 'new_id', lambda: next(ids))
     with client.websocket_connect('/runtime/v1/ws') as ws:
         for exchange in FIXTURE['exchanges']:
@@ -278,7 +295,7 @@ def test_a_dropped_socket_keeps_the_turn(client):
     with client.websocket_connect('/runtime/v1/ws') as ws:
         _hello(ws)
         assert _begin(ws) == ticket
-        ws.send_json({'v': 1, 'type': 'finish', 'turn_id': ticket['turn_id'], 'revision': 1,
+        ws.send_json({'v': 2, 'type': 'finish', 'turn_id': ticket['turn_id'], 'revision': 1,
                       'status': 'completed', 'text': 'reply', 'native_ref': None})
         assert ws.receive_json()['revision'] == 2
     assert [t['role'] for t in client.get('/history', params={'session_id': sid}).json()] == ['user', 'bt']
@@ -294,12 +311,12 @@ def test_another_profile_cannot_finish_or_cancel(client):
             {'type': 'cancel'},
             {'type': 'finish', 'revision': 1, 'status': 'completed', 'text': 'x', 'native_ref': None},
         ):
-            ws.send_json({'v': 1, 'turn_id': ticket['turn_id'], **frame})
+            ws.send_json({'v': 2, 'turn_id': ticket['turn_id'], **frame})
             assert ws.receive_json()['code'] == 'conflict'
     assert len(client.get('/history', params={'session_id': ticket['session_id']}).json()) == 1
 
 
-@pytest.mark.parametrize('raw', ['not json', '[]', '{}', '{"v": 1, "type": "begin"}', '{"v": true, "type": "hello", "profile_id": "x"}'])
+@pytest.mark.parametrize('raw', ['not json', '[]', '{}', '{"v": 2, "type": "begin"}', '{"v": true, "type": "hello", "profile_id": "x"}'])
 def test_hello_comes_first(client, raw):
     with client.websocket_connect('/runtime/v1/ws') as ws:
         ws.send_text(raw)
@@ -316,6 +333,53 @@ def test_bad_values_are_refused_without_closing(client):
         ws.send_bytes(b'\x00')
         assert ws.receive_json()['code'] == 'invalid'
         assert _begin(ws)['type'] == 'ticket'
+
+
+def _sync(ws, epoch='', after=0):
+    ws.send_json({'v': 2, 'type': 'sync', 'epoch': epoch, 'after': after})
+    return ws.receive_json()
+
+
+def test_changes_arrive_live_after_a_sync(client):
+    with client.websocket_connect('/runtime/v1/ws') as ws:
+        _hello(ws)
+        page = _sync(ws)
+        sid = gateway.store.new_session()
+        pushed = ws.receive_json()
+        assert (pushed['type'], pushed['live'], pushed['epoch']) == ('changes', True, page['epoch'])
+        assert [e['id'] for e in pushed['entries']] == [f'{sid}/main']
+        gateway.store.add_turn(sid, 'user', 'from the web')
+        later = ws.receive_json()
+        assert later['seq'] > pushed['seq']
+        assert [e['revision'] for e in later['entries']] == [1]
+
+
+def test_nothing_is_pushed_before_a_sync(client):
+    with client.websocket_connect('/runtime/v1/ws') as ws:
+        _hello(ws)
+        gateway.store.new_session()
+        assert _begin(ws)['type'] == 'ticket'
+
+
+def test_live_changes_wait_for_the_last_page(client, monkeypatch):
+    monkeypatch.setattr('bt.transcript.changes.PAGE', 2)
+    ids = [gateway.store.new_session() for _ in range(3)]
+    with client.websocket_connect('/runtime/v1/ws') as ws:
+        _hello(ws)
+        first = _sync(ws)
+        assert first['more']
+        late = gateway.store.new_session()
+        second = _sync(ws, first['epoch'], first['seq'])
+        assert not second['live']
+        assert [e['state']['session_id'] for e in first['entries'] + second['entries']] == [*ids, late]
+
+
+def test_a_closed_socket_stops_listening(client):
+    with client.websocket_connect('/runtime/v1/ws') as ws:
+        _hello(ws)
+        _sync(ws)
+        assert len(gateway.store._listeners) == 1
+    assert gateway.store._listeners == ()
 
 
 def test_other_sites_are_refused(client):
@@ -344,10 +408,10 @@ def test_the_real_server_accepts_the_longest_reply(tmp_path):
             pytest.fail('the server did not start')
         with ws:
             def ask(**frame):
-                ws.send(json.dumps({'v': 1, **frame}, ensure_ascii=False))
+                ws.send(json.dumps({'v': 2, **frame}, ensure_ascii=False))
                 return json.loads(ws.recv(timeout=10))
             ask(type='hello', profile_id=MAC)
-            ticket = ask(type='begin', session_id='', request_id='r1', revision=0, provider='claude', text='hi')
+            ticket = ask(type='begin', session_id='', branch_id='main', request_id='r1', revision=0, provider='claude', text='hi')
             receipt = ask(type='finish', turn_id=ticket['turn_id'], revision=1, status='completed',
                           text='\U0001f600' * 1_000_000, native_ref=None)
             assert receipt['type'] == 'receipt'

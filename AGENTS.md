@@ -32,7 +32,8 @@ Paths below are relative to `server/`.
 | `bt/gateway/mcp.py` | The `/mcp` endpoint (official `mcp` package, stateless) |
 | `bt/tools/`, `bt/library.py` | The `@tool` registry and built-in tools; memory and skills kept as Markdown files |
 | `bt/transcript/`, `bt/backup.py` | SQLite sessions and conversation history; consistent database backups |
-| `bt/transcript/direct.py`, `bt/gateway/direct.py` | Turns the Mac app runs itself: one reservation and one receipt each, over `/runtime/v1/ws` (frames in `tests/fixtures/direct/v1.json`, shared with the Swift tests) |
+| `bt/transcript/direct.py`, `bt/gateway/direct.py` | Turns the Mac app runs itself: one reservation and one receipt each, over `/runtime/v1/ws` (protocol version 2; frames in `tests/fixtures/direct/v2.json`, shared with the Swift tests) |
+| `bt/transcript/changes.py`, `bt/transcript/commands.py` | The change feed apps sync from (`ChangeFeed.swift` keeps the Mac's copy); app commands that happen once, with saved receipts |
 | `bt/voice/` | Streaming voice pipeline, WebSocket audio, and transcript persistence |
 | `bt/stt/`, `bt/tts/` | Direct speech recognition and playback helpers |
 | `bt/client/`, `bt/devui/` | Browser client and developer dashboard |
@@ -57,6 +58,8 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - `BT_DIRECT=1` must keep Codex's shell off: its `untrusted` policy runs read-only commands such as `cat` without asking, and there is no sandbox around it. Turning off a Codex feature doesn't always remove its tools, so after a Codex update check the tool list it sends to the model.
 - Python never decides what a Mac turn may do; `LocalToolDispatcher` does, as each tool runs. A new read tool reaches Mac turns only once it's in `safeReads`. Call `end(turnID:)` when a turn ends, and as soon as you send an interrupt.
 - A Mac turn's record (`PendingTurn`) is saved before each step it describes: before begin, before the model starts, before finish. Keep that order. Recovery after a restart never starts a model.
+- Anything apps share goes in the change feed: call `changes.record` in the same `store.transaction()` as the write, or no app hears about it until the server restarts. Never call code that waits or opens another transaction inside one.
+- `/runtime/v1/ws` refuses fields it doesn't know, so new optional fields need no version bump, but ship the server before the app that sends them.
 - A conversation's revision is its full turn count. Ask the server for it; `/history` stops at 200 turns.
 - A `Task {}` body runs later, so check state inside it, not before it. `await Task.yield()` and `await task.value` leave the main actor, so in tests they don't fix the order of main-actor work.
 - Mac 11's variable font has no bold for `Text` to find, so Markdown bold draws as regular. Set the font on those runs, as `ChatBubble.markdown` does.

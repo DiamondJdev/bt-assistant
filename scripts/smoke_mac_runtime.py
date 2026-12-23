@@ -46,7 +46,8 @@ def verify_transcript(db, session_id, reply_id, user, reply):
 
 
 def fixture(name):
-    return json.loads((FIXTURES / name / "v1.json").read_text())
+    version = {"companion": 1, "direct": 2}[name]
+    return json.loads((FIXTURES / name / f"v{version}.json").read_text())
 
 
 def python(python_bin, code, *args):

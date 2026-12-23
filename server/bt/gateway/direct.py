@@ -1,7 +1,7 @@
 """/runtime/v1/ws: how the Mac app reserves a turn it runs itself and hands back the result.
 
-Replies come in the order of the requests. Closing the socket leaves an open turn open.
-tests/fixtures/direct/v1.json shows every frame.
+Replies come in the order of the requests. Once the app has synced, new changes also arrive on their own,
+marked live. Closing the socket leaves an open turn open. tests/fixtures/direct/v2.json shows every frame.
 """
 
 from __future__ import annotations
@@ -17,13 +17,15 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from bt.gateway.chat_ws import FAILED, UNRECOGNIZED, ChatText, ProviderKey
+from bt.transcript import changes
+from bt.transcript.commands import Commands
 from bt.transcript.direct import DirectError, DirectTurns
-from bt.transcript.store import get_store
+from bt.transcript.store import TranscriptStore, get_store
 
 log = logging.getLogger("bt.gateway")
 router = APIRouter()
 
-VERSION = 1
+VERSION = 2
 MAX_REPLY_CHARS = 1_000_000
 # JSON takes at most six bytes a character; the rest of a frame is short. bt/main.py gives uvicorn this limit.
 MAX_FRAME_BYTES = MAX_REPLY_CHARS * 6 + 4_096
@@ -33,7 +35,8 @@ Revision = Annotated[int, Field(ge=0)]
 
 
 class _Frame(BaseModel):
-	model_config = ConfigDict(strict=True)
+	# An unknown field is refused: ignoring one could store a message somewhere the app didn't mean.
+	model_config = ConfigDict(strict=True, extra="forbid")
 	v: int = Field(ge=VERSION, le=VERSION)  # a Literal would accept true
 
 
@@ -46,6 +49,7 @@ class Hello(_Frame):
 class Begin(_Frame):
 	type: Literal["begin"]
 	session_id: str = Field(max_length=128)  # empty starts a conversation
+	branch_id: Id
 	request_id: Id
 	revision: Revision
 	provider: ProviderKey
@@ -78,7 +82,27 @@ class StatusOf(_Frame):
 		return self
 
 
-Request = TypeAdapter(Annotated[Begin | Finish | Cancel | StatusOf, Field(discriminator="type")])
+class RunCommand(_Frame):
+	type: Literal["command"]
+	request_id: Id
+	name: Id
+	args: dict[str, Any]
+
+
+class CommandStatus(_Frame):
+	type: Literal["command_status"]
+	request_id: Id
+
+
+class Sync(_Frame):
+	type: Literal["sync"]
+	epoch: str = Field(max_length=128)  # empty the first time
+	after: Annotated[int, Field(ge=0)]
+
+
+Request = TypeAdapter(
+	Annotated[Begin | Finish | Cancel | StatusOf | RunCommand | CommandStatus, Field(discriminator="type")]
+)
 
 
 def _frame(kind: str, **fields: Any) -> dict[str, Any]:
@@ -98,12 +122,19 @@ def _parse(raw: str | None) -> dict[str, Any]:
 	return value if isinstance(value, dict) else {}
 
 
-def _answer(turns: DirectTurns, profile_id: str, asked: dict[str, Any]) -> dict[str, Any]:
+def _answer(store: TranscriptStore, profile_id: str, asked: dict[str, Any]) -> dict[str, Any]:
+	turns, commands = DirectTurns(store), Commands(store)
 	try:
 		request = Request.validate_python(asked)
+		if isinstance(request, RunCommand):
+			done = commands.run(profile_id, request.request_id, request.name, request.args)
+			return _frame("command_receipt", **asdict(done))
+		if isinstance(request, CommandStatus):
+			return _frame("command_receipt", **asdict(commands.receipt(profile_id, request.request_id)))
 		if isinstance(request, Begin):
 			ticket = turns.begin(
-				request.session_id, request.request_id, request.revision, request.provider, request.text, profile_id
+				request.session_id, request.request_id, request.revision, request.provider, request.text, profile_id,
+				request.branch_id,
 			)
 			return _frame("ticket", **asdict(ticket))
 		if isinstance(request, StatusOf):
@@ -144,16 +175,89 @@ async def direct_socket(websocket: WebSocket) -> None:
 	await websocket.accept()
 	# A reply lost with the socket is asked for again on the next one.
 	with suppress(WebSocketDisconnect):
-		await _serve(websocket, DirectTurns(get_store()))
+		store = get_store()
+		feed = _Feed(websocket, store)
+		pushing = asyncio.create_task(feed.push())
+		stop = store.listen(feed.wake)
+		try:
+			await _serve(websocket, store, feed)
+		finally:
+			stop()
+			pushing.cancel()
+			await asyncio.gather(pushing, return_exceptions=True)
 
 
-async def _serve(websocket: WebSocket, turns: DirectTurns) -> None:
+class _Feed:
+	"""One socket's place in the change feed. Nothing is pushed until the app has read to the end."""
+
+	def __init__(self, websocket: WebSocket, store: TranscriptStore) -> None:
+		self._websocket = websocket
+		self._store = store
+		self._loop = asyncio.get_running_loop()
+		self._moved = asyncio.Event()
+		self._at: tuple[str, int] | None = None  # the epoch and number the app has, once it's up to date
+		self._lock = asyncio.Lock()  # a sync and a push must not both move _at
+
+	# Called on whichever thread wrote.
+	def wake(self) -> None:
+		with suppress(RuntimeError):  # the loop closed; so has the socket
+			self._loop.call_soon_threadsafe(self._moved.set)
+
+	async def sync(self, asked: dict[str, Any]) -> None:
+		try:
+			request = Sync.model_validate(asked)
+		except ValidationError:
+			return await self._websocket.send_json(_error("invalid", UNRECOGNIZED, asked))
+		async with self._lock:
+			self._at = None
+			try:
+				await self._send(request.epoch, request.after, live=False)
+			except WebSocketDisconnect:
+				raise
+			except Exception as exc:
+				log.error("change feed read failed error_type=%s", type(exc).__name__)
+				await self._websocket.send_json(_error("failed", FAILED, asked))
+
+	async def push(self) -> None:
+		while True:
+			await self._moved.wait()
+			self._moved.clear()
+			async with self._lock:
+				if self._at is None:
+					continue
+				try:
+					while self._at and await self._send(*self._at, live=True):
+						pass
+				except WebSocketDisconnect:
+					return
+				except Exception as exc:
+					# The app notices nothing until its next sync, so end the connection and let it ask again.
+					log.warning("change push failed error_type=%s", type(exc).__name__)
+					with suppress(Exception):
+						await self._websocket.close(code=1011)
+					return
+
+	# Sends one page and returns whether more are left. A live page with nothing in it isn't sent.
+	async def _send(self, epoch: str, after: int, *, live: bool) -> bool:
+		page = await asyncio.to_thread(self._read, epoch, after)
+		if page.entries or not live:
+			await self._websocket.send_json(_frame("changes", live=live, **asdict(page)))
+		if live or not page.more:
+			self._at = (page.epoch, page.seq)
+		return page.more
+
+	def _read(self, epoch: str, after: int) -> changes.Page:
+		with self._store.transaction() as conn:
+			return changes.page(conn, epoch, after, limit=changes.PAGE)
+
+
+async def _serve(websocket: WebSocket, store: TranscriptStore, feed: _Feed) -> None:
 	profile_id: str | None = None
 	while (asked := await _receive(websocket)) is not None:
 		if _wrong_version(asked):
-			return await _refuse(
-				websocket, _error("unsupported_version", f"This server speaks version {VERSION}.", asked)
-			)
+			# In the app's own version, or it couldn't read why.
+			refusal = _error("unsupported_version", f"This server speaks version {VERSION}.", asked)
+			return await _refuse(websocket, {**refusal, "v": asked["v"]})
 		if profile_id is None:
 			try:
 				profile_id = Hello.model_validate(asked).profile_id
@@ -161,4 +265,7 @@ async def _serve(websocket: WebSocket, turns: DirectTurns) -> None:
 				return await _refuse(websocket, _error("invalid", "Send hello first.", asked))
 			await websocket.send_json(_frame("ready", profile_id=profile_id, providers=list(get_args(ProviderKey))))
 			continue
-		await websocket.send_json(await asyncio.to_thread(_answer, turns, profile_id, asked))
+		if asked.get("type") == "sync":
+			await feed.sync(asked)
+			continue
+		await websocket.send_json(await asyncio.to_thread(_answer, store, profile_id, asked))

@@ -29,7 +29,7 @@ final class URLSessionDirectSocket: DirectSocket {
 }
 
 /// One connection to Firefly's `/runtime/v1/ws`. Replies carry no question's id, only its order, so one
-/// request is open at a time, and a reply that doesn't come ends the connection.
+/// request is open at a time, and a reply that doesn't come ends the connection. Live changes answer nothing.
 @MainActor
 final class DirectChannel {
     /// The connection went before the answer came. Firefly may or may not have acted on the request.
@@ -43,6 +43,8 @@ final class DirectChannel {
     private var closed: [CheckedContinuation<Void, Never>] = []
     /// True once Firefly has answered `hello`.
     private(set) var isReady = false
+    /// Every page of changes, asked for or live, in the order Firefly sent them.
+    var onChanges: ((ChangePage) -> Void)?
 
     init(timeout: Duration = .seconds(15), makeSocket: @escaping (URL) -> any DirectSocket) {
         self.timeout = timeout
@@ -55,7 +57,13 @@ final class DirectChannel {
         self.socket = socket
         Task {
             while let data = try? await socket.receive(), self.socket === socket {
-                guard let reply = try? JSONDecoder().decode(DirectReply.self, from: data), let waiting else { break }
+                guard let reply = try? JSONDecoder().decode(DirectReply.self, from: data) else { break }
+                if case .changes(let page) = reply {
+                    // Here, not where the answer is awaited: a live page right behind it would get there first.
+                    onChanges?(page)
+                    if page.live { continue }
+                }
+                guard let waiting else { break }
                 self.waiting = nil
                 waiting.resume(returning: reply)
             }
