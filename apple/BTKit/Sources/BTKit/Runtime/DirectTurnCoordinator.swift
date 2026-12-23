@@ -117,7 +117,7 @@ public final class DirectTurnCoordinator {
     /// What Firefly shares with every app: conversations' lengths, approval requests and so on.
     let changes: ChangeFeed
 
-    private var server: URL?
+    private(set) var server: URL?
     private var keepingConnected: Task<Void, Never>?
     private var connecting: Task<Void, any Error>?
     private var settling: Task<DirectReceipt?, any Error>?
@@ -250,6 +250,9 @@ public final class DirectTurnCoordinator {
             }
         }
     }
+
+    /// One request on the open connection. It never connects first, so nothing chosen offline goes out later.
+    func request(_ request: DirectRequest) async throws -> DirectReply { try await channel.request(request) }
 
     // MARK: Sending
 

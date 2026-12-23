@@ -50,6 +50,8 @@ public final class AppStore {
     public let nowPlaying: (any NowPlayingSource)?
     /// The BT server connection. BT shows sample threads while it has no address.
     public let chat: ChatModel?
+    /// Nil in the installed BT, which has no Inbox yet.
+    public let inbox: InboxModel?
     /// EventKit. Without one, `events` are sample data kept in memory.
     public let calendarSource: (any CalendarSource)?
     /// The last calendar write that failed, until the next successful reload.
@@ -102,6 +104,7 @@ public final class AppStore {
         sample: SampleData? = nil,
         nowPlaying: (any NowPlayingSource)? = nil,
         chat: ChatModel? = nil,
+        inbox: InboxModel? = nil,
         calendarSource: (any CalendarSource)? = nil,
         pomodoro: PomodoroModule? = nil,
         codeSource: (any CodeActivitySource)? = nil,
@@ -135,6 +138,7 @@ public final class AppStore {
         self.ledger = sample.ledger
         self.nowPlaying = nowPlaying
         self.chat = chat
+        self.inbox = inbox
         self.calendarSource = calendarSource
         self.pomodoro = pomodoro
         self.codeSource = codeSource

@@ -12,6 +12,7 @@ from bt.llm import turns
 from bt.llm.provider import Conversation, TurnIO
 from bt.llm.tokens import TOKENS
 from bt.tools.registry import default_context, openai_tools
+from bt.transcript import actions
 from bt.transcript.store import TranscriptStore
 
 AGENT = 'a' * 40
@@ -72,22 +73,22 @@ def test_conversation_token_runs_memory_write_without_asking(client, db):
     result = call(client, token, 'memory_write', {'name': 'conv-fact', 'description': 'A fact.', 'body': 'Body.'})
     assert text(result).startswith('Saved as conv-fact')
     assert get_memory().read('conv-fact') is not None
-    assert db.pending_requests() == []
+    assert approvals.APPROVALS.pending() == []
 
 
 def test_agent_memory_write_is_queued_for_approval(client, db):
     result = call(client, AGENT, 'memory_write', {'name': 'agent-fact', 'description': 'A fact.', 'body': 'Body.'})
     assert 'Queued' in text(result)
     assert get_memory().read('agent-fact') is None
-    [row] = db.pending_requests()
+    [row] = approvals.APPROVALS.pending()
     assert (row.provider, row.conversation_id, row.kind) == ('mcp', None, 'memory_write')
-    assert json.loads(row.arguments)['name'] == 'agent-fact'
+    assert actions.get(db, row.id).arguments['name'] == 'agent-fact'
 
 
 def test_agent_reads_run_without_asking(client, db):
     assert 'memory_search' in tools(client, AGENT)
     assert call(client, AGENT, 'memory_search', {'query': 'nothing'})['isError'] is False
-    assert db.pending_requests() == []
+    assert approvals.APPROVALS.pending() == []
 
 
 def test_accepted_queued_write_runs_with_the_saved_arguments(db):
@@ -95,7 +96,7 @@ def test_accepted_queued_write_runs_with_the_saved_arguments(db):
         queue = approvals.Approvals(db)
         row = await queue.queue('mcp', 'memory_write', 's', {'name': 'later-fact', 'description': 'D.', 'body': 'B.'})
         queue.answer(row.id, 'accept', None)
-        await asyncio.gather(*queue._running)
+        await queue.actions.idle()
 
     asyncio.run(go())
     assert get_memory().read('later-fact') is not None
@@ -146,7 +147,7 @@ def test_without_an_agent_token_setting_only_conversation_tokens_work(client, db
 
 def test_queued_summary_keeps_identifying_fields_and_hides_the_id(client, db):
     result = call(client, AGENT, 'memory_write', {'body': 'x' * 2000, 'description': 'D.', 'name': 'keep-visible'})
-    [row] = db.pending_requests()
+    [row] = approvals.APPROVALS.pending()
     assert 'name=keep-visible' in row.summary
     assert len(row.summary) <= 500
     # The agent must not learn an id it could answer itself.

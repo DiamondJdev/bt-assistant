@@ -251,10 +251,10 @@ private struct ChatHeader: View {
     }
 }
 
-private struct ChatMessages: View {
+struct ChatMessages: View {
     let store: AppStore
     let chat: ChatModel
-    let router: Mac11Router
+    let router: Mac11Router?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -281,7 +281,7 @@ private struct ChatMessages: View {
                 }
                 VStack(spacing: 4) {
                     ChatBubble(text: turn.text, isOwner: turn.role == "user", note: chat.deliveryNote(turn.id))
-                    ChatTurnActions(turn: turn, chat: chat, router: router)
+                    if let router { ChatTurnActions(turn: turn, chat: chat, router: router) }
                 }
             }
             if let text = chat.streamingText {
@@ -289,7 +289,7 @@ private struct ChatMessages: View {
                 ChatActivity(tools: chat.activity, isThinking: !shows)
                 if shows { ChatBubble(text: text, isOwner: false, note: nil) }
             }
-            ForEach(chat.serverRequests) { ChatRequestCard(request: $0, chat: chat) }
+            ForEach(chat.serverRequests.filter { store.inbox?.holds($0.id) != true }) { ChatRequestCard(request: $0, chat: chat) }
             problems
             Color.clear.frame(height: 1).id("bottom")
         }

@@ -69,7 +69,7 @@ public struct Mac11Shell: View {
             HStack(spacing: 4) {
                 ForEach(Mac11Tab.allCases, id: \.self) { tab in
                     let selected = router.selected == tab
-                    Button(tab.title) { router.select(tab) }
+                    Button(title(tab)) { router.select(tab) }
                         .buttonStyle(Mac11PillStyle(selected: selected))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                 }
@@ -90,16 +90,16 @@ public struct Mac11Shell: View {
         case .home:
             HomeView(store: store, router: router)
         case .inbox:
-            Mac11Notice(title: "Inbox isn't ready yet", message: "BT's pitches, approvals and briefings will arrive here. This doesn't mean there is nothing waiting.")
+            if let chat = store.chat, let inbox = store.inbox, store.btIsLive {
+                Mac11Inbox(store: store, chat: chat, inbox: inbox, router: router)
+            } else {
+                noServer
+            }
         case .chat:
             if let chat = store.chat, store.btIsLive {
                 Mac11Chat(store: store, chat: chat, router: router)
             } else {
-                Mac11Notice(
-                    title: "BT has no server to talk to",
-                    message: "Set the server address in Settings. BT Dev uses http://127.0.0.1:8081, which make server starts.",
-                    action: ("Open Settings…", { router.open(.settings(.general)) })
-                )
+                noServer
             }
         case .calendar: calendar
         case .focus:
@@ -111,6 +111,20 @@ public struct Mac11Shell: View {
                 LegacyScreen { CodeScreen(store: store) }
             }
         }
+    }
+
+    private var noServer: some View {
+        Mac11Notice(
+            title: "BT has no server to talk to",
+            message: "Set the server address in Settings. BT Dev uses http://127.0.0.1:8081, which make server starts.",
+            action: ("Open Settings…", { router.open(.settings(.general)) })
+        )
+    }
+
+    /// How many pitches wait, once that's known.
+    private func title(_ tab: Mac11Tab) -> String {
+        guard tab == .inbox, case .available(let count)? = store.inbox?.waiting, count > 0 else { return tab.title }
+        return "\(tab.title) \(count)"
     }
 
     /// An empty grid would look like a free day, so a calendar BT can't read says so instead.

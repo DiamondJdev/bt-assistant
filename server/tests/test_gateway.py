@@ -168,13 +168,14 @@ def test_startup_rejects_voice_without_local(monkeypatch):
 
 def test_requests_can_be_listed_and_answered_over_http(client, monkeypatch):
     from bt import approvals
+    from bt.transcript import actions
     monkeypatch.setattr(approvals.APPROVALS, '_store', gateway.store)
     row = client.portal.call(approvals.APPROVALS.queue, 'mcp', 'noop', 'noop {}', {})
     listed = client.get('/requests').json()
     assert [r['id'] for r in listed] == [row.id]
     assert 'arguments' not in listed[0]
     assert client.post(f'/requests/{row.id}', json={'decision': 'decline', 'feedback': 'no'}).status_code == 204
-    assert gateway.store.get_request(row.id).decision == 'decline'
+    assert actions.get(gateway.store, row.id).state == 'declined'
     again = client.post(f'/requests/{row.id}', json={'decision': 'accept'})
     assert again.status_code == 409
     assert again.json()['detail'] == 'That request was already answered.'

@@ -1,6 +1,7 @@
 import Foundation
+import Observation
 
-/// The latest state of one object Firefly shares: a branch or an approval request, and later kinds too.
+/// The latest state of one object Firefly shares: a branch, an approval request, a pitch or an action.
 struct ChangeEntry: Codable, Equatable, Sendable {
     let kind: String
     let id: String
@@ -26,6 +27,8 @@ struct ChangeCache: Codable, Equatable, Sendable {
     private(set) var epoch = ""
     private(set) var seq = 0
     private var objects: [String: ChangeEntry] = [:]
+    /// When Firefly last said that this is everything.
+    var checkedAt: Date?
 
     var entries: [ChangeEntry] { Array(objects.values) }
 
@@ -49,11 +52,17 @@ struct ChangeCache: Codable, Equatable, Sendable {
 
 /// Keeps `ChangeCache` up to date over one connection at a time, and on disk between launches.
 @MainActor
+@Observable
 final class ChangeFeed {
     private let file: URL
     private(set) var cache: ChangeCache
+    /// True from the end of a sync until that connection ends: nothing Firefly knows is missing here.
+    private(set) var isCurrent = false
+    @ObservationIgnored private var synced = 0
+    /// Runs each time `isCurrent` becomes true.
+    @ObservationIgnored var onCurrent: (() -> Void)?
     /// The entries that were news, and whether everything held before them is gone.
-    var onChange: (([ChangeEntry], Bool) -> Void)?
+    @ObservationIgnored var onChange: (([ChangeEntry], Bool) -> Void)?
 
     init(root: URL) {
         file = PrivateFile.directFolder(root).appendingPathComponent("changes.json")
@@ -65,10 +74,21 @@ final class ChangeFeed {
     /// sends later changes by itself after the last one.
     func sync(over channel: DirectChannel) async throws {
         while case .changes(let page) = try await channel.request(.sync(epoch: cache.epoch, after: cache.seq)), page.more {}
+        guard channel.isReady else { return }
+        synced += 1
+        let mine = synced
+        isCurrent = true
+        Task {
+            await channel.untilClosed()
+            if synced == mine { isCurrent = false }
+        }
+        onCurrent?()
     }
 
     func receive(_ page: ChangePage) {
-        let (next, changed) = cache.applying(page)
+        var (next, changed) = cache.applying(page)
+        // A page with more behind it leaves the rest as old as it was.
+        if page.epoch == next.epoch, page.live || !page.more { next.checkedAt = .now }
         guard next != cache else { return }
         cache = next
         // ponytail: rewrites the whole file each time; move to SQLite if the feed grows past a few thousand objects.

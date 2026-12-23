@@ -11,11 +11,11 @@ import sqlite3
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from bt.transcript import branches, changes
+from bt.transcript import actions, branches, changes
 from bt.transcript.direct import DirectError
 from bt.transcript.store import TranscriptStore
 
@@ -39,6 +39,27 @@ class CommandReceipt:
 	result: dict[str, Any]
 
 
+class SeenAction(CommandArgs):
+	action_id: Annotated[str, Field(min_length=1, max_length=128)]
+	revision: Annotated[int, Field(ge=1)]
+
+
+class Decide(CommandArgs):
+	decision: actions.Verdict
+	actions: Annotated[list[SeenAction], Field(min_length=1, max_length=200)]
+
+	@field_validator("actions")
+	@classmethod
+	def _once_each(cls, seen: list[SeenAction]) -> list[SeenAction]:
+		if len({each.action_id for each in seen}) != len(seen):
+			raise ValueError("Name each action once")
+		return seen
+
+
+def _decide(conn: sqlite3.Connection, profile_id: str, args: Decide) -> dict[str, Any]:
+	return actions.decide(conn, args.decision, [(each.action_id, each.revision) for each in args.actions])
+
+
 class ForkConversation(CommandArgs):
 	session_id: str
 	branch_id: str
@@ -53,8 +74,10 @@ def _fork(conn: sqlite3.Connection, profile_id: str, args: ForkConversation) -> 
 	return {"session_id": target}
 
 
-# The commands apps may send. Phase 2's tasks add theirs here.
-COMMANDS: dict[str, Command] = {"fork_conversation": Command(ForkConversation, _fork)}
+COMMANDS: dict[str, Command] = {
+	"decide": Command(Decide, _decide),
+	"fork_conversation": Command(ForkConversation, _fork),
+}
 
 
 class Commands:

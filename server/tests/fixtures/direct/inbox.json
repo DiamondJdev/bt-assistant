@@ -1,0 +1,26 @@
+{
+  "entries": [
+    {
+      "kind": "pitch", "id": "pitch-1", "revision": 1, "deleted": false,
+      "state": {"id": "pitch-1", "provider": "mcp", "title": "An agent asks to run memory_write", "text": "An agent asks to run memory_write: memory_write name=wire-fact", "created_at": 1000.0}
+    },
+    {
+      "kind": "action", "id": "action-1", "revision": 1, "deleted": false,
+      "state": {
+        "id": "action-1", "pitch_id": "pitch-1", "branch_id": "main", "group": "", "position": 0, "kind": "memory_write",
+        "summary": "memory_write name=wire-fact", "state": "proposed", "outcome": null, "created_at": 1000.0, "updated_at": 1000.0
+      }
+    }
+  ],
+  "stale": {
+    "send": {"v": 2, "type": "command", "request_id": "cmd-1", "name": "decide", "args": {"decision": "approve", "actions": [{"action_id": "action-1", "revision": 7}]}},
+    "receive": {
+      "v": 2, "type": "error", "code": "conflict", "message": "Nothing was decided, because this changed since you saw it: memory_write name=wire-fact.",
+      "request_id": "cmd-1", "turn_id": null, "revision": null, "stale": [{"action_id": "action-1", "revision": 1}]
+    }
+  },
+  "decide": {
+    "send": {"v": 2, "type": "command", "request_id": "cmd-1", "name": "decide", "args": {"decision": "approve", "actions": [{"action_id": "action-1", "revision": 1}]}},
+    "receive": {"v": 2, "type": "command_receipt", "request_id": "cmd-1", "name": "decide", "result": {"actions": [{"action_id": "action-1", "revision": 2, "state": "approved"}]}}
+  }
+}

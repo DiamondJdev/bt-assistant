@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from bt.transcript import branches
+from bt.transcript import branches, pitches
 from bt.transcript.branches import MAIN_BRANCH
 
 PAGE = 200
@@ -67,7 +67,12 @@ def _load_request(conn: sqlite3.Connection, request_id: str) -> dict[str, Any] |
 
 
 # A new kind of shared object adds its loader here and calls record() wherever it is written.
-LOADERS: dict[str, Loader] = {"branch": _load_branch, "request": _load_request}
+LOADERS: dict[str, Loader] = {
+	"branch": _load_branch,
+	"request": _load_request,
+	"pitch": pitches.load_pitch,
+	"action": pitches.load_action,
+}
 
 
 # Call inside the transaction that changes the object.
@@ -116,6 +121,8 @@ def open_feed(conn: sqlite3.Connection) -> None:
 			SELECT 'branch' AS kind, s.id || '/' || ?1 AS id, COUNT(t.id) AS revision, s.started_at AS made
 			FROM sessions s LEFT JOIN turns t ON t.session_id = s.id AND t.branch_id = ?1 GROUP BY s.id
 			UNION ALL SELECT 'request', id, CASE status WHEN 'pending' THEN 1 ELSE 2 END, created_at FROM requests
+			UNION ALL SELECT 'pitch', id, revision, created_at FROM pitches
+			UNION ALL SELECT 'action', id, revision, created_at FROM actions
 		) o LEFT JOIN changes c ON c.kind = o.kind AND c.object_id = o.id
 		WHERE c.revision IS NOT o.revision ORDER BY o.made""", (MAIN_BRANCH,),
 	).fetchall()

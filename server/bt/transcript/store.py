@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from bt.config import CONFIG
-from bt.transcript import branches, changes
+from bt.transcript import branches, changes, pitches
 from bt.transcript.branches import MAIN_BRANCH, PATH
 from bt.llm.streaming import CUT_OFF_NOTICE
 
@@ -63,15 +63,15 @@ CREATE INDEX IF NOT EXISTS idx_turns_session ON turns(session_id, ts);
 -- A provider's own id for one branch of a conversation, so a restarted server can resume it.
 """ + PROVIDER_REFS + """
 
--- Approval requests. conversation_id is NULL for outside agents; arguments is set only
--- for queued agent calls, which BT runs itself on accept.
+-- Approval requests from a turn that waits for the answer. Rows with arguments are agent calls an older
+-- server queued; transcript/actions.py turns those into pitches.
 CREATE TABLE IF NOT EXISTS requests (
 	id TEXT PRIMARY KEY,
 	conversation_id TEXT REFERENCES sessions(id),
 	provider TEXT NOT NULL,
 	kind TEXT NOT NULL,
 	summary TEXT NOT NULL,
-	status TEXT NOT NULL,        -- 'pending' | 'resolved' | 'expired' | 'cancelled'
+	status TEXT NOT NULL,        -- 'pending' | 'resolved' | 'expired' | 'cancelled' | 'moved' (now an action)
 	decision TEXT,
 	created_at REAL NOT NULL,
 	arguments TEXT
@@ -172,7 +172,7 @@ class TranscriptStore:
 		self._listeners: tuple[Callable[[], None], ...] = ()
 		self._conn.execute("PRAGMA foreign_keys=ON")
 		self._conn.execute("PRAGMA journal_mode=WAL")
-		self._conn.executescript(SCHEMA + branches.SCHEMA)
+		self._conn.executescript(SCHEMA + branches.SCHEMA + pitches.SCHEMA)
 		self._add_columns("turns", context="TEXT")
 		self._migrate_providers()
 		self._migrate_branches()
@@ -266,13 +266,13 @@ class TranscriptStore:
 
 	def list_sessions(self) -> list[dict]:
 		with self._lock:
-			rows = self._conn.execute("""
+			rows = self._conn.execute(f"""
 				SELECT s.id, COALESCE(s.label,
 					(SELECT substr(text, 1, 80) FROM turns WHERE session_id=s.id ORDER BY ts, rowid LIMIT 1),
 					'New conversation'),
 				MAX(COALESCE((SELECT MAX(ts) FROM turns WHERE session_id=s.id), 0), s.started_at) AS updated,
 				s.provider, s.fallback_from
-				FROM sessions s ORDER BY updated DESC LIMIT 50
+				FROM sessions s WHERE {pitches.IN_CHAT} ORDER BY updated DESC LIMIT 50
 			""").fetchall()
 		return [
 			dict(id=row[0], label=row[1], updated_at=row[2], provider=row[3], fallback_from=row[4]) for row in rows

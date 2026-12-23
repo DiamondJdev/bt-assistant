@@ -375,11 +375,12 @@ def test_live_changes_wait_for_the_last_page(client, monkeypatch):
 
 
 def test_a_closed_socket_stops_listening(client):
+    before = gateway.store._listeners
     with client.websocket_connect('/runtime/v1/ws') as ws:
         _hello(ws)
         _sync(ws)
-        assert len(gateway.store._listeners) == 1
-    assert gateway.store._listeners == ()
+        assert len(gateway.store._listeners) == len(before) + 1
+    assert gateway.store._listeners == before
 
 
 def test_other_sites_are_refused(client):

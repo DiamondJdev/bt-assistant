@@ -117,6 +117,12 @@ public final class Mac11Router {
         }
     }
 
+    /// The pitch to scroll to, once.
+    func takeInboxItem() -> String? {
+        defer { inboxItemID = nil }
+        return inboxItemID
+    }
+
     func selectSettings(_ section: Mac11SettingsSection) {
         settingsSection = section
     }

@@ -107,7 +107,11 @@ struct GlanceState {
            let project = store.project(session.project.lowercased()) {
             candidates.append(.coding(projectID: project.id, name: project.name, since: session.start))
         }
-        self.init(at: now, calendar: store.calendar, events: store.homeEvents, candidates: candidates,
+        if case .available(let count)? = store.inbox?.waiting, let pitch = store.inbox?.pitches.first(where: \.needsOwner) {
+            candidates.append(.pitch(id: pitch.id, title: pitch.title, count: count))
+        }
+        self.init(at: now, calendar: store.calendar, events: store.homeEvents,
+                  inbox: store.inbox?.waiting ?? .unavailable("Inbox is unavailable"), candidates: candidates,
                   hub: Mac11StatusFacts(store: store, calendar: store.calendarAvailability).hub)
     }
 }

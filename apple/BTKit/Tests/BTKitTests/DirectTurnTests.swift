@@ -32,6 +32,8 @@ final class FakeHub {
     var syncs: [JSONValue] = []
     /// Sent right behind the next answer to `sync`.
     var pushAfterSync: JSONValue?
+    /// Overrides the fake hub’s command replies for Inbox tests.
+    var onCommand: (([String: JSONValue]) -> [String: JSONValue])?
     private(set) var sockets: [FakeSocket] = []
     private(set) var urls: [URL] = []
 
@@ -168,6 +170,7 @@ final class FakeHub {
             guard let row = rows[string("turn_id")], row.state == "running" else { return error("conflict") }
             return ["type": "read", "turn_id": asked["turn_id"]!, "text": .string("read \(branch(row.key))")]
         case "command":
+            if let onCommand { return onCommand(asked) }
             guard case .object(let args)? = asked["args"], case .string(let session)? = args["session_id"], case .string(let branch)? = args["branch_id"],
                   case .string(let turn)? = args["turn_id"] else { return error("invalid") }
             let key = key(session, branch), id = string("request_id")
@@ -177,7 +180,9 @@ final class FakeHub {
                 history[commands[id]!] = Array(history[key]!.prefix(at + 1))
             }
             return commandReceipt(id)
-        case "command_status": return commands[string("request_id")] == nil ? error("not_found") : commandReceipt(string("request_id"))
+        case "command_status":
+            if let onCommand { return onCommand(asked) }
+            return commands[string("request_id")] == nil ? error("not_found") : commandReceipt(string("request_id"))
         default: return error("invalid")
         }
     }

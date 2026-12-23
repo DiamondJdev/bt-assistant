@@ -44,8 +44,6 @@ STATIC = Path(__file__).parents[1] / "client"
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 	CONFIG.validate_access()
 	CONFIG.validate_llm()
-	# Live approval waits died with the last process.
-	await asyncio.to_thread(APPROVALS.expire_pending)
 	app.state.voice_busy = False
 	app.state.voice_services = None
 	if CONFIG.voice_enabled:
@@ -54,11 +52,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 		app.state.voice_services = load_speech_services()
 		await app.state.voice_services  # fail startup if voice cannot load
 	try:
+		APPROVALS.start()
 		# A mounted app's own lifespan never runs, so BT runs the MCP session manager.
 		async with MCP.running():
 			yield
 	finally:
 		app.state.voice_services = None
+		await APPROVALS.stop()
 		await llm_sessions.SESSIONS.close_all()
 		# Started on first use, never at boot; stopped with the server.
 		await codex_rpc.APP_SERVER.close()

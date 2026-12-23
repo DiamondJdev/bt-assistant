@@ -37,6 +37,11 @@ import Testing
         store.tick()
         #expect(router.selected == .inbox)
         #expect(router.inboxItemID == "pitch-1")
+        // Shown once: coming back later shows the newest pitch, and asking for the same one again scrolls again.
+        #expect(router.takeInboxItem() == "pitch-1" && router.inboxItemID == nil)
+        router.select(.home)
+        router.select(.inbox)
+        #expect(router.inboxItemID == nil)
     }
 
     @Test func existingLinksLandOnTheNewTabs() {

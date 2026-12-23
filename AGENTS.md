@@ -29,7 +29,8 @@ Paths below are relative to `server/`.
 | `bt/llm/status.py` | `STATUS`: provider readiness from the CLI, cached |
 | `bt/llm/capabilities.py` | One provider's record on this host (models, controls, usage readings), for the Mac's runtime and `GET /providers/capabilities`; `ProviderCapabilities.swift` decodes it |
 | `bt/llm/tool_catalog.py`, `bt/llm/tokens.py` | One conversation's tools for every MCP server; `/mcp` bearer tokens |
-| `bt/approvals.py` | `APPROVALS`: saved approval requests, live waits and queued agent calls |
+| `bt/approvals.py` | `APPROVALS`: saved approval requests, live waits and queued agent calls (one-action pitches) |
+| `bt/transcript/pitches.py`, `bt/transcript/actions.py`, `bt/action_runner.py` | Inbox's pitches and actions: tables and feed state; proposing and deciding; running approved actions on Firefly. `Inbox/InboxModel.swift` shows them |
 | `bt/gateway/mcp.py` | The `/mcp` endpoint (official `mcp` package, stateless) |
 | `bt/tools/`, `bt/library.py` | The `@tool` registry and built-in tools; memory and skills kept as Markdown files |
 | `bt/transcript/`, `bt/backup.py` | SQLite sessions and conversation history; consistent database backups |
@@ -61,6 +62,9 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - Python never decides what a Mac turn may do; `LocalToolDispatcher` does, as each tool runs. A new read tool reaches Mac turns only once it's in `safeReads`. Call `end(turnID:)` when a turn ends, and as soon as you send an interrupt.
 - A Mac turn's record (`PendingTurn`) is saved before each step it describes: before begin, before the model starts, before finish. Keep that order. Recovery after a restart never starts a model.
 - Anything apps share goes in the change feed: call `changes.record` in the same `store.transaction()` as the write, or no app hears about it until the server restarts. Never call code that waits or opens another transaction inside one.
+- A pitch's ID is its conversation's session ID. It stays out of the chat list until the owner replies (`pitches.IN_CHAT`).
+- Never run an `uncertain` action again. Only a lookup by action ID or a readback settles it. Give a tool that needs approval a `Readback`, or a crash during its call leaves it `uncertain` for good.
+- In Swift tests, don't call `reconnect()` right after a fake server comes back: it can join an attempt that began while the server was down, and fail. Wait with `eventually`.
 - `/runtime/v1/ws` refuses fields it doesn't know, so new optional fields need no version bump, but ship the server before the app that sends them.
 - A branch's revision is its full path length, inherited turns included. Ask the server for it; `/history` stops at 200 turns.
 - Never select from `turns` by `session_id` alone: that mixes branches. Read `path` through `branches.PATH`, or use a `TranscriptStore` method.

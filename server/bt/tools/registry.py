@@ -28,6 +28,7 @@ DEFAULT_TIMEOUT_SECS = 10.0
 LOG_PREVIEW_CHARS = 120
 
 ToolHandler = Callable[..., Awaitable[str]]
+Reader = Callable[["ToolContext", Mapping[str, Any]], str]
 
 @dataclass
 class ToolContext:
@@ -37,6 +38,13 @@ class ToolContext:
 	surface: str  # 'text' | 'voice'
 	loaded_skills: set[str] = field(default_factory=set)
 	used: list[str] = field(default_factory=list)
+
+
+# How BT checks a tool's change without making it again. Both return a revision of the record it changes.
+@dataclass(frozen=True)
+class Readback:
+	current: Reader  # as it is now
+	expected: Reader  # as it would be after the call; raises if the tool would refuse these arguments
 
 
 @dataclass(frozen=True)
@@ -50,6 +58,7 @@ class ToolSpec:
 	timeout_secs: float
 	# Outside agents on /mcp need the owner's approval; BT's own chats do not.
 	needs_approval: bool = False
+	readback: Readback | None = None
 
 
 _REGISTRY: dict[str, ToolSpec] = {}
@@ -66,6 +75,7 @@ def tool(
 	manifest: str | None = None,
 	timeout_secs: float = DEFAULT_TIMEOUT_SECS,
 	needs_approval: bool = False,
+	readback: Readback | None = None,
 ) -> Callable[[ToolHandler], ToolHandler]:
 	def decorator(handler: ToolHandler) -> ToolHandler:
 		if name in _REGISTRY:
@@ -79,6 +89,7 @@ def tool(
 			manifest=manifest,
 			timeout_secs=timeout_secs,
 			needs_approval=needs_approval,
+			readback=readback,
 		)
 		return handler
 
@@ -96,33 +107,53 @@ def default_context(session_id: str, surface: str) -> ToolContext:
 		session_id=session_id, memory=get_memory(), skills=get_skills(), surface=surface
 	)
 
+# What a tool said, as prose the model can act on whether it worked or not.
 async def run_tool(spec: ToolSpec, ctx: ToolContext, arguments: Mapping[str, Any]) -> str:
+	try:
+		return await call_tool(spec, ctx, arguments)
+	except asyncio.TimeoutError:
+		log.warning("tool %s timed out after %.1fs", spec.name, spec.timeout_secs)
+		return f"{spec.name} did not finish within {spec.timeout_secs:.0f} seconds."
+	except MissingArguments as exc:
+		return str(exc)
+	except ValueError as exc:
+		log.warning("tool %s rejected its arguments: %s", spec.name, exc)
+		return f"{spec.name} could not run: {exc}"
+	except UnusableResult as exc:
+		return str(exc)
+	except Exception as exc:
+		log.exception("tool %s failed", spec.name)
+		return f"{spec.name} failed: {exc}"
+
+
+class MissingArguments(ValueError):
+	pass
+
+
+class UnusableResult(Exception):
+	pass
+
+
+def check_required(spec: ToolSpec, arguments: Mapping[str, Any]) -> None:
 	missing = [key for key in spec.required if arguments.get(key) in (None, "")]
 	if missing:
 		log.warning("tool %s called without %s", spec.name, ", ".join(missing))
-		return f"{spec.name} requires {_and_join(missing)}."
+		raise MissingArguments(f"{spec.name} requires {_and_join(missing)}.")
 
+
+# Raises whatever the tool raises. After anything but MissingArguments, it may have run.
+async def call_tool(spec: ToolSpec, ctx: ToolContext, arguments: Mapping[str, Any]) -> str:
+	check_required(spec, arguments)
 	known = {key: value for key, value in arguments.items() if key in spec.properties}
 	if len(known) != len(arguments):
 		dropped = sorted(set(arguments) - set(known))
 		log.warning("tool %s ignoring unknown arguments: %s", spec.name, ", ".join(dropped))
 
 	started = time.monotonic()
-	try:
-		result = await asyncio.wait_for(spec.handler(ctx, **known), timeout=spec.timeout_secs)
-	except asyncio.TimeoutError:
-		log.warning("tool %s timed out after %.1fs", spec.name, spec.timeout_secs)
-		return f"{spec.name} did not finish within {spec.timeout_secs:.0f} seconds."
-	except ValueError as exc:
-		log.warning("tool %s rejected its arguments: %s", spec.name, exc)
-		return f"{spec.name} could not run: {exc}"
-	except Exception as exc:
-		log.exception("tool %s failed", spec.name)
-		return f"{spec.name} failed: {exc}"
-
+	result = await asyncio.wait_for(spec.handler(ctx, **known), timeout=spec.timeout_secs)
 	if not isinstance(result, str):
 		log.error("tool %s returned %s, expected str", spec.name, type(result).__name__)
-		return f"{spec.name} returned an unusable result."
+		raise UnusableResult(f"{spec.name} returned an unusable result.")
 
 	ctx.used.append(spec.name)
 	log.info(
