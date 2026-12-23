@@ -1,6 +1,6 @@
 # Mac 11 Phase 1 installed evidence
 
-December 22, 2026 · Installed at `ec6c597`, retested through `abd61d0` · Phase 1 stays open until a real restart, login item revocation and running beside the production app have results · [Plan](../../superpowers/plans/2026-12-21-mac-11-phase-1.md#task-9-prove-the-installed-runtime-on-both-hosts) · [Inventory](phase-1-inventory.md)
+December 22, 2026 · Installed at `ec6c597`, retested through `abd61d0`, with one Settings fix checked after that · Phase 1 stays open until a real restart, login item revocation and running beside the production app have results · [Plan](../../superpowers/plans/2026-12-21-mac-11-phase-1.md#task-9-prove-the-installed-runtime-on-both-hosts) · [Inventory](phase-1-inventory.md)
 
 BT Dev ran from `/Applications` against a disposable hub on `127.0.0.1:8081` with its own database. The Mac runs macOS 27.0.1 (26A434) with Xcode 27.2, Claude Code 2.1.352 and Codex 0.175.0. The plan's baseline was Claude Code 2.1.330. The Firefly checks used a throwaway pod in its own `bt-trial` namespace, with its own volume, token and provider homes. The live BT pod kept running with no restarts, and the production Mac app was never opened.
 
@@ -12,6 +12,7 @@ BT Dev ran from `/Applications` against a disposable hub on `127.0.0.1:8081` wit
 | --- | --- | --- |
 | Chat crashed when an accessibility client read a message. | After a relaunch that recovered a turn, or while a reply streamed, repeated reads overflowed the stack in SwiftUI's label lookup. It happened in 2 of 2 relaunch runs, and a third report followed the streaming run. The cause was an accessibility label on selectable text. | `89c5bf5` names the message group instead. The same script then finished all four runs without a crash. A unit test can't reach this, because a test process exposes no windows to accessibility clients. |
 | A fresh install couldn't turn on launch at login. | macOS reports `.notFound` for an app that has never been registered. BT treated that as unavailable and never registered. The production Settings toggle had the same fault. | `abd61d0`, with `aFreshInstallCanEnableLogin`. The installed app then registered, and macOS listed it as enabled and allowed. |
+| Settings couldn't show or turn off an active login item. | macOS starts BT Dev at login without `-BTLoginTrial YES`. Settings then said "Unavailable" while macOS listed the item as enabled. | Settings now reads the real state, and the flag only limits new registration. After reinstalling, the same page showed the toggle on. |
 
 ## Automated checks
 
