@@ -56,6 +56,7 @@ def root(monkeypatch, tmp_path):
         config._config = None
         STATUS._cache.clear()
         STATUS._limited.clear()
+        STATUS.rejected.clear()
         direct._CAPABILITIES.clear()
 
     reset()
@@ -454,6 +455,22 @@ async def test_status_reports_capabilities(claude):
             {'id': 'plain', 'name': 'Plain', 'default': False, 'efforts': [], 'context': None},
         ],
     }
+
+
+@sync
+async def test_status_is_checked_again_only_on_refresh(monkeypatch, claude):
+    assert (await direct.status({'provider': 'claude'}))['provider']['signed_in'] is True
+    monkeypatch.setenv('FAKE_CLAUDE_AUTH', '{"loggedIn": false}')
+    assert (await direct.status({'provider': 'claude'}))['provider']['signed_in'] is True
+    body = await direct.status({'provider': 'claude', 'refresh': True})
+    assert body['provider']['signed_in'] is False and body['capabilities'] is None
+
+
+@sync
+async def test_refresh_gives_a_refused_sign_in_another_chance(claude):
+    STATUS.mark_rejected('claude')
+    assert (await direct.status({'provider': 'claude'}))['provider']['signed_in'] is False
+    assert (await direct.status({'provider': 'claude', 'refresh': True}))['provider']['signed_in'] is True
 
 
 @sync

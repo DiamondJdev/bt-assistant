@@ -120,7 +120,9 @@ async def test_concurrent_gets_share_one_check(monkeypatch, tmp_path):
 from bt.llm import codex_rpc
 from bt.llm.codex import CodexProvider
 from bt.llm.status import CODEX_CHECK_FAILED, CODEX_NOT_CHATGPT, CODEX_NOT_INSTALLED, CODEX_SIGNED_OUT, codex_status
-from fakes.codex_replay import FAKE_CODEX, fake_argv, until, use_fixture
+from fakes.codex_replay import FAKE_CODEX, fake_argv, read_log, until, use_fixture
+
+SIGNED_OUT_ACCOUNT = '{"account": null, "requiresOpenaiAuth": true}'
 
 
 @pytest.fixture
@@ -191,6 +193,37 @@ def test_codex_check_failed_when_app_server_dies(codex_server, monkeypatch, tmp_
 	assert (s.installed, s.message) == (True, CODEX_CHECK_FAILED)
 
 
+def test_codex_signed_out_while_the_app_server_runs(codex_server, monkeypatch, tmp_path):
+	log = use_fixture(monkeypatch, tmp_path, [])
+
+	async def go():
+		try:
+			assert (await STATUS.get('codex')).status == 'ready'
+			process = codex_server._process
+			monkeypatch.setenv('FAKE_CODEX_ACCOUNT', SIGNED_OUT_ACCOUNT)
+			STATUS.invalidate('codex')
+			s = await STATUS.get('codex')
+			assert (s.status, s.signed_in, s.account_label, s.message) == ('error', False, None, CODEX_SIGNED_OUT)
+			assert codex_server._process is process and process.returncode is None  # a turn may be running on it
+		finally:
+			await codex_server.close()
+	asyncio.run(go())
+	asked = [m for m in read_log(log) if m.get('login_status')]
+	assert {m['codex_home'] for m in asked} == {config.get_config().codex_home}
+
+
+def test_an_unreadable_codex_sign_in_is_not_ready(codex_server, monkeypatch):
+	async def go():
+		try:
+			assert (await codex_status(FAKE_CODEX)).status == 'ready'
+			monkeypatch.setenv('FAKE_CODEX_LOGIN_ERROR', 'Error checking login status: private detail')
+			return await codex_status(FAKE_CODEX)
+		finally:
+			await codex_server.close()
+	s = asyncio.run(go())
+	assert (s.status, s.signed_in, s.message) == ('error', False, CODEX_CHECK_FAILED)
+
+
 def test_login_completed_invalidates_codex_status(codex_server, monkeypatch, tmp_path):
 	count = tmp_path / 'count'
 	monkeypatch.setenv('FAKE_CODEX_COUNT', str(count))
@@ -256,6 +289,27 @@ async def test_listener_hears_a_change_once(monkeypatch):
 	await board.get('claude')
 	await board.get('claude')
 	assert heard == [[_ready('claude')]]
+
+
+@sync
+async def test_a_check_overtaken_by_invalidate_is_not_kept(monkeypatch):
+	board = StatusBoard()
+	started, go_on = asyncio.Event(), asyncio.Event()
+	answers = [replace(_ready('codex'), signed_in=False, status='error'), _ready('codex')]
+
+	async def check(key):
+		answer = answers.pop(0)
+		started.set()
+		await go_on.wait()
+		return answer
+
+	monkeypatch.setattr(board, '_check', check)
+	first = asyncio.create_task(board.get('codex'))
+	await started.wait()
+	board.invalidate('codex')
+	go_on.set()
+	await first
+	assert (await board.get('codex')).status == 'ready'
 
 
 @sync

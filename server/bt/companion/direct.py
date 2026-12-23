@@ -18,7 +18,7 @@ from bt.llm.codex_login import CODEX_LOGIN
 from bt.llm.codex_rpc import AppServerGone, RpcError
 from bt.llm.handoff import handoff_preamble
 from bt.llm.provider import Conversation, Failure, Provider, ProviderEvent, Session, TextDelta, TurnEnd, TurnInput, TurnIO
-from bt.llm.status import ProviderStatus
+from bt.llm.status import STATUS, ProviderStatus
 from bt.personality.system_prompt import turn_note
 
 log = logging.getLogger("bt.companion")
@@ -228,6 +228,9 @@ async def status(body: Body) -> Body:
 	if body.get("provider") not in PROVIDERS:
 		return {"code": "invalid"}
 	provider = provider_for(body["provider"])
+	# The owner pressed refresh: ask the CLI again, and let a turn find out whether a refused sign-in works now.
+	if body.get("refresh") is True:
+		STATUS.clear_rejected(provider.key)
 	found = await provider.status()
 	return {"provider": found.wire(), "capabilities": await capabilities(provider, found) if found.signed_in else None}
 
