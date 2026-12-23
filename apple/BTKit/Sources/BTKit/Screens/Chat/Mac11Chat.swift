@@ -273,8 +273,9 @@ private struct ChatMessages: View {
                 ChatBubble(text: turn.text, isOwner: turn.role == "user", note: chat.deliveryNote(turn.id))
             }
             if let text = chat.streamingText {
-                ChatActivity(tools: chat.activity, isThinking: text.isEmpty)
-                if !text.isEmpty { ChatBubble(text: text, isOwner: false, note: nil) }
+                let shows = ChatText.hasSomethingToShow(text)
+                ChatActivity(tools: chat.activity, isThinking: !shows)
+                if shows { ChatBubble(text: text, isOwner: false, note: nil) }
             }
             ForEach(chat.serverRequests) { ChatRequestCard(request: $0, chat: chat) }
             problems
@@ -325,9 +326,11 @@ struct ChatBubble: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
                 .background(.mac11(isOwner ? .ink : .bubble), in: RoundedRectangle(cornerRadius: Mac11.Radius.xl, style: .continuous))
-                .accessibilityLabel("\(isOwner ? "You" : "BT"): \(text)")
             if let note { Text(note).mac11(.small).foregroundStyle(.mac11(.muted)) }
         }
+        // Names the group, not the text: a label on selectable text makes SwiftUI recurse until BT crashes.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(isOwner ? "You" : "BT")
         .frame(maxWidth: 620, alignment: isOwner ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: isOwner ? .trailing : .leading)
     }

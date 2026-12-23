@@ -41,7 +41,7 @@ If the chosen provider fails before it writes anything, BT runs the same turn on
 
 ## Personality
 
-`bt/personality/SOUL.md` holds the personality, and `bt/personality/system_prompt.py` builds the system prompt from it.
+`bt/personality/SOUL.md` holds the personality, and `bt/personality/system_prompt.py` builds the system prompt from it, adding separate output rules for voice and text.
 This will take tuning, so expect frequent changes.
 
 > `SOUL.MD` modeled similar to OpenClaw and Hermes Agent approach?

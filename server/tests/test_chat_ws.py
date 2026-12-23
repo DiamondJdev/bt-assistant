@@ -668,7 +668,7 @@ def test_both_unavailable_error_lists_each_provider(client, monkeypatch):
     assert error['message'] == 'Claude and Codex are both unavailable.'
     assert error['failures'] == [
         {'provider': 'claude', 'kind': 'usage_limit', 'message': "Claude's usage limit was reached.", 'reset_at': reset},
-        {'provider': 'codex', 'kind': 'auth', 'message': 'Codex is signed out. Sign in from BT\'s settings.'},
+        {'provider': 'codex', 'kind': 'auth', 'message': 'Codex is signed out. Sign in from BT\'s settings in the Mac app.'},
     ]
 
 
@@ -709,6 +709,21 @@ def test_status_change_is_pushed_to_open_sockets(client):
         for ws in (a, b):
             [codex] = _next(ws, 'providers')['providers']
             assert (codex['key'], codex['status']) == ('codex', 'limited')
+
+
+def test_session_frame_is_not_older_than_a_reset_during_connect(client, monkeypatch):
+    pending = chat_ws.APPROVALS.pending
+
+    def slow_pending():
+        time.sleep(0.6)  # the limit resets meanwhile
+        return pending()
+
+    monkeypatch.setattr(chat_ws.APPROVALS, 'pending', slow_pending)
+    client.portal.call(STATUS.mark_limited, 'claude', time.time() + 0.3)
+    with client.websocket_connect('/chat/ws') as ws:
+        frame = ws.receive_json()
+        assert frame['type'] == 'session'
+        assert frame['providers'][0]['status'] == 'ready'
 
 
 def test_codex_limit_message_names_codex():

@@ -114,6 +114,33 @@ import Testing
         #expect(chat.choice == nil)
     }
 
+    /// The provider list has to stop offering a sign-in the provider just refused.
+    @Test func aRejectedSignInRefreshesTheProviders() async throws {
+        let chat = try await connected()
+        provider.scripts = [[FakeRuntime.ended(["status": "failed", "code": "auth", "text": "", "native_ref": .null])]]
+        provider.onStart = { [provider] in provider.signedOut = ["claude"] }
+        provider.refreshes = []
+        await send("Hi", in: chat)
+        try await eventually { chat.runtimes["claude"]?.value?.status.signedIn == false }
+        // Only the owner's refresh asks the CLIs again; it also forgets that the sign-in was refused.
+        #expect(!provider.refreshes.contains(true))
+        await chat.loadLocalProviders(refresh: true)
+        #expect(provider.refreshes.suffix(2) == [true, true])
+    }
+
+    @Test func aRejectedSignInInAnotherConversationStillCounts() async throws {
+        let chat = try await connected()
+        provider.hold = true
+        chat.draft = "Hi"
+        let sending = Task { await chat.send() }
+        try await eventually { provider.starts == 1 && chat.streamingText != nil }
+        chat.startNewConversation()
+        provider.signedOut = ["claude"]
+        provider.finish(FakeRuntime.ended(["status": "failed", "code": "auth", "text": "", "native_ref": .null]))
+        await sending.value
+        try await eventually { chat.runtimes["claude"]?.value?.status.signedIn == false }
+    }
+
     // MARK: Usage
 
     @Test func unknownUsageStaysUnknown() async throws {
@@ -284,6 +311,48 @@ import Testing
         #expect(String(styled.characters) == shown)
         #expect(styled.runs.map { $0.link?.absoluteString } == [address])
         #expect(styled.runs.allSatisfy { $0.underlineStyle == .single })
+    }
+
+    /// Fenced code keeps its characters and line breaks; the fences and language tag go.
+    @Test(arguments: [
+        ("a\n```python\ndef __init__(self):\n    x = \"**y**\"\n\n    z\n```\n**b**", "a\ndef __init__(self):\n    x = \"**y**\"\n\n    z\nb"),
+        ("```\r\na\r\nb\r\n```", "a\nb"),
+        ("~~~\n```\n~~~", "```"),
+        ("````md\n```\nx\n```\n````", "```\nx\n```"),
+        ("1. Run:\n   ```sh\n   ls\n     -l\n   ```", "1. Run:\nls\n  -l"),
+        ("Use ```x``` here", "Use x here"),
+        ("```x``` first\n**b**", "x first\nb"),
+        // After a list marker, in a quote, and with a fence line inside the code.
+        ("- ```sh\n  ls\n  ```\n**b**", "- \nls\nb"),
+        ("> ```python\n> a = 1\n>\n>   b\n> ```\n**c**", "a = 1\n\n  b\nc"),
+        ("```python\ndef f():\n    ```\n    __x__\n```\n**b**", "def f():\n    ```\n    __x__\nb"),
+        // Code on the fence line, with nothing below it.
+        ("```ls -la\n```", "ls -la"),
+        // Still streaming.
+        ("a\n```pyth", "a"),
+        ("a\n```python\n", "a"),
+        ("a\n```python\ndef __init__(self):\n    x", "a\ndef __init__(self):\n    x"),
+        ("a\n```\nx\n``", "a\nx\n``"),
+    ])
+    func fencedCodeIsKeptAsWritten(source: String, shown: String) {
+        #expect(String(BTMessageView.markdown(source).characters) == shown)
+        #expect(String(ChatBubble.markdown(source, size: 15).characters) == shown)
+    }
+
+    /// Otherwise a reply that opens with code starts as an empty bubble.
+    @Test(arguments: [("", false), ("```", false), ("```python\n", false), ("```python\nx", true), ("Hi", true)])
+    func aStreamingBubbleWaitsForSomethingToShow(text: String, shows: Bool) {
+        #expect(ChatText.hasSomethingToShow(text) == shows)
+    }
+
+    @Test func markdownAroundAFenceStillWorks() {
+        let styled = ChatBubble.markdown("**a** `c`\n```\n**x**\ny\n```\n**b** [d](https://example.com)", size: 15)
+        func text(where matches: (AttributedString.Runs.Run) -> Bool) -> [String] {
+            styled.runs.filter(matches).map { String(styled[$0.range].characters) }
+        }
+        #expect(text { $0.inlinePresentationIntent == .code } == ["c", "**x**\ny"])
+        #expect(text { $0.inlinePresentationIntent == .stronglyEmphasized && $0.font != nil } == ["a", "b"])
+        #expect(text { $0.underlineStyle == .single } == ["d"])
     }
 
     /// The connection dropped mid-send, so the bubble can't claim the message arrived.

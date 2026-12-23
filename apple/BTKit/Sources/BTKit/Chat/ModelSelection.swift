@@ -150,6 +150,9 @@ struct ModelRow: Identifiable, Equatable {
 
 /// The words around the messages.
 enum ChatText {
+    /// False until a streaming reply has more than an opening code fence.
+    static func hasSomethingToShow(_ text: String) -> Bool { !MarkdownPart.split(text).allSatisfy(\.text.isEmpty) }
+
     /// Shown above a message only when it came half an hour or more after the one before.
     static func timeLabel(before index: Int, in turns: [ChatTurn], now: Date, calendar: Calendar) -> String? {
         guard index > 0, turns[index].ts - turns[index - 1].ts >= 30 * 60 else { return nil }
