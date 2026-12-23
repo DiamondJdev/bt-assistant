@@ -1,0 +1,44 @@
+"""The table of delegated jobs and what apps see of it. transcript/jobs.py writes it.
+
+This imports only its sibling pitches.py, because the store and the change feed both need it.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Any
+
+from bt.transcript.pitches import row
+
+SCHEMA = """
+-- Work the owner handed to Firefly. Its actions carry its id.
+CREATE TABLE IF NOT EXISTS jobs (
+	id TEXT PRIMARY KEY,
+	session_id TEXT NOT NULL REFERENCES sessions(id),
+	branch_id TEXT NOT NULL,
+	turn_id TEXT NOT NULL REFERENCES turns(id),  -- the last message it may read
+	instruction TEXT NOT NULL,
+	provider TEXT NOT NULL,      -- the one asked for, then the one that ran last
+	mac_profile TEXT,            -- the Mac it needs; NULL when it needs none
+	state TEXT NOT NULL,         -- a key of transcript/jobs.py's NEXT
+	reason TEXT,                 -- why it is paused or needs review, for the owner
+	outcome TEXT,                -- how it ended, for the owner
+	answer TEXT,                 -- what the provider said when it last finished
+	seen_actions INTEGER NOT NULL,  -- transcript/jobs.py's actions_seen() then; -1 until an attempt finishes
+	cancel_requested INTEGER NOT NULL DEFAULT 0,
+	result_turn_id TEXT REFERENCES turns(id),
+	steps INTEGER NOT NULL DEFAULT 0,
+	last_tool TEXT,
+	revision INTEGER NOT NULL,
+	created_at REAL NOT NULL,
+	updated_at REAL NOT NULL
+);
+"""
+
+
+def load_job(conn: sqlite3.Connection, job_id: str) -> dict[str, Any] | None:
+	return row(
+		conn,
+		"""SELECT id, session_id, branch_id, turn_id, instruction, provider, mac_profile, state, reason, outcome,
+			cancel_requested, result_turn_id, steps, last_tool, created_at, updated_at FROM jobs WHERE id = ?""", job_id,
+	)

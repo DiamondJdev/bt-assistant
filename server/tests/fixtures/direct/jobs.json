@@ -1,0 +1,95 @@
+{
+ "delegate": {
+  "send": {
+   "v": 2,
+   "type": "command",
+   "request_id": "cmd-1",
+   "name": "delegate",
+   "args": {
+    "session_id": "session-1",
+    "branch_id": "main",
+    "turn_id": "turn-1",
+    "instruction": "Research the interviews",
+    "provider": "claude"
+   }
+  },
+  "receive": {
+   "v": 2,
+   "type": "command_receipt",
+   "request_id": "cmd-1",
+   "name": "delegate",
+   "result": {
+    "job_id": "job-1",
+    "revision": 1
+   }
+  }
+ },
+ "entry": {
+  "kind": "job",
+  "id": "job-1",
+  "revision": 1,
+  "deleted": false,
+  "state": {
+   "id": "job-1",
+   "session_id": "session-1",
+   "branch_id": "main",
+   "turn_id": "turn-1",
+   "instruction": "Research the interviews",
+   "provider": "claude",
+   "mac_profile": null,
+   "state": "queued",
+   "reason": null,
+   "outcome": null,
+   "cancel_requested": 0,
+   "result_turn_id": null,
+   "steps": 0,
+   "last_tool": null,
+   "created_at": 1000.0,
+   "updated_at": 1000.0
+  }
+ },
+ "stale": {
+  "send": {
+   "v": 2,
+   "type": "command",
+   "request_id": "cmd-2",
+   "name": "cancel_job",
+   "args": {
+    "job_id": "job-1",
+    "revision": 7
+   }
+  },
+  "receive": {
+   "v": 2,
+   "type": "error",
+   "code": "conflict",
+   "message": "That job has changed since you saw it.",
+   "request_id": "cmd-2",
+   "turn_id": null,
+   "revision": 1
+  }
+ },
+ "cancel": {
+  "send": {
+   "v": 2,
+   "type": "command",
+   "request_id": "cmd-2",
+   "name": "cancel_job",
+   "args": {
+    "job_id": "job-1",
+    "revision": 1
+   }
+  },
+  "receive": {
+   "v": 2,
+   "type": "command_receipt",
+   "request_id": "cmd-2",
+   "name": "cancel_job",
+   "result": {
+    "job_id": "job-1",
+    "revision": 2,
+    "state": "cancelled"
+   }
+  }
+ }
+}

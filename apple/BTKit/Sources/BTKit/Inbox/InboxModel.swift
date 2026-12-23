@@ -19,6 +19,8 @@ public struct InboxAction: Identifiable, Equatable, Sendable {
     /// Why it's in that state, written for the owner.
     let outcome: String?
     let createdAt: Double
+    /// The job that asked for it.
+    var jobID: String?
 
     /// A failed action is known not to have happened, so the owner may ask for it again.
     var canApprove: Bool { state == .proposed || state == .failed }
@@ -53,24 +55,31 @@ public struct InboxPitch: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Inbox: pitches from the change feed, and the owner's decisions on them. A decision goes out only while the
-/// feed is up to date, and is never kept for later.
+/// Inbox: pitches and jobs from the change feed, and what the owner decides about them. A decision goes out only
+/// while the feed is up to date, and is never kept for later.
 @MainActor
 @Observable
 public final class InboxModel {
     enum Filter: String, CaseIterable { case all = "All", pitches = "Pitches", approvals = "Approvals", resolved = "Resolved" }
     enum Decision: String { case approve, decline }
-    struct Problem: Equatable { let pitchID: String, text: String }
-    private struct Sent { let requestID: String, pitchID: String, server: URL? }
+    /// `about` is the pitch, job or conversation it belongs to.
+    struct Problem: Equatable { let about: String, text: String }
+    private struct Sent {
+        let requestID: String, about: String, server: URL?
+        /// What to say if it turns out that it never arrived.
+        let lost: String
+        let done: () -> Void
+    }
 
     static let neverArrived = "Your decision didn't reach BT, so nothing was decided. Choose again."
     static let neverRead = "BT hasn't read Inbox from its server yet."
 
-    private let direct: DirectTurnCoordinator
-    /// Sent, with no receipt yet. Nothing else is decided until it's known what became of it.
+    let direct: DirectTurnCoordinator
+    /// Sent, with no receipt yet. Nothing else is sent until it's known what became of it.
     private var sent: Sent?
     /// The connection went before the receipt came.
     private(set) var isChecking = false
+    var isSending: Bool { sent != nil }
     /// Why the last decision wasn't taken.
     private(set) var problem: Problem?
     /// Proposed actions the owner left out of the next approval.
@@ -143,18 +152,29 @@ public final class InboxModel {
 
     /// Decides exactly these, at the revisions the owner saw. Firefly takes all of them or none.
     func decide(_ decision: Decision, _ actions: [InboxAction]) async {
-        guard canDecide, let pitchID = actions.first?.pitchID else { return }
-        let deciding = Sent(requestID: UUID().uuidString.lowercased(), pitchID: pitchID, server: direct.server)
-        sent = deciding
+        guard let pitchID = actions.first?.pitchID else { return }
+        await send(about: pitchID, lost: Self.neverArrived) { Self.command($0, decision, actions) }
+    }
+
+    /// Sends one command and waits for its receipt. `done` runs once Firefly has it, however late that is known.
+    /// Returns why it was refused.
+    @discardableResult
+    func send(about: String, lost: String, done: @escaping () -> Void = {}, _ request: (String) -> DirectRequest) async -> DirectRefusal? {
+        guard canDecide else { return nil }
+        let sending = Sent(requestID: UUID().uuidString.lowercased(), about: about, server: direct.server, lost: lost, done: done)
+        sent = sending
         problem = nil
         do {
-            _ = try await direct.request(Self.command(deciding.requestID, decision, actions))
+            _ = try await direct.request(request(sending.requestID))
             sent = nil
+            done()
         } catch let refusal as DirectRefusal {
             settle(refusal.message)
+            return refusal
         } catch {
             isChecking = sent != nil  // the next connection asks
         }
+        return nil
     }
 
     private func checkSent() async {
@@ -164,19 +184,20 @@ public final class InboxModel {
         do {
             _ = try await direct.request(.commandStatus(requestID: sent.requestID))
             settle(nil)
+            sent.done()
         } catch let refusal as DirectRefusal {
-            settle(refusal.code == "not_found" ? Self.neverArrived : refusal.message)
+            settle(refusal.code == "not_found" ? sent.lost : refusal.message)
         } catch {}  // lost again: the connection after this one asks
     }
 
     private func settle(_ trouble: String?) {
-        problem = trouble.flatMap { text in sent.map { Problem(pitchID: $0.pitchID, text: text) } }
+        problem = trouble.flatMap { text in sent.map { Problem(about: $0.about, text: text) } }
         sent = nil
         isChecking = false
     }
 }
 
-private extension ChangeEntry {
+extension ChangeEntry {
     func string(_ key: String) -> String? {
         if case .object(let fields)? = state, case .string(let value)? = fields[key] { value } else { nil }
     }
@@ -192,7 +213,7 @@ private extension InboxAction {
         self.init(
             id: entry.id, pitchID: pitchID, revision: entry.revision, group: entry.string("group") ?? "",
             position: entry.number("position").map { Int($0) } ?? 0, summary: summary, state: State(rawValue: state) ?? .unknown,
-            outcome: entry.string("outcome"), createdAt: entry.number("created_at") ?? 0
+            outcome: entry.string("outcome"), createdAt: entry.number("created_at") ?? 0, jobID: entry.string("job_id")
         )
     }
 }

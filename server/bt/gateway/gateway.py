@@ -25,6 +25,7 @@ from bt.gateway.direct import router as direct_router
 from bt.gateway.mcp import MCP
 from bt.gateway.origin import OriginMiddleware
 from bt.gateway.providers import router as providers_router
+from bt.job_runner import JOBS
 from bt.library import get_memory
 from bt.llm import capabilities
 from bt.llm import sessions as llm_sessions
@@ -55,7 +56,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 		APPROVALS.start()
 		# A mounted app's own lifespan never runs, so BT runs the MCP session manager.
 		async with MCP.running():
-			yield
+			JOBS.start()
+			try:
+				yield
+			finally:
+				await JOBS.stop()  # before the actions it waits for, and while its provider can still reach /mcp
 	finally:
 		app.state.voice_services = None
 		await APPROVALS.stop()

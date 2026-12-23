@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from dataclasses import asdict
 from typing import Annotated, Any, Literal, get_args
 
@@ -17,6 +17,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from bt.gateway.chat_ws import FAILED, UNRECOGNIZED, ChatText, ProviderKey
+from bt.job_runner import JOBS
 from bt.llm.handoff import READ_MAX_COUNT, read_conversation
 from bt.transcript import changes
 from bt.transcript.actions import StaleActions
@@ -208,7 +209,8 @@ async def direct_socket(websocket: WebSocket) -> None:
 		pushing = asyncio.create_task(feed.push())
 		stop = store.listen(feed.wake)
 		try:
-			await _serve(websocket, store, feed)
+			with ExitStack() as connected:
+				await _serve(websocket, store, feed, connected)
 		finally:
 			stop()
 			pushing.cancel()
@@ -279,7 +281,7 @@ class _Feed:
 			return changes.page(conn, epoch, after, limit=changes.PAGE)
 
 
-async def _serve(websocket: WebSocket, store: TranscriptStore, feed: _Feed) -> None:
+async def _serve(websocket: WebSocket, store: TranscriptStore, feed: _Feed, connected: ExitStack) -> None:
 	profile_id: str | None = None
 	while (asked := await _receive(websocket)) is not None:
 		if _wrong_version(asked):
@@ -291,6 +293,7 @@ async def _serve(websocket: WebSocket, store: TranscriptStore, feed: _Feed) -> N
 				profile_id = Hello.model_validate(asked).profile_id
 			except ValidationError:
 				return await _refuse(websocket, _error("invalid", "Send hello first.", asked))
+			connected.enter_context(JOBS.mac(profile_id))
 			await websocket.send_json(_frame("ready", profile_id=profile_id, providers=list(get_args(ProviderKey))))
 			continue
 		if asked.get("type") == "sync":

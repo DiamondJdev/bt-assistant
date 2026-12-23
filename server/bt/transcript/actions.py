@@ -61,9 +61,14 @@ class Action:
 	outcome: str | None
 	revision: int
 	created_at: float
+	job_id: str | None = None
 
 
-_COLUMNS = "id, pitch_id, kind, arguments, summary, source_revision, state, outcome, revision, created_at"
+def encoded(arguments: dict[str, Any]) -> str:
+	return json.dumps(arguments, sort_keys=True)
+
+
+_COLUMNS = "id, pitch_id, kind, arguments, summary, source_revision, state, outcome, revision, created_at, job_id"
 
 
 def _action(values: Sequence[Any]) -> Action:
@@ -77,7 +82,7 @@ def _action(values: Sequence[Any]) -> Action:
 def propose(store: TranscriptStore, provider: str, title: str, text: str, proposals: Sequence[Proposal]) -> str:
 	"""Opens a conversation with BT's proposal and returns its id, which is also the pitch's."""
 	with store.transaction() as conn:
-		return _insert_pitch(store, conn, provider, title, text, proposals, time.time())
+		return insert_pitch(store, conn, provider, title, text, proposals, time.time())
 
 
 def propose_call(store: TranscriptStore, provider: str, call: Proposal) -> None:
@@ -107,12 +112,12 @@ def adopt_queued(store: TranscriptStore, source_of: Callable[[str, dict[str, Any
 def _insert_call(store: TranscriptStore, conn: sqlite3.Connection, provider: str, call: Proposal, now: float) -> None:
 	title = f"An agent asks to run {call.kind}"
 	# The text is all a model sees of the call when the owner asks about it.
-	_insert_pitch(store, conn, provider, title, f"{title}: {call.summary}", [call], now)
+	insert_pitch(store, conn, provider, title, f"{title}: {call.summary}", [call], now)
 
 
-def _insert_pitch(
+def insert_pitch(
 	store: TranscriptStore, conn: sqlite3.Connection, provider: str, title: str, text: str,
-	proposals: Sequence[Proposal], now: float,
+	proposals: Sequence[Proposal], now: float, job_id: str | None = None,
 ) -> str:
 	if not proposals:
 		raise ValueError("a pitch needs an action")
@@ -125,17 +130,19 @@ def _insert_pitch(
 	)
 	changes.record(conn, "pitch", pitch_id, 1)
 	for position, proposal in enumerate(proposals):
-		_insert_action(conn, pitch_id, position, proposal, now)
+		insert_action(conn, pitch_id, position, proposal, now, job_id)
 	return pitch_id
 
 
-def _insert_action(conn: sqlite3.Connection, pitch_id: str, position: int, proposal: Proposal, now: float) -> None:
+def insert_action(
+	conn: sqlite3.Connection, pitch_id: str, position: int, proposal: Proposal, now: float, job_id: str | None = None
+) -> None:
 	conn.execute(
 		"""INSERT INTO actions (id, pitch_id, group_name, position, kind, arguments, summary, source_revision,
-			state, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', 1, ?, ?)""",
+			state, revision, created_at, updated_at, job_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', 1, ?, ?, ?)""",
 		(
-			proposal.id, pitch_id, proposal.group, position, proposal.kind, json.dumps(proposal.arguments, sort_keys=True),
-			proposal.summary, proposal.source_revision, now, now,
+			proposal.id, pitch_id, proposal.group, position, proposal.kind, encoded(proposal.arguments),
+			proposal.summary, proposal.source_revision, now, now, job_id,
 		),
 	)
 	changes.record(conn, "action", proposal.id, 1)
@@ -201,7 +208,7 @@ def supersede(store: TranscriptStore, action: Action, source_revision: str) -> N
 		move(conn, action.id, "superseded", CHANGED)
 		old = _find(conn, action.id)
 		again = Proposal(action.kind, action.arguments, action.summary, old["group_name"], source_revision)
-		_insert_action(conn, action.pitch_id, old["position"], again, time.time())
+		insert_action(conn, action.pitch_id, old["position"], again, time.time(), action.job_id)
 
 
 def _find(conn: sqlite3.Connection, action_id: str) -> dict[str, Any]:

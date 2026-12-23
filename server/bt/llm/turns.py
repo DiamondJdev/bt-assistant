@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from bt.approvals import APPROVALS
 from bt.config import get_config
 from bt.llm import sessions
-from bt.llm.handoff import HANDOFF_BYTES, Budget, budget, handoff_preamble
+from bt.llm.handoff import HANDOFF_BYTES, Budget, actions_note, budget, handoff_preamble
 from bt.llm.provider import (
 	BothUnavailable,
 	Conversation,
@@ -146,6 +146,8 @@ async def prepare_turn(
 	earlier = await asyncio.to_thread(store.as_chat_messages, session_id, HISTORY_TURNS - 1)
 	history = [*earlier, {"role": "user", "content": text}]
 	note = turn_note(recent_user_text(history), session_id=session_id, turns=_user_turns(history), context=context)
+	done = actions_note(await asyncio.to_thread(store.linked_actions, session_id))
+	note = f"{note}\n\n{done}" if done else note
 	room = _budget(conv or Conversation(session_id, None), text, note)
 	if not room.fits and not get_config().local:
 		raise TurnFailed(Failure("too_large", TOO_LARGE.format(needed=room.needed, window=room.window), False))

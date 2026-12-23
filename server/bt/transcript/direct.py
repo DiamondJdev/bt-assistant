@@ -9,9 +9,9 @@ import sqlite3
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
-from bt.transcript import branches
+from bt.transcript import branches, pitches
 from bt.transcript.branches import MAIN_BRANCH, PATH
 from bt.transcript.store import TranscriptStore, Turn
 
@@ -48,6 +48,7 @@ class Ticket:
 	history: tuple[dict[str, str], ...]  # ends with the new message; older turns are dropped to fit
 	resume_ref: str | None  # this profile's own provider session
 	seen_revision: int  # how many turns that session has already seen
+	actions: tuple[dict[str, Any], ...]  # everything done or asked for from this conversation, on any branch
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,7 @@ class Status:
 	revision: int
 	ticket: Ticket | None
 	receipt: Receipt | None
+	actions: tuple[dict[str, Any], ...]  # so the app can tell whether a message fits before it sends one
 
 
 def new_id() -> str:
@@ -146,13 +148,17 @@ class DirectTurns:
 						compute=row["provider"], branch_id=row["branch_id"],
 					)
 				)
-			return _close(conn, row, status, reply_id, None if reply_id else text, native_ref)
+			receipt = _close(conn, row, status, reply_id, None if reply_id else text, native_ref)
+		self._store.wake()  # a job's result may be waiting for this turn to end
+		return receipt
 
 	def cancel(self, turn_id: str) -> Receipt:
 		"""End an open turn without a reply. A turn that already ended keeps its receipt."""
 		with self._store.transaction() as conn:
 			row = _get(conn, turn_id)
-			return _close(conn, row, "cancelled") if row["state"] == "running" else _receipt(row)
+			receipt = _close(conn, row, "cancelled") if row["state"] == "running" else _receipt(row)
+		self._store.wake()
+		return receipt
 
 	def status(
 		self, profile_id: str, *, request_id: str | None = None, session_id: str | None = None, branch_id: str | None = None,
@@ -175,7 +181,7 @@ class DirectTurns:
 			ended = row and row["state"] != "running"
 			return Status(
 				target, branch, _revision(conn, target, branch), _ticket(conn, row) if row else None,
-				_receipt(row) if ended else None,
+				_receipt(row) if ended else None, _actions(conn, target),
 			)
 
 	def open_branch(self, turn_id: str) -> tuple[str, str]:
@@ -256,11 +262,16 @@ def _history(conn: sqlite3.Connection, row: dict) -> tuple[dict[str, str], ...]:
 	return tuple(reversed(kept))
 
 
+def _actions(conn: sqlite3.Connection, session_id: str) -> tuple[dict[str, Any], ...]:
+	return tuple(pitches.linked(conn, session_id))
+
+
 def _ticket(conn: sqlite3.Connection, row: dict) -> Ticket:
 	return Ticket(
 		request_id=row["request_id"], turn_id=row["turn_id"], session_id=row["session_id"], branch_id=row["branch_id"],
 		revision=row["revision"], provider=row["provider"], profile_id=row["profile_id"], state=row["state"],
 		history=_history(conn, row), resume_ref=row["resume_ref"], seen_revision=row["seen_revision"],
+		actions=_actions(conn, row["session_id"]),
 	)
 
 

@@ -13,7 +13,7 @@ from bt.approvals import APPROVALS
 from bt.llm.handoff import READ_MAX_COUNT, READ_TOOL, read_conversation
 from bt.llm.provider import Conversation, TurnIO
 from bt.tools.registry import ToolContext, ToolSpec, load_builtins, run_tool, specs
-from bt.transcript.store import get_store
+from bt.transcript.store import TranscriptStore, get_store
 
 SUMMARY_CHARS = 500
 VALUE_CHARS = 80
@@ -29,7 +29,7 @@ class CatalogTool:
 	required: tuple[str, ...] = ()
 
 
-def _registry_tool(spec: ToolSpec, ctx: ToolContext) -> CatalogTool:
+def registry_tool(spec: ToolSpec, ctx: ToolContext) -> CatalogTool:
 	async def run(args: dict[str, Any]) -> str:
 		return await run_tool(spec, ctx, args)
 
@@ -63,13 +63,17 @@ READ_SCHEMA = {
 
 
 # Reads only the caller's own conversation; the id comes from the context, never from arguments.
-def _reader_tool(session_id: str) -> CatalogTool:
+def reader_tool(
+	session_id: str, branch_id: str | None = None, last: int | None = None, store: TranscriptStore | None = None
+) -> CatalogTool:
 	async def run(args: dict[str, Any]) -> str:
 		try:
 			at, count, offset = int(args["at"]), int(args["count"]), int(args.get("text_offset", 0))
 		except (KeyError, TypeError, ValueError):
 			return "at and count must be whole numbers."
-		return await asyncio.to_thread(read_conversation, get_store(), session_id, at, count, offset)
+		return await asyncio.to_thread(
+			read_conversation, store or get_store(), session_id, at, count, offset, branch_id=branch_id, last=last
+		)
 
 	description = "Read earlier messages of this conversation from BT's transcript, by position counted from the first message."
 	return CatalogTool(READ_TOOL, description, READ_SCHEMA, False, run, ("at", "count"))
@@ -85,8 +89,8 @@ def catalog(
 	if ctx is None:
 		return []
 	load_builtins()
-	reader = [_reader_tool(ctx.session_id)] if conversation_tool else []
-	return [_registry_tool(s, ctx) for s in specs()] + reader + [_client_tool(t, io) for t in client_tools]
+	reader = [reader_tool(ctx.session_id)] if conversation_tool else []
+	return [registry_tool(s, ctx) for s in specs()] + reader + [_client_tool(t, io) for t in client_tools]
 
 
 # A Mac turn's tools: only what the app offered. The app checks its grants again when each call runs.

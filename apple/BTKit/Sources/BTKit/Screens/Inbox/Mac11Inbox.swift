@@ -54,6 +54,7 @@ struct Mac11Inbox: View {
 
     private var feed: some View {
         let shown = inbox.shown(filter, query: query)
+        let blocked = filter == .all ? inbox.blockedJobs(query: query) : []
         return VStack(spacing: 0) {
             if !inbox.isCurrent {
                 Mac11Warning(label: InboxText.age(inbox.lastHeard, now: store.now, calendar: store.calendar))
@@ -62,7 +63,12 @@ struct Mac11Inbox: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 20) {
-                        if shown.isEmpty {
+                        ForEach(blocked) { job in
+                            JobCard(job: job, inbox: inbox, store: store) {
+                                Button("Open in Chat") { router.open(.chat(sessionID: job.sessionID)) }.buttonStyle(.mac11(.ghost))
+                            }
+                        }
+                        if shown.isEmpty, blocked.isEmpty {
                             Text(filter == .all && query.isEmpty ? "Nothing here yet." : "Nothing matches.")
                                 .mac11(.read).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity).padding(.top, 40)
                         }
@@ -197,8 +203,8 @@ struct InboxCard: View {
     }
 
     @ViewBuilder private var notes: some View {
-        let note = inbox.isChecking ? "Checking whether your decision arrived…" : inbox.problem?.pitchID == pitch.id ? inbox.problem?.text : nil
-        if let note, waiting > 0 || inbox.problem?.pitchID == pitch.id {
+        let note = inbox.isChecking ? "Checking whether your decision arrived…" : inbox.problem?.about == pitch.id ? inbox.problem?.text : nil
+        if let note, waiting > 0 || inbox.problem?.about == pitch.id {
             Text(note).mac11(.meta).foregroundStyle(.mac11(.warn)).fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16).padding(.vertical, 8)
         }

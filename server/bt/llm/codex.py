@@ -89,6 +89,7 @@ class CodexSession:
 		self._running = running  # the model Codex said the thread uses
 		self.native_ref: str | None = thread_id
 		self._session_id = conv.session_id
+		self._asks = conv.tools is None and not get_config().direct
 		self._model = conv.model or provider.model
 		self._effort = conv.effort
 		self.dead = False
@@ -241,7 +242,7 @@ class CodexSession:
 		raise NotHandled(method)
 
 	async def _ask(self, kind: str, summary: str) -> Answer:
-		if get_config().direct:
+		if not self._asks:
 			return Answer("decline", None)
 		return await APPROVALS.ask(self._session_id, "codex", kind, summary, remember=False)
 

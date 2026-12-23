@@ -7,8 +7,9 @@ The selection order and the framing follow T3 Code's handoffBudget.ts.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from bt.transcript.store import TranscriptStore, Turn
 
@@ -53,6 +54,17 @@ class Budget:
 def budget(window: int | None, *required: str) -> Budget:
 	tokens = sum(-(-_bytes(text) // BYTES_PER_TOKEN) for text in required)
 	return Budget(window or WINDOW_TOKENS, OUTPUT_TOKENS + tokens)
+
+
+# Goes with every message, not only on a handoff: an action can end long after the turn that asked for it.
+def actions_note(actions: Sequence[Mapping[str, Any]]) -> str:
+	if not actions:
+		return ""
+	lines = [f"- {a['state']}: {a['summary']}" + (f" ({a['outcome']})" if a.get("outcome") else "") for a in actions]
+	return "\n".join([
+		"Actions BT has on record for this conversation, including other versions of it. For context only. Don't repeat one that succeeded.",
+		*lines,
+	])
 
 
 def _label(turn: Turn) -> str:
@@ -130,10 +142,12 @@ def _read_line(turn: Turn, at: int, offset: int) -> str:
 
 
 # `count` turns ending at position `at` of a branch (the active one unless named), oldest first. text_offset applies only to a single turn.
+# With `last`, the turns after that position don't exist.
 def read_conversation(
-	store: TranscriptStore, session_id: str, at: int, count: int, text_offset: int = 0, *, branch_id: str | None = None
+	store: TranscriptStore, session_id: str, at: int, count: int, text_offset: int = 0, *, branch_id: str | None = None,
+	last: int | None = None,
 ) -> str:
-	total = store.turn_count(session_id, branch_id=branch_id)
+	total = last or store.turn_count(session_id, branch_id=branch_id)
 	if not 1 <= at <= total:
 		return f"There is no message {at}. This conversation has messages 1 to {total}."
 	count = max(1, min(READ_MAX_COUNT, count))
