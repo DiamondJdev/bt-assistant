@@ -57,11 +57,11 @@ struct CodexSignInControls: View {
     let known: ProviderStatus?
     let onSignIn: () async -> Void
 
-    init(api: any CodexSignInAPI, mac11: Bool = false, known: ProviderStatus? = nil, onSignIn: @escaping () async -> Void = {}) {
+    init(api: any CodexSignInAPI, mac11: Bool = false, known: ProviderStatus? = nil, model: CodexSignInModel? = nil, onSignIn: @escaping () async -> Void = {}) {
         self.mac11 = mac11
         self.known = known
         self.onSignIn = onSignIn
-        _model = State(initialValue: CodexSignInModel(api: api))
+        _model = State(initialValue: model ?? CodexSignInModel(api: api))
     }
 
     var body: some View {
@@ -71,6 +71,7 @@ struct CodexSignInControls: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(mac11 ? Color.mac11(.muted) : Color.btMuted)
                 .task { await model.refresh() }
+                .task(id: codex?.resetAt) { await refreshAfterReset() }
                 .onDisappear { model.stop() }
             if let login = model.login, model.isPending {
                 Text(login.userCode)
@@ -122,7 +123,23 @@ struct CodexSignInControls: View {
             .foregroundStyle(mac11 ? Color.mac11(.warn) : Color.btAccentText)
     }
 
+    /// The status on screen.
     private var codex: ProviderStatus? { known ?? model.codex }
+
+    /// Waits out the limit on screen, then checks until it's gone, a few times at most. A reset time already past isn't waited for.
+    private func refreshAfterReset() async {
+        guard let wait = codex?.resetAt?.timeIntervalSinceNow, wait > 0 else { return }
+        // More than one check, for a server clock behind this one or a network still down after sleep.
+        for delay in [wait + 1, 5, 30, 60] {
+            // A new reset time, or closing Settings, cancels this.
+            guard (try? await Task.sleep(for: .seconds(delay))) != nil else { return }
+            // Its own task, so the first call's new reset time can't cancel the second.
+            await Task {
+                await model.refresh()
+                await onSignIn()
+            }.value
+        }
+    }
 
     private var statusLine: String {
         guard let codex else { return model.error == nil ? "Checking Codex…" : "Codex status unavailable" }

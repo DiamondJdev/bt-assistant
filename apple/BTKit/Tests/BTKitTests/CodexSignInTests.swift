@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 import Testing
 @testable import BTKit
 
@@ -97,6 +98,80 @@ struct CodexSignInTests {
         #expect(model.login == nil)
     }
 
+    // MARK: The limit's reset time, with Settings open
+
+    @Test func fetchesAgainOnceTheLimitResets() async throws {
+        let api = FakeSignInAPI()
+        api.limit = .init(resetsIn: 1, answers: 1)
+        let model = CodexSignInModel(api: api)
+        var shared = 0
+        let window = Self.show(model, api) { shared += 1 }
+        defer { window.close() }
+        try await eventually { model.codex?.status == "ready" && shared == 1 }
+        // Ready now, so there is nothing left to wait for.
+        try await Task.sleep(for: .seconds(6))
+        #expect(api.providerCalls == 2 && shared == 1)
+    }
+
+    /// The server's clock can be behind, and the network can still be down after sleep.
+    @Test(arguments: [false, true])
+    func checksAgainWhenTheFirstCheckDoesNotHelp(fails: Bool) async throws {
+        let api = FakeSignInAPI()
+        api.limit = .init(resetsIn: 1, answers: 2, lastFails: fails)
+        let model = CodexSignInModel(api: api)
+        let window = Self.show(model, api)
+        defer { window.close() }
+        try await eventually { model.codex?.status == "ready" }
+        #expect(api.providerCalls == 3 && model.error == nil)
+    }
+
+    @Test(arguments: [-60, nil] as [TimeInterval?])
+    func aPastOrMissingResetTimeIsNotWaitedFor(reset: TimeInterval?) async throws {
+        let api = FakeSignInAPI()
+        api.limit = .init(resetsIn: reset, answers: 50)
+        let window = Self.show(CodexSignInModel(api: api), api)
+        defer { window.close() }
+        try await eventually { api.providerCalls == 1 }
+        try await Task.sleep(for: .seconds(3))
+        #expect(api.providerCalls == 1)
+    }
+
+    @Test func closingSettingsStopsTheWait() async throws {
+        let api = FakeSignInAPI()
+        api.limit = .init(resetsIn: 1, answers: 1)
+        let model = CodexSignInModel(api: api)
+        let window = Self.show(model, api)
+        try await eventually { model.codex != nil }
+        try await Task.sleep(for: .milliseconds(100))
+        // The Settings scene removes its view on close; a bare NSWindow keeps it.
+        window.contentView = nil
+        window.close()
+        try await Task.sleep(for: .seconds(3))
+        #expect(api.providerCalls == 1)
+    }
+
+    @Test func aPendingSignInCarriesOnPastTheReset() async throws {
+        let api = FakeSignInAPI()
+        api.limit = .init(resetsIn: 1, answers: 1)
+        let model = CodexSignInModel(api: api, pollInterval: .milliseconds(5))
+        let window = Self.show(model, api)
+        defer { window.close() }
+        let signingIn = Task { await model.signIn() }
+        try await eventually { model.codex?.status == "ready" }
+        #expect(model.isPending)
+        api.polls = [Self.login("succeeded")]
+        await signingIn.value
+        #expect(model.login?.state == "succeeded")
+    }
+
+    private static func show(_ model: CodexSignInModel, _ api: FakeSignInAPI, onSignIn: @escaping () -> Void = {}) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: CodexSignInControls(api: api, model: model, onSignIn: { onSignIn() }))
+        window.orderBack(nil)
+        return window
+    }
+
     private static func status(_ status: String, signedIn: Bool = true, reset: Date? = nil, message: String? = nil) -> ProviderStatus {
         ProviderStatus(key: "codex", installed: true, version: nil, signedIn: signedIn, accountLabel: "plus",
                        status: status, resetAt: reset, message: message)
@@ -109,7 +184,16 @@ struct CodexSignInTests {
 }
 
 private final class FakeSignInAPI: CodexSignInAPI, @unchecked Sendable {
+    /// "limited" for the first `answers` status checks, then "ready".
+    struct Limit {
+        var resetsIn: TimeInterval?
+        var answers: Int
+        var lastFails = false
+    }
+
+    private var reset: Date?
     var polls: [CodexLogin] = []
+    var limit: Limit?
     var startError: Error?
     var starts = 0
     var cancels = 0
@@ -117,6 +201,13 @@ private final class FakeSignInAPI: CodexSignInAPI, @unchecked Sendable {
 
     func providers() async throws -> [ProviderStatus] {
         providerCalls += 1
+        if let limit, providerCalls <= limit.answers {
+            if limit.lastFails, providerCalls == limit.answers { throw URLError(.notConnectedToInternet) }
+            // Counted from the first answer, so a slow start can't use it up.
+            if providerCalls == 1 { reset = limit.resetsIn.map { .now + $0 } }
+            return [ProviderStatus(key: "codex", installed: true, version: "0.175.0", signedIn: true,
+                                   accountLabel: "plus", status: "limited", resetAt: reset, message: nil)]
+        }
         return [ProviderStatus(key: "codex", installed: true, version: "0.175.0", signedIn: true,
                                accountLabel: "plus", status: "ready", resetAt: nil, message: nil)]
     }
