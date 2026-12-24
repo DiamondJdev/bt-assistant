@@ -19,7 +19,7 @@ struct Mac11Chat: View {
             }
             VStack(spacing: 0) {
                 if let temporary = store.temporary, temporary.isShown {
-                    TemporaryChatPane(temporary: temporary, chat: chat)
+                    TemporaryChatPane(temporary: temporary, store: store, chat: chat, router: router)
                 } else {
                     ChatHeader(chat: chat)
                     ChatMessages(store: store, chat: chat, router: router)
@@ -71,6 +71,10 @@ struct Mac11Chat: View {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
+            if let refusal = store.inbox?.problem, refusal.about == chat.selectedSessionID ?? "" {
+                Text(refusal.text).mac11(.meta).foregroundStyle(.mac11(.warn))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
+            }
             if chat.editing != nil {
                 HStack(spacing: 8) {
                     Text("Editing a message. Sending it starts a new version; the old one stays.")
@@ -85,8 +89,7 @@ struct Mac11Chat: View {
                 stop: chat.canStop ? { Task { await chat.stop() } } : nil,
                 send: { Task { await chat.send() } }
             )
-            ComposerTray(chat: chat, router: router)
-            if let inbox = store.inbox, chat.selectedSessionID != nil { DelegateButton(inbox: inbox, chat: chat) }
+            ComposerTray(chat: chat, router: router, inbox: store.inbox)
         }
         .padding(.horizontal, 32)
         .padding(.bottom, 16)
@@ -260,15 +263,22 @@ private struct ChatHeader: View {
 
     var body: some View {
         let session = chat.sessions.first { $0.id == chat.selectedSessionID }
+        ChatTitleBar(title: session?.label ?? (chat.selectedSessionID == nil ? "New chat" : "Chat"), note: ChatText.count(chat.turns)) {}
+    }
+}
+
+/// Over a conversation, temporary or not.
+struct ChatTitleBar<Actions: View>: View {
+    let title: String
+    let note: String?
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(session?.label ?? (chat.selectedSessionID == nil ? "New chat" : "Chat"))
-                .mac11(.title).lineLimit(1).accessibilityAddTraits(.isHeader)
-            if !chat.turns.isEmpty {
-                // The server sends at most the last 200.
-                Text(chat.turns.count == 1 ? "1 message" : "\(chat.turns.count)\(chat.turns.count >= 200 ? "+" : "") messages")
-                    .mac11(.meta).foregroundStyle(.mac11(.muted)).fixedSize()
-            }
+            Text(title).mac11(.title).lineLimit(1).accessibilityAddTraits(.isHeader)
+            if let note { Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).fixedSize() }
             Spacer(minLength: 0)
+            actions
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 16)
@@ -302,6 +312,10 @@ struct ChatMessages: View {
             if turns.isEmpty, chat.streamingText == nil, chat.errorMessage == nil {
                 Text(chat.selectedSessionID == nil ? "Ask BT anything. It can read your calendar, focus and projects." : "Loading this conversation…")
                     .mac11(.read).foregroundStyle(.mac11(.muted))
+                if chat.selectedSessionID == nil, store.inbox != nil {
+                    Text("For longer work, write it below and choose Send to Firefly. It keeps going while this Mac sleeps, and the answer comes back here.")
+                        .mac11(.body).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
+                }
             }
             ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
                 if let time = ChatText.timeLabel(before: index, in: turns, now: store.now, calendar: store.calendar) {
@@ -390,7 +404,7 @@ struct ChatBubble: View {
     }
 }
 
-private struct ChatProblem<Actions: View>: View {
+struct ChatProblem<Actions: View>: View {
     let text: String
     @ViewBuilder let actions: Actions
 

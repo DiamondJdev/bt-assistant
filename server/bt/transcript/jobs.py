@@ -80,6 +80,8 @@ def delegate(
 	conn: sqlite3.Connection, session_id: str, branch_id: str, turn_id: str, instruction: str, provider: str,
 	mac_profile: str | None,
 ) -> dict[str, Any]:
+	if (session_id, branch_id, turn_id) == ("", branches.MAIN_BRANCH, ""):
+		session_id, turn_id = _open_conversation(conn, instruction, provider)
 	if branches.position(conn, session_id, branch_id, turn_id) is None:
 		raise DirectError("not_found", "That message isn't in this conversation.")
 	job_id, now = new_id(), time.time()
@@ -89,7 +91,18 @@ def delegate(
 		(job_id, session_id, branch_id, turn_id, instruction, provider, mac_profile, NOT_STARTED, now, now),
 	)
 	changes.record(conn, "job", job_id, 1)
-	return {"job_id": job_id, "revision": 1}
+	return {"job_id": job_id, "revision": 1, "session_id": session_id}
+
+
+def _open_conversation(conn: sqlite3.Connection, instruction: str, provider: str) -> tuple[str, str]:
+	session_id, turn_id, now = new_id(), new_id(), time.time()
+	conn.execute("INSERT INTO sessions (id, started_at, provider) VALUES (?, ?, ?)", (session_id, now, provider))
+	conn.execute(
+		"INSERT INTO turns (id, session_id, ts, role, text, input_mode) VALUES (?, ?, ?, 'user', ?, 'text')",
+		(turn_id, session_id, now, instruction),
+	)
+	changes.record(conn, "branch", changes.branch_key(session_id), 1)
+	return session_id, turn_id
 
 
 def cancel(conn: sqlite3.Connection, job_id: str, revision: int) -> dict[str, Any]:
@@ -181,10 +194,10 @@ def _result(job: Job) -> str:
 	asked = " ".join(job.instruction.split())
 	asked = asked if len(asked) <= 80 else asked[:80] + "…"
 	if job.state == "completed":
-		return f"Finished in the background: “{asked}”\n\n{job.outcome}"
+		return f"Finished on Firefly: “{asked}”\n\n{job.outcome}"
 	if job.state == "failed":
-		return f"A background job failed: “{asked}”\n\n{job.outcome}"
-	return f"Cancelled in the background: “{asked}”"
+		return f"Failed on Firefly: “{asked}”\n\n{job.outcome}"
+	return f"Cancelled on Firefly: “{asked}”"
 
 
 # -- what a running job does and knows --
@@ -203,7 +216,7 @@ def propose(store: TranscriptStore, job_id: str, call: actions.Proposal) -> str:
 		):
 			if state in _ASKED:
 				return f"You already asked for this. It is {state}{f': {outcome}' if outcome else ''}."
-		title = f"A background job asks to run {call.kind}"
+		title = f"A Firefly job asks to run {call.kind}"
 		actions.insert_pitch(store, conn, "job", title, f"{title}: {call.summary}", [call], time.time(), job_id)
 	return "Pilot has to approve this first. Finish what you can without it. BT starts you again with the outcome."
 

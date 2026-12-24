@@ -80,9 +80,9 @@ def _fork(conn: sqlite3.Connection, profile_id: str, args: ForkConversation) -> 
 
 
 class Delegate(CommandArgs):
-	session_id: str
+	session_id: str  # empty to open a conversation with the instruction as its first message
 	branch_id: str
-	turn_id: str  # the last message the job may read
+	turn_id: str  # the last message the job may read; empty with a new conversation
 	instruction: Annotated[str, Field(min_length=1, max_length=16_000, pattern=r"\S")]
 	provider: Literal["claude", "codex"]
 	needs_mac: bool = False  # the Mac that asks

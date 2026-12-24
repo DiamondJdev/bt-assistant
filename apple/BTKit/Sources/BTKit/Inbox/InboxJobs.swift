@@ -31,8 +31,8 @@ struct InboxJob: Identifiable, Equatable, Sendable {
 
 /// Jobs come from the same feed as pitches, and their commands follow the same rules as decisions.
 extension InboxModel {
-    static let notDelegated = "That didn't reach BT, so nothing was started. Try again."
-    static let notCancelled = "That didn't reach BT, so the job wasn't cancelled. Try again."
+    static let notDelegated = "That didn't reach Firefly, so nothing was started. Try again."
+    static let notCancelled = "That didn't reach Firefly, so the job wasn't cancelled. Try again."
     /// How often a cancellation follows a job that keeps moving.
     private static let cancelTries = 4
 
@@ -55,11 +55,14 @@ extension InboxModel {
         }
     }
 
-    /// Hands `instruction` to Firefly, which can read the conversation up to `turnID`. `done` runs once it has it.
+    /// Hands `instruction` to Firefly, which can read the conversation up to `turnID`. An empty `sessionID` opens a new
+    /// conversation with it. `done` gets the conversation's id once Firefly has the job.
     func delegate(
-        _ instruction: String, sessionID: String, branchID: String, turnID: String, provider: String, done: @escaping () -> Void
+        _ instruction: String, sessionID: String, branchID: String, turnID: String, provider: String, done: @escaping (String?) -> Void
     ) async {
-        await send(about: sessionID, lost: Self.notDelegated, done: done) {
+        await send(about: sessionID, lost: Self.notDelegated, done: { result in
+            if case .string(let id)? = result["session_id"] { done(id) } else { done(nil) }
+        }) {
             Self.delegation($0, instruction, sessionID: sessionID, branchID: branchID, turnID: turnID, provider: provider)
         }
     }
@@ -105,7 +108,7 @@ extension InboxText {
     static func status(_ job: InboxJob) -> (label: String, icon: String, hue: Mac11.Hue) {
         if job.isStopping, !job.isOver, job.state != .needsReview { return ("Stopping…", "stop.circle", .muted) }
         return switch job.state {
-        case .queued: ("Waiting to start on BT's server", "clock", .muted)
+        case .queued: ("Waiting to start", "clock", .muted)
         case .running: (progress(job), "clock.arrow.circlepath", .muted)
         case .paused: (job.reason ?? "Paused", "pause.circle", .warn)
         case .settling: ("Saving what it did…", "clock.arrow.circlepath", .muted)
@@ -118,12 +121,12 @@ extension InboxText {
     }
 
     private static func progress(_ job: InboxJob) -> String {
-        guard let tool = job.lastTool else { return "Working on BT's server" }
-        return "Working on BT's server · \(ChatText.activity(tool)) · \(job.steps == 1 ? "1 step" : "\(job.steps) steps")"
+        guard let tool = job.lastTool else { return "Working" }
+        return "Working · \(ChatText.activity(tool)) · \(job.steps == 1 ? "1 step" : "\(job.steps) steps")"
     }
 
     static func jobAge(_ date: Date?, now: Date, calendar: Calendar) -> String {
         let read = date.map { "This is what it last said, \(ChatText.time($0, now: now, calendar: calendar))." } ?? "This may be out of date."
-        return "BT's server isn't answering. \(read)"
+        return "Firefly isn't answering. \(read)"
     }
 }

@@ -15,6 +15,7 @@ public actor CompanionService: CodexSignInAPI, DirectRuntime {
             case "auth": "The sign-in on this Mac no longer works. Sign in again, then send your message."
             case "usage_limit": "The usage limit was reached. Try again after it resets."
             case "unavailable": "Could not reach the CLI on this Mac. Check that it's installed."
+            case "invalid": "This version of BT and its local runtime don't match. Run `make companion`, then build again."
             case "timeout": "It took too long, so BT stopped waiting. Try again."
             default: "BT's local runtime didn't answer. Try again."
             }
