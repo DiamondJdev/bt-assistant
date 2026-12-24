@@ -15,6 +15,7 @@ from bt.llm.capabilities import Controls, Model, Observed, Reading, number
 from bt.llm.codex_rpc import APP_SERVER, AppServer, AppServerGone, NotHandled, RpcError
 from bt.llm.files import message_text
 from bt.llm.provider import (
+	ContextUse,
 	Conversation,
 	Declined,
 	EventStream,
@@ -114,6 +115,7 @@ class CodexSession:
 		self._in_turn = False
 		self._closed = asyncio.Event()
 		self._tasks: set[asyncio.Task] = set()
+		self._context: ContextUse | None = None
 		self._begin_turn_state()
 
 	def _begin_turn_state(self) -> None:
@@ -311,10 +313,17 @@ class CodexSession:
 		self._events.put(TextDelta(item, self._offsets[item], text))
 		self._offsets[item] += len(text)
 
+	async def context_used(self) -> ContextUse | None:
+		return self._context
+
 	def _usage(self, params: dict) -> None:
-		self._provider.observed.note_window(self._running, (params.get("tokenUsage") or {}).get("modelContextWindow"))
+		said = params.get("tokenUsage") or {}
+		last = said.get("last") or {}
+		self._provider.observed.note_window(self._running, said.get("modelContextWindow"))
+		# The last request held the whole thread; `total` adds up every request so far.
+		used, window = number(last.get("totalTokens")), number(said.get("modelContextWindow"))
+		self._context = ContextUse(int(used), int(window)) if used is not None and window else self._context
 		if self._call:
-			last = (params.get("tokenUsage") or {}).get("last") or {}
 			self._call.usage(SimpleNamespace(
 				prompt_tokens=last.get("inputTokens"), completion_tokens=last.get("outputTokens"),
 			))

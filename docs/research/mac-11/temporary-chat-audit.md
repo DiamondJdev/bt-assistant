@@ -1,8 +1,8 @@
 # Temporary chat: what each provider leaves on the Mac
 
-December 23, 2026 · Claude Code 2.1.352 passes · Codex 0.175.0 is not cleared · [R5](r5-capabilities.md)
+December 24, 2026 · Claude Code 2.1.352 and 2.1.358 pass · Codex 0.175.0 is not cleared · [R5](r5-capabilities.md)
 
-BT allows temporary chat with Claude Code 2.1.352 only. Codex stays unavailable until a signed-in audit passes.
+BT allows temporary chat with Claude Code 2.1.352 and 2.1.358 only. Codex stays unavailable until a signed-in audit passes.
 
 ## Setup
 
@@ -38,6 +38,12 @@ No changed file outside the throwaway folder held a marker: 0 of 5 in the two-tu
 
 After a crash of the companion, the app removes the folder at once. If both crash, the app removes it at its next launch. Unit tests cover both removals with fake files.
 
+## Claude Code 2.1.358
+
+The same script gave the same results, with one difference. No changed file outside the throwaway folder held a marker (0 of 9), and nothing was left after a normal close, a stop or the app going away.
+
+When only the companion is killed, the CLI now finishes its reply before it exits. In three runs that took 8.7 to 9.8 seconds, and left three to five files without the marker. The app doesn't wait for it: `CompanionProcess` kills the whole process group when the companion exits, then removes the folder.
+
 ## Codex 0.175.0
 
 | Signed-out run with a fake model | Result |
@@ -70,4 +76,4 @@ Every Claude Code update turns temporary chat off until its version passes. From
 uv run python ../scripts/audit_temporary_chat.py
 ```
 
-It spends about six short turns. If the control finds its marker and every other count is zero (a killed companion may leave files without the marker), add the version to `TESTED` in `server/bt/companion/temporary.py`.
+It spends about six short turns. If the control finds its marker and every other count is zero (after a killed companion, files without the marker may remain, and the CLI may take up to 10 seconds to exit), add the version to `TESTED` in `server/bt/companion/temporary.py`.

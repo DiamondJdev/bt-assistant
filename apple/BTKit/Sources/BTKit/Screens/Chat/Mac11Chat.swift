@@ -71,6 +71,10 @@ struct Mac11Chat: View {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
+            if store.inbox?.isChecking == true {
+                Text("BT is checking whether Firefly got your last request.").mac11(.meta).foregroundStyle(.mac11(.muted))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
+            }
             // A pitch's card says it itself.
             if let inbox = store.inbox, let refusal = inbox.problem, refusal.about == chat.selectedSessionID ?? "",
                !inbox.pitches.contains(where: { $0.id == refusal.about }) {
@@ -82,11 +86,11 @@ struct Mac11Chat: View {
             } else {
                 ConversationComposer(
                     text: Bindable(chat).draft, chat: chat, problem: problem ?? chat.filesProblem, focusID: chat.selectedSessionID ?? "new",
-                    stop: chat.canStop ? { Task { await chat.stop() } } : nil,
+                    stop: chat.canStop ? { Task { await chat.stop() } } : nil, inbox: store.inbox,
                     send: { Task { await chat.send() } }
                 )
             }
-            ComposerTray(chat: chat, router: router, inbox: store.inbox)
+            ComposerTray(chat: chat, router: router)
         }
         .padding(.horizontal, 32)
         .padding(.bottom, 16)
@@ -220,7 +224,7 @@ private struct ChatUsage: View {
         let levels = [("Five-hour", record?.session), ("Week", record?.week)].map { ($0, UsageLevel($1, now: now, calendar: .current)) }
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                ProviderMark(provider: provider, size: 10)
+                ProviderMark(provider: provider, size: 12)
                 Text(title(provider)).lineLimit(1)
             }
             if record?.usage.isEmpty ?? true {
@@ -268,10 +272,12 @@ private struct ChatHeader: View {
 struct ChatTitleBar<Actions: View>: View {
     let title: String
     let note: String?
+    var isTemporary = false
     @ViewBuilder let actions: Actions
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if isTemporary { Image(systemName: "timer").mac11(.title).accessibilityHidden(true) }
             Text(title).mac11(.title).lineLimit(1).accessibilityAddTraits(.isHeader)
             if let note { Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).fixedSize() }
             Spacer(minLength: 0)
@@ -279,8 +285,19 @@ struct ChatTitleBar<Actions: View>: View {
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 16)
-        .overlay(alignment: .bottom) { Rectangle().fill(.mac11(.line)).frame(height: 1) }
+        .overlay(alignment: .bottom) {
+            if isTemporary { DashedLine().stroke(.mac11(.muted), style: .temporary).frame(height: 1) } else { Rectangle().fill(.mac11(.line)).frame(height: 1) }
+        }
     }
+}
+
+extension StrokeStyle {
+    /// Everything about a chat that isn't kept is drawn with it.
+    static let temporary = StrokeStyle(lineWidth: 1, dash: [5, 4])
+}
+
+private struct DashedLine: Shape {
+    func path(in rect: CGRect) -> Path { Path { $0.addLines([CGPoint(x: rect.minX, y: rect.midY), CGPoint(x: rect.maxX, y: rect.midY)]) } }
 }
 
 struct ChatMessages: View {
@@ -314,7 +331,7 @@ struct ChatMessages: View {
                 Text(chat.selectedSessionID == nil ? "Ask BT anything. It can read your calendar, focus and projects." : "Loading this conversation…")
                     .mac11(.read).foregroundStyle(.mac11(.muted))
                 if chat.selectedSessionID == nil, store.inbox != nil {
-                    Text("For longer work, write it below and choose Send to Firefly. It keeps going while this Mac sleeps, and the answer comes back here.")
+                    Text("For longer work, write it below and choose Send to Firefly from the arrow beside Send. It keeps going while this Mac sleeps, and the answer comes back here.")
                         .mac11(.body).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -343,11 +360,12 @@ struct ChatMessages: View {
     }
 
     private func message(_ turn: ChatTurn) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        ChatMessageRow {
             if let steps = chat.pastActivity[turn.id] { ChatActivityView(steps: steps, isThinking: false).padding(.bottom, 8) }
             if !turn.files.isEmpty { SentFileRow(files: turn.files, chat: chat) }
             ChatBubble(text: turn.text, isOwner: turn.role == "user", note: chat.deliveryNote(turn.id))
-            if let router { ChatTurnActions(turn: turn, chat: chat, router: router) }
+        } actions: { isPointedAt in
+            if let router { ChatTurnActions(turn: turn, chat: chat, router: router, isPointedAt: isPointedAt) }
         }
     }
 
@@ -377,20 +395,25 @@ struct ChatBubble: View {
     let text: String
     let isOwner: Bool
     let note: String?
+    /// The owner's words are only outlined, as nothing keeps them.
+    var isTemporary = false
     @ScaledMetric(relativeTo: .body) private var size = Mac11.TypeRole.read.size
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Mac11.Radius.xl, style: .continuous)
+        let isOutlined = isOwner && isTemporary
         VStack(alignment: isOwner ? .trailing : .leading, spacing: 4) {
             Text(isOwner ? AttributedString(text) : Self.markdown(text, size: size))
                 .mac11(.read, weight: isOwner ? 500 : 400)
                 .lineSpacing(4)
-                .foregroundStyle(.mac11(isOwner ? .ground : .ink))
+                .foregroundStyle(.mac11(isOwner && !isOutlined ? .ground : .ink))
                 .tint(.mac11(.ink))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .background(.mac11(isOwner ? .ink : .bubble), in: RoundedRectangle(cornerRadius: Mac11.Radius.xl, style: .continuous))
+                .background(isOutlined ? .clear : .mac11(isOwner ? .ink : .bubble), in: shape)
+                .overlay { if isOutlined { shape.strokeBorder(.mac11(.muted), style: .temporary) } }
             if let note { Text(note).mac11(.small).foregroundStyle(.mac11(.muted)) }
         }
         // Names the group, not the text: a label on selectable text makes SwiftUI recurse until BT crashes.

@@ -73,9 +73,10 @@ extension ChatModel {
         compacting = (sessionID, choice.provider)
         defer { compacting = nil }
         (errorMessage, notice) = (nil, nil)
-        let shown = view
+        let (shown, branch) = (view, branchID)
         do {
-            try await direct.compact(sessionID: sessionID, branchID: branchID, choice: choice)
+            let use = try await direct.compact(sessionID: sessionID, branchID: branch, choice: choice)
+            note(use, from: choice, in: sessionID, branch ?? DirectRequest.mainBranch)
             if view == shown { notice = "\(BTLive.providerName(choice.provider) ?? choice.provider) now works from a summary of this conversation. Every message is still here." }
         } catch {
             if view == shown { errorMessage = error.localizedDescription }

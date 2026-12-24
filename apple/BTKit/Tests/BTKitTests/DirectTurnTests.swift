@@ -299,7 +299,8 @@ final class FakeRuntime: DirectRuntime {
     var fitted: [[String: JSONValue]] = [], compacted: [[String: JSONValue]] = []
     /// Holds each compaction until it's called.
     var onCompact: (() async throws -> Void)?
-    func compact(_ body: [String: JSONValue]) async throws { compacted.append(body); try await onCompact?() }
+    var compactAnswer: [String: JSONValue] = [:]
+    func compact(_ body: [String: JSONValue]) async throws -> [String: JSONValue] { compacted.append(body); try await onCompact?(); return compactAnswer }
 
     var onFit: (() async -> Void)?
     func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit { fitted.append(body); await onFit?(); return fit }

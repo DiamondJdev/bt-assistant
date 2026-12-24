@@ -8,7 +8,7 @@ import logging
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, nullcontext, suppress
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -25,6 +25,7 @@ from bt.llm.files import message_text
 from bt.llm.handoff import HANDOFF_BYTES, READ_TOOL, Budget, actions_note, budget, handoff_preamble
 from bt.llm.provider import (
 	Compacted,
+	ContextUse,
 	Conversation,
 	Declined,
 	Failure,
@@ -44,6 +45,7 @@ from bt.personality.system_prompt import render_system_prompt, turn_note
 log = logging.getLogger("bt.companion")
 
 DRAIN_SECONDS = 5
+CONTEXT_SECONDS = 2
 ATTACHMENTS = "attachments"  # where the app keeps staged files, beside the folder it starts the companion in
 MEDIA_TYPES = ("text/plain", "image/png", "image/jpeg", "image/gif", "image/webp")
 # Anthropic refuses a request over 32 MB, and images grow by a third on the way.
@@ -76,6 +78,17 @@ async def _interrupt(session: Session) -> None:
 					return
 
 
+# Only for the meter, so a CLI that can't say or takes long doesn't hold up the reply.
+async def _context(session: Session) -> ContextUse | None:
+	try:
+		async with asyncio.timeout(CONTEXT_SECONDS):
+			return await session.context_used()
+	# Stopping now changes nothing: the reply is complete.
+	except (Exception, asyncio.CancelledError) as error:
+		log.warning("context use unknown error_type=%s", type(error).__name__)
+		return None
+
+
 async def stream_direct(
 	provider: Provider, conv: Conversation, turn: TurnInput, io: TurnIO, resume_ref: str | None
 ) -> AsyncIterator[ProviderEvent]:
@@ -101,9 +114,10 @@ async def stream_direct(
 			log.warning("direct turn failed provider=%s error_type=%s", provider.key, type(error).__name__)
 			end = TurnEnd("failed", Failure("crashed", type(error).__name__, True))
 		end = end or TurnEnd("failed", Failure("crashed", "StreamEnded", True))
+		context = await _context(session) if session and end.status == "completed" else None
 		# A session that never answered may not exist on disk, so its reference is worth nothing.
 		usable = session is not None and (output or end.status == "completed")
-		yield replace(end, native_ref=session.native_ref if usable else None)
+		yield replace(end, native_ref=session.native_ref if usable else None, context=context)
 	finally:
 		if session:
 			if end is None:
@@ -367,8 +381,12 @@ def _activity(event: ProviderEvent) -> Body | None:
 	return None
 
 
+def _context_body(end: TurnEnd) -> Body:
+	return {"context": asdict(end.context)} if end.context else {}
+
+
 def _ended(provider: str, end: TurnEnd, text: str) -> Body:
-	kept = {"text": text, "native_ref": end.native_ref}
+	kept = {"text": text, "native_ref": end.native_ref} | _context_body(end)
 	if end.status == "completed" and not text:
 		return _failed("empty", "The model returned an empty reply.") | kept
 	if end.status != "failed":
@@ -413,7 +431,7 @@ async def compact(body: Body) -> Body:
 	# A completed turn doesn't prove it; only the boundary says the session is shorter.
 	if end.status != "completed" or not done or end.native_ref != ref:
 		return {"code": end.failure.kind if end.failure else "failed"}
-	return {"native_ref": ref}
+	return {"native_ref": ref} | _context_body(end)
 
 
 # -- status and sign-in --

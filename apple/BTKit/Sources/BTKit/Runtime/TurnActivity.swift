@@ -10,6 +10,14 @@ public enum ActivityStep: Equatable, Sendable {
     case declined(String)
     /// The provider shortened its own copy of the conversation.
     case compacted
+
+    /// A tool failed, or BT wasn't allowed to use one.
+    var isProblem: Bool {
+        switch self {
+        case .tool(_, _, false?), .declined: true
+        default: false
+        }
+    }
 }
 
 extension [ActivityStep] {

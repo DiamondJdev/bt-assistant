@@ -62,7 +62,7 @@ public actor CompanionService: CodexSignInAPI, DirectRuntime {
     }
 
     /// Returns once the provider has shortened its session, and throws if it couldn't.
-    public func compact(_ body: [String: JSONValue]) async throws { _ = try await request(.compact, body) }
+    public func compact(_ body: [String: JSONValue]) async throws -> [String: JSONValue] { try await request(.compact, body) }
 
     /// The turn's frames, tool calls included. Ends after `ended`, and throws if the runtime stops first.
     public func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, Error> {

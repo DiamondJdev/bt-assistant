@@ -1,23 +1,49 @@
 import SwiftUI
 
+/// A message and what can be done with it, which shows only while the pointer or the keyboard is on them.
+struct ChatMessageRow<Content: View, Actions: View>: View {
+    @ViewBuilder let content: Content
+    @ViewBuilder let actions: (_ isPointedAt: Bool) -> Actions
+    @State private var isHovering = false
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            content
+            actions(isHovering || isFocused).focused($isFocused)
+        }
+        .onHover { isHovering = $0 }
+    }
+}
+
+extension View {
+    /// Not quite invisible, which would also hide it from VoiceOver.
+    func shows(_ isShown: Bool) -> some View { opacity(isShown ? 1 : 0.011) }
+}
+
 /// Under a message: which version of it this is, and what can be done with it.
 struct ChatTurnActions: View {
     let turn: ChatTurn
     let chat: ChatModel
     let router: Mac11Router
+    /// The version's number shows either way.
+    let isPointedAt: Bool
 
     var body: some View {
         // Nothing until the server has the message.
         if let branch = turn.branchID, chat.direct != nil {
             HStack(spacing: 0) {
                 if let pages = VersionPages(turn.alternatives ?? [], showing: branch) { pager(pages) }
-                if turn.role == "user" {
-                    TurnAction("Edit", icon: "pencil", isOff: !canReplace) { chat.edit(turn) }
+                HStack(spacing: 0) {
+                    if turn.role == "user" {
+                        TurnAction("Edit", icon: "pencil", isOff: !canReplace) { chat.edit(turn) }
+                    }
+                    if chat.question(for: turn) != nil {
+                        TurnAction("Ask again", icon: "arrow.clockwise", isOff: !canReplace) { Task { await chat.askAgain(turn) } }
+                    }
+                    TurnAction("Copy up to here into a new chat", icon: "arrow.triangle.branch", isOff: chat.isCopying) { Task { await fork() } }
                 }
-                if chat.question(for: turn) != nil {
-                    TurnAction("Ask again", icon: "arrow.clockwise", isOff: !canReplace) { Task { await chat.askAgain(turn) } }
-                }
-                TurnAction("Copy up to here into a new chat", icon: "arrow.triangle.branch", isOff: chat.isCopying) { Task { await fork() } }
+                .shows(isPointedAt)
             }
             .frame(maxWidth: .infinity, alignment: turn.role == "user" ? .trailing : .leading)
         }

@@ -8,33 +8,42 @@ struct ChatActivityView: View {
     @State private var isOpen = false
 
     var body: some View {
-        if let last = steps.last {
+        let hue: Mac11.Hue = steps.contains(where: \.isProblem) ? .warn : .suggest
+        if !steps.isEmpty {
             DisclosureGroup(isExpanded: $isOpen) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
                         if case .reasoning(_, let text) = step {
                             Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         } else {
-                            Text(ChatText.step(step))
+                            Text(ChatText.step(step)).foregroundStyle(.mac11(step.isProblem ? .warn : .suggest))
                         }
                     }
                 }
+                .foregroundStyle(.mac11(.suggest))
                 .frame(maxWidth: 620, alignment: .leading)
                 .padding(.top, 4)
             } label: {
-                let now = isThinking || steps.count == 1 ? ChatText.step(last, isRunning: isThinking) : "Worked on this"
-                Text(steps.count == 1 ? now : "\(now) · \(steps.count) steps")
+                Text(ChatText.activity(steps, isThinking: isThinking))
             }
             .mac11(.meta)
-            .foregroundStyle(.mac11(.muted))
+            .foregroundStyle(.mac11(hue))
             .frame(maxWidth: 620, alignment: .leading)
         } else if isThinking {
-            Text("Thinking…").mac11(.meta).foregroundStyle(.mac11(.muted))
+            Text("Thinking…").mac11(.meta).foregroundStyle(.mac11(.suggest))
         }
     }
 }
 
 extension ChatText {
+    /// The line over the steps: the newest one while BT works, a count afterwards, and always what went wrong.
+    static func activity(_ steps: [ActivityStep], isThinking: Bool) -> String {
+        guard let last = steps.last else { return "" }
+        if steps.count == 1 { return step(last, isRunning: isThinking) }
+        let failed = steps.count(where: \.isProblem)
+        return "\(isThinking ? step(last, isRunning: true) : "Worked on this") · \(steps.count) steps" + (failed > 0 ? ", \(failed) didn't work" : "")
+    }
+
     static func step(_ step: ActivityStep) -> String { self.step(step, isRunning: false) }
 
     static func step(_ step: ActivityStep, isRunning: Bool) -> String {

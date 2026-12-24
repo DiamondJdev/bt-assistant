@@ -21,6 +21,8 @@ public final class TemporaryChat: PicksModel {
     private(set) var streamingText: String?
     private(set) var notice: String?
     private(set) var errorMessage: String?
+    /// Measured with the model that said it. Another one starts without.
+    private var reading: (choice: ModelChoice, use: ContextUse)?
     var isSending: Bool { streamingText != nil }
 
     private var picked: ModelChoice?
@@ -57,7 +59,7 @@ public final class TemporaryChat: PicksModel {
         if let turnID { Task { [runtime] in await runtime.interrupt(id: turnID) } }
         turnID = nil
         (isOpen, isShown) = (false, false)
-        (turns, draft, streamingText, notice, errorMessage, picked) = ([], "", nil, nil, nil, nil)
+        (turns, draft, streamingText, notice, errorMessage, picked, reading) = ([], "", nil, nil, nil, nil, nil)
         cancelEdit()
     }
 
@@ -92,6 +94,11 @@ public final class TemporaryChat: PicksModel {
     }
 
     var answering: String { choice?.provider ?? "claude" }
+
+    var contextUse: ContextUse? {
+        guard let reading, reading.choice.provider == choice?.provider, reading.choice.model == choice?.model else { return nil }
+        return reading.use
+    }
 
     func pick(_ choice: ModelChoice) { picked = choice }
 
@@ -135,10 +142,12 @@ public final class TemporaryChat: PicksModel {
     /// False when that failed, and the old messages are back.
     private func replace(_ turn: ChatTurn, with text: String) async -> Bool {
         guard let index = turns.firstIndex(where: { $0.id == turn.id }) else { return false }
-        let rest = turns[index...]
+        let (rest, before) = (turns[index...], reading)
+        reading = nil  // it counted the messages that go now
         turns.removeSubrange(index...)
         guard await !answer(text) else { return true }
         turns += rest
+        reading = before
         return false
     }
 
@@ -154,7 +163,9 @@ public final class TemporaryChat: PicksModel {
         turnID = nil
         streamingText = nil
         switch end.status {
-        case "completed": turns.append(turn("bt", end.text))
+        case "completed":
+            turns.append(turn("bt", end.text))
+            reading = end.context.map { (choice, $0) } ?? reading
         case "interrupted": notice = "You stopped this reply."
         default:
             errorMessage = BTLive.directFailure(end, provider: choice.provider, now: Date(), calendar: .current)
@@ -202,7 +213,7 @@ public final class TemporaryChat: PicksModel {
         if case .number(let seconds)? = body["reset_at"] { resetAt = Date(timeIntervalSince1970: seconds) }
         return .init(
             sessionID: "", branchID: "", status: string("status") ?? "failed", text: string("text") ?? "", code: string("code"),
-            message: string("message"), resetAt: resetAt, revision: nil
+            message: string("message"), resetAt: resetAt, revision: nil, context: ContextUse(body["context"])
         )
     }
 

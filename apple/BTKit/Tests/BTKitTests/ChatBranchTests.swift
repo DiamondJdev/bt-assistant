@@ -76,6 +76,15 @@ import Testing
         #expect(chat.draft == "half" && chat.editing == nil)
     }
 
+    @Test func goingToAnotherChatKeepsTheEditsWords() async throws {
+        let chat = try await talking()
+        chat.draft = "half"
+        chat.edit(chat.turns[0])
+        chat.draft = "Better"
+        chat.startNewConversation()
+        #expect(chat.draft == "Better\nhalf" && chat.editing == nil)
+    }
+
     @Test func anEditThatCannotGoOutChangesNothing() async throws {
         let chat = try await talking()
         chat.draft = "half"

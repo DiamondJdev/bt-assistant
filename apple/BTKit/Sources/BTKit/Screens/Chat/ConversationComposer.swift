@@ -11,6 +11,8 @@ struct ConversationComposer: View {
     /// The box takes the keyboard whenever this changes. Nil leaves the keyboard alone.
     var focusID: String?
     var stop: (() -> Void)?
+    /// Set where the message can go to Firefly instead.
+    var inbox: InboxModel?
     let send: () -> Void
     @FocusState private var focused: Bool
 
@@ -36,6 +38,7 @@ struct ConversationComposer: View {
                     .disabled(problem != nil || text.allSatisfy(\.isWhitespace))
                     .help(problem ?? "Send")
                     .accessibilityLabel("Send")
+                if let inbox, let chat { SendMenu(inbox: inbox, chat: chat) }
             }
             if let chat { FilesProblem(chat: chat) }
         }
@@ -69,8 +72,6 @@ extension View {
 struct ComposerTray: View {
     let chat: ChatModel
     let router: Mac11Router
-    /// Set where the draft can go to Firefly instead.
-    var inbox: InboxModel?
     /// Set for a temporary chat, which has its own pick and nothing to compact.
     var temporary: TemporaryChat?
 
@@ -86,19 +87,13 @@ struct ComposerTray: View {
                 EffortChip(picks: picks, model: model)
             }
             Spacer(minLength: 8)
-            if let inbox { SendToFireflyButton(inbox: inbox, chat: chat) }
             if temporary == nil, chat.offersCompaction {
                 Button { Task { await chat.compact() } } label: { Label("Compact", systemImage: "arrow.down.right.and.arrow.up.left") }
                     .buttonStyle(.mac11(.ghost))
                     .disabled(chat.isSending)
                     .help("Have \(BTLive.providerName(chat.answering) ?? chat.answering) work from a summary of this conversation. Every message stays here.")
             }
-            // Neither CLI says how much of the window is used, so there is no ring to fill.
-            Text(model?.context.map { "\($0 / 1000)k context" } ?? "Context not reported")
-                .mac11(.meta)
-                .foregroundStyle(.mac11(.muted))
-                .lineLimit(1)
-                .padding(.trailing, 8)
+            if let use = picks.contextUse { ContextRing(use: use, model: model?.name) }
         }
         .padding(4)
         .background(.mac11(.bar), in: shape)
@@ -114,8 +109,8 @@ private struct EffortChip: View {
     var body: some View {
         let current = picks.choice?.effort
         Menu {
-            Picker("Reasoning", selection: Binding(get: { current }, set: pick)) {
-                Text(model.defaultEffort.map { "Model default (\(ChatText.effort($0)))" } ?? "Model default").tag(String?.none)
+            Picker("Reasoning", selection: Binding(get: { current }, set: picks.pick(effort:))) {
+                Text(ChatText.defaultEffort(of: model)).tag(String?.none)
                 ForEach(model.efforts, id: \.self) { Text(ChatText.effort($0)).tag(Optional($0)) }
             }
             .pickerStyle(.inline)
@@ -129,9 +124,43 @@ private struct EffortChip: View {
         .help("Reasoning effort")
         .accessibilityLabel("Reasoning effort, \(current.map(ChatText.effort) ?? "model default")")
     }
+}
 
-    private func pick(_ effort: String?) {
-        guard let choice = picks.choice else { return }
-        picks.pick(ModelChoice(provider: choice.provider, model: choice.model, effort: effort))
+/// Fills as the conversation nears what the model can hold. Clicking it gives the numbers.
+private struct ContextRing: View {
+    let use: ContextUse
+    let model: String?
+    @State private var isOpen = false
+
+    var body: some View {
+        let share = use.fraction.formatted(.percent.precision(.fractionLength(0)))
+        let hue: Mac11.Hue = use.fraction >= 0.8 ? .warn : .ink
+        Button { isOpen.toggle() } label: {
+            ZStack {
+                Circle().stroke(.mac11(.edge), lineWidth: 2)
+                Circle().trim(from: 0, to: use.fraction).stroke(.mac11(hue), style: StrokeStyle(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90))
+            }
+            .frame(width: 14, height: 14)
+        }
+        .buttonStyle(.mac11(.ghost))
+        .help("Context: \(share) full")
+        .accessibilityLabel("Context, \(share) full")
+        .popover(isPresented: $isOpen, arrowEdge: .top) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Context").mac11(.body, semibold: true)
+                Text("\(ContextUse.tokens(use.used)) of \(ContextUse.tokens(use.window)) tokens · \(share) full").monospacedDigit()
+                Capsule().fill(.mac11(.edge)).frame(height: 4).overlay(alignment: .leading) {
+                    GeometryReader { space in Capsule().fill(.mac11(hue)).frame(width: space.size.width * use.fraction) }
+                }
+                Text("What \(model ?? "the model") holds of this conversation, as of the last reply.")
+                    .foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
+            }
+            .mac11(.meta)
+            .foregroundStyle(.mac11(.ink))
+            .frame(width: 260, alignment: .leading)
+            .padding(16)
+            .background(.mac11(.raise))
+            .preferredColorScheme(.dark)
+        }
     }
 }

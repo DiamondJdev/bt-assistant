@@ -37,6 +37,11 @@ public struct RuntimeModel: Decodable, Equatable, Sendable {
     }
 }
 
+extension [RuntimeModel] {
+    /// BT used to list the Claude CLI's own "default" as a model, so a saved pick may still be that one.
+    func named(_ id: String) -> RuntimeModel? { first { $0.id == id } ?? (id == "default" ? first(where: \.isDefault) : nil) }
+}
+
 /// The owner's picks, kept across launches: which provider, and which model for each.
 struct ModelSelection: Codable, Equatable {
     static let key = "chatModelSelection"
@@ -60,11 +65,21 @@ struct ModelSelection: Codable, Equatable {
 protocol PicksModel: AnyObject {
     var answering: String { get }
     var choice: ModelChoice? { get }
+    /// How full the conversation is, once a reply has said.
+    var contextUse: ContextUse? { get }
     func pick(_ choice: ModelChoice)
     /// Switches model, keeping the reasoning level when the new one has it too.
     func pick(model id: String, of provider: String)
     /// Why `provider` can't be picked here, beyond what its list of models says. Nil when it can.
     func problem(of provider: String) -> String?
+}
+
+extension PicksModel {
+    /// Nil leaves it to the model.
+    func pick(effort: String?) {
+        guard let choice else { return }
+        pick(ModelChoice(provider: choice.provider, model: choice.model, effort: effort))
+    }
 }
 
 /// The other provider, offered after a usage limit stopped a reply. Only the owner accepts it.
@@ -95,6 +110,7 @@ extension ChatModel: PicksModel {
     }
 
     func toggleFavorite(_ id: String) {
+        selection.favorites = favorites
         if selection.favorites.contains(id) { selection.favorites.removeAll { $0 == id } } else { selection.favorites.append(id) }
         selection.save(defaults)
     }
@@ -142,10 +158,10 @@ extension ChatModel: PicksModel {
     private func choice(from key: String) -> ModelChoice? {
         let kept = selection.models[key]
         guard let models = models(of: key).value else { return kept }
-        guard let kept, let model = models.first(where: { $0.id == kept.model }) else {
+        guard let kept, let model = models.named(kept.model) else {
             return models.first(where: \.isDefault).map { ModelChoice(provider: key, model: $0.id) }
         }
-        return ModelChoice(provider: key, model: kept.model, effort: kept.effort.flatMap { model.efforts.contains($0) ? $0 : nil })
+        return ModelChoice(provider: key, model: model.id, effort: kept.effort.flatMap { model.efforts.contains($0) ? $0 : nil })
     }
 
     /// The model behind `choice`, once the runtime has listed it.
@@ -157,7 +173,13 @@ extension ChatModel: PicksModel {
 
     func problem(of provider: String) -> String? { nil }
 
-    var favorites: [String] { selection.favorites }
+    var favorites: [String] {
+        selection.favorites.reduce(into: []) { kept, id in
+            let provider = Self.directProviders.first { id == "\($0)/default" }
+            let id = provider.flatMap { key in models(of: key).value?.named("default").map { "\(key)/\($0.id)" } } ?? id
+            if !kept.contains(id) { kept.append(id) }
+        }
+    }
 
     func models(of provider: String) -> SourceState<[RuntimeModel]> {
         switch runtimes[provider] {
@@ -277,6 +299,8 @@ enum ChatText {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return !text.isEmpty && text != old
     }
+
+    static func defaultEffort(of model: RuntimeModel) -> String { model.defaultEffort.map { "Default (\(effort($0)))" } ?? "Default" }
 
     static func effort(_ level: String) -> String { level == "xhigh" ? "Extra high" : level.capitalized }
 }

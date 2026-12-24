@@ -55,6 +55,7 @@ public final class ChatModel {
     /// What each provider said it can do on this Mac. Empty until asked.
     var runtimes: [String: SourceState<RuntimeReport>] = [:]
     var selection: ModelSelection
+    var contexts: ContextReadings
     @ObservationIgnored var providerLoads = 0
     /// Which load each provider's report came from.
     @ObservationIgnored var shownLoads: [String: Int] = [:]
@@ -181,7 +182,7 @@ public final class ChatModel {
         self.direct = direct
         files = direct.map { direct in ComposerFiles(root: direct.root) { try direct.profileID() } }
         self.defaults = defaults
-        selection = .load(defaults)
+        (selection, contexts) = (.load(defaults), .load(defaults))
         self.makeAPI = makeAPI
         self.makeSocket = makeSocket
         guard let direct else { return }
@@ -572,7 +573,7 @@ public final class ChatModel {
         #endif
         dropSocket()
         clearApprovals()
-        cancelEdit()
+        leaveEdit(forAnotherChat: true)
         branchID = nil
         turns = []
         streamingText = nil
@@ -658,7 +659,7 @@ public final class ChatModel {
                 choice: choice, text: text, files: files, context: context, fork: sending.replaced.map { DirectFork(turnID: $0.after) }, actions: place.actions
             )
             sent = nil
-            await finish(outcome, provider: choice.provider, text: text, files: files)
+            await finish(outcome, choice: choice, text: text, files: files)
         } catch {
             #if BT_DIAGNOSTICS
             finishDiagnosticTurn(error is CancellationError ? .cancelled : .failed)
@@ -681,7 +682,9 @@ public final class ChatModel {
         }
     }
 
-    private func finish(_ outcome: DirectTurnCoordinator.Outcome, provider: String, text: String, files: [ChatFile]) async {
+    private func finish(_ outcome: DirectTurnCoordinator.Outcome, choice: ModelChoice, text: String, files: [ChatFile]) async {
+        let provider = choice.provider
+        if let use = outcome.context { note(use, from: choice, in: outcome.sessionID, outcome.branchID) }
         #if BT_DIAGNOSTICS
         finishDiagnosticTurn(outcome.status == "completed" ? .completed : outcome.status == "interrupted" ? .cancelled : .failed)
         #endif

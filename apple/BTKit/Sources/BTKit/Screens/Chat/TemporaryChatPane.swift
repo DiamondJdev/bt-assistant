@@ -9,7 +9,7 @@ struct TemporaryChatPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ChatTitleBar(title: "Temporary chat", note: ["Not saved", ChatText.count(temporary.turns)].compactMap(\.self).joined(separator: " · ")) {
+            ChatTitleBar(title: "Temporary chat", note: ["Not saved", ChatText.count(temporary.turns)].compactMap(\.self).joined(separator: " · "), isTemporary: true) {
                 Button("Close and discard") { temporary.close() }.buttonStyle(.mac11(.ghost))
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
             }
@@ -66,10 +66,9 @@ struct TemporaryThread: View {
                 if turn.id == temporary.editing?.id {
                     editor
                 } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ChatBubble(text: turn.text, isOwner: turn.role == "user", note: nil)
-                        actions(turn)
-                    }
+                    ChatMessageRow {
+                        ChatBubble(text: turn.text, isOwner: turn.role == "user", note: nil, isTemporary: true)
+                    } actions: { actions(turn).shows($0) }
                 }
             }
             if let text = temporary.streamingText {
@@ -89,7 +88,6 @@ struct TemporaryThread: View {
         MessageEditor(
             text: Bindable(temporary).edited,
             note: "Sending this edit replaces the reply and removes later messages from this chat.",
-            details: "A temporary chat isn't saved, so it keeps no older versions. The old message and everything after it can't be brought back.",
             problem: temporary.isSending ? "BT is still answering." : temporary.canSendEdit ? nil : MessageEditor.unchanged,
             cancel: temporary.cancelEdit, send: { Task { await temporary.sendEdit() } }
         )
@@ -104,11 +102,24 @@ struct TemporaryThread: View {
         .frame(maxWidth: .infinity, alignment: turn.role == "user" ? .trailing : .leading)
     }
 
-    @ViewBuilder private var about: some View {
+    private var about: some View {
         let provider = BTLive.providerName(temporary.answering) ?? temporary.answering
-        Text("Ask BT anything. It forgets this chat when you close it or quit.").mac11(.read).foregroundStyle(.mac11(.muted))
-        Text("BT can't use your calendar, memories, other chats or tools here. \(provider) still receives your messages and may keep its own copy, under your privacy settings with them.")
-            .mac11(.body).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: 620, alignment: .leading)
+        return VStack(spacing: 12) {
+            Image(systemName: "timer")
+                .font(.system(size: 32))
+                .frame(width: 80, height: 80)
+                .overlay(Circle().strokeBorder(.mac11(.muted), style: .temporary))
+                .padding(.bottom, 12)
+                .accessibilityHidden(true)
+            Text("This chat won't be saved").mac11(.head).accessibilityAddTraits(.isHeader)
+            Text("BT forgets it when you close it or quit. It can't use your calendar, memories, other chats or tools here.")
+                .mac11(.read).fixedSize(horizontal: false, vertical: true)
+            Text("\(provider) still receives your messages and may keep its own copy, under your privacy settings with them.")
+                .mac11(.body).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 460)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 80)
     }
 }

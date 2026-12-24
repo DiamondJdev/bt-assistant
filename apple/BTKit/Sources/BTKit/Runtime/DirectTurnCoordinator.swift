@@ -38,8 +38,8 @@ public protocol DirectRuntime: Sendable {
     /// `refresh` asks the CLI again instead of using what it said in the last few minutes.
     func report(on provider: String, refresh: Bool) async throws -> RuntimeReport
     func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit
-    /// Has a provider shorten its own session. Returns once it's done.
-    func compact(_ body: [String: JSONValue]) async throws
+    /// Has a provider shorten its own session. Returns once it's done, with how full it is then.
+    func compact(_ body: [String: JSONValue]) async throws -> [String: JSONValue]
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, Error>
     func interrupt(id: String) async
     func answerTool(id: String, ok: Bool, content: String) async
@@ -99,6 +99,8 @@ public final class DirectTurnCoordinator {
         /// The stored reply. Nil when there is none, or it isn't saved yet.
         public var replyID: String?
         public var steps: [ActivityStep] = []
+        /// How full the provider's copy of the conversation is now, if it said.
+        public var context: ContextUse?
     }
 
     /// Where a message was to start a new version.
@@ -380,13 +382,13 @@ public final class DirectTurnCoordinator {
         }
         if let wanted {
             // The runtime checks this too, but by then Firefly has stored the message.
-            guard let model = report.models?.first(where: { $0.id == wanted.model }) else {
+            guard let model = report.models?.named(wanted.model) else {
                 throw Failure.refused("\(name) doesn't offer that model now. Pick another one.")
             }
             guard wanted.effort.map(model.efforts.contains) ?? true else {
                 throw Failure.refused("\(model.name) doesn't offer that reasoning level now. Pick another one.")
             }
-            return wanted
+            return ModelChoice(provider: wanted.provider, model: model.id, effort: wanted.effort)
         }
         guard let model = report.defaultModel else { throw Failure.refused("\(name) didn't say which models it has.") }
         return ModelChoice(provider: provider, model: model)
@@ -447,13 +449,13 @@ public final class DirectTurnCoordinator {
         let receipt = try? await settle()
         return Outcome(
             sessionID: ticket.sessionID, branchID: ticket.branchID, status: end.status, text: end.text, code: end.code, message: end.message,
-            resetAt: end.resetAt, revision: receipt?.revision, replyID: receipt?.replyID, steps: steps
+            resetAt: end.resetAt, revision: receipt?.revision, replyID: receipt?.replyID, steps: steps, context: end.context
         )
     }
 
     /// Has the provider shorten its own session on a branch. Firefly's copy stays whole. Nothing is sent meanwhile,
     /// and it isn't done until the runtime says so.
-    func compact(sessionID: String, branchID: String?, choice: ModelChoice) async throws {
+    func compact(sessionID: String, branchID: String?, choice: ModelChoice) async throws -> ContextUse? {
         guard !isSending else { throw Failure.busy }
         isSending = true
         defer { isSending = false }
@@ -463,9 +465,9 @@ public final class DirectTurnCoordinator {
             throw Failure.refused("\(name) has no session to compact here. Send a message first.")
         }
         do {
-            try await runtime.compact([
+            return ContextUse(try await runtime.compact([
                 "provider": .string(choice.provider), "model": .string(choice.model), "session_id": .string(sessionID), "resume_ref": .string(ref),
-            ])
+            ])["context"])
         } catch {
             throw Failure.refused("\(name) couldn't compact this conversation. \(error.localizedDescription)")
         }
@@ -548,6 +550,7 @@ public final class DirectTurnCoordinator {
         var code: String?
         var message: String?
         var resetAt: Date?
+        var context: ContextUse?
     }
 
     private func run(_ ticket: DirectTicket, files: [ChatFile], choice: ModelChoice, context: String?) async -> End {
@@ -618,7 +621,7 @@ public final class DirectTurnCoordinator {
         func string(_ key: String) -> String? { if case .string(let value)? = body[key] { value } else { nil } }
         var end = End(
             status: string("status") ?? "failed", text: string("text") ?? active?.text ?? "", nativeRef: string("native_ref"),
-            code: string("code"), message: string("message")
+            code: string("code"), message: string("message"), context: ContextUse(body["context"])
         )
         if case .number(let seconds)? = body["reset_at"] { end.resetAt = Date(timeIntervalSince1970: seconds) }
         return end

@@ -19,7 +19,7 @@ log = logging.getLogger("bt.companion")
 
 # Versions that passed scripts/audit_temporary_chat.py; docs/research/mac-11/temporary-chat-audit.md has the results.
 # Never add one that hasn't.
-TESTED: dict[str, frozenset[str]] = {"claude": frozenset({"2.1.352"})}
+TESTED: dict[str, frozenset[str]] = {"claude": frozenset({"2.1.352", "2.1.358"})}
 _NAMES = {"claude": "Claude", "codex": "Codex"}
 
 

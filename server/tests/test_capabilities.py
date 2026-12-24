@@ -15,7 +15,7 @@ from bt.gateway import gateway
 from bt.llm import capabilities, sessions
 from bt.llm.capabilities import Controls, Model, Observed, Reading, usage_status
 from bt.llm.claude import ClaudeProvider, ClaudeSession, controls_from, model_info
-from bt.llm.codex import CodexProvider
+from bt.llm.codex import CodexProvider, CodexSession
 from bt.llm.codex_rpc import AppServer
 from bt.llm.provider import Conversation, TurnEnd, TurnInput, TurnIO
 from bt.llm.status import CODEX_CHECK_FAILED, STATUS, ProviderStatus
@@ -598,3 +598,28 @@ def test_firefly_exposes_its_own_providers(monkeypatch):
 	assert claude['provider']['key'] == 'claude' and claude['capabilities']['host'] == 'firefly'
 	assert claude['capabilities']['models'][0]['efforts'] is None
 	assert codex['provider']['signed_in'] is False and codex['capabilities'] is None
+
+
+def test_claudes_default_is_shown_as_the_model_it_stands_for():
+	from bt.llm.claude import listed
+
+	raw = [
+		{'value': 'default', 'displayName': 'Default (recommended)', 'resolvedModel': 'big-2'},
+		{'value': 'big', 'displayName': 'Big 2', 'resolvedModel': 'big-2'},
+		{'value': 'small', 'displayName': 'Small', 'resolvedModel': 'small-1'},
+	]
+	assert [(m.id, m.default) for m in listed(raw)] == [('big', True), ('small', False)]
+	# Without its own row, or a word on what it is, the default is the only way to that model.
+	assert [m.id for m in listed([raw[0], raw[2]])] == ['default', 'small']
+	assert [m.id for m in listed([{'value': 'default'}, {'value': 'big'}])] == ['default', 'big']
+
+
+@sync
+async def test_codex_says_how_full_the_thread_is(monkeypatch, tmp_path):
+	from bt.llm.provider import ContextUse
+
+	session = CodexSession(SimpleNamespace(model=None, server=None, observed=Observed()), 't', Conversation('s', None), 'm')
+	assert await session.context_used() is None
+	session._usage({'tokenUsage': {'last': {'totalTokens': 17_686}, 'total': {'totalTokens': 30_938}, 'modelContextWindow': 475_000}})
+	assert await session.context_used() == ContextUse(17_686, 475_000)
+	assert session._provider.observed.windows == {'m': 475_000}

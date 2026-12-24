@@ -75,19 +75,34 @@ struct ChatJobs: View {
     private struct Arrived: Equatable { let ids: [String], isSending: Bool }
 }
 
-/// Hands the draft to Firefly. Ordinary messages stay on this Mac.
-struct SendToFireflyButton: View {
+/// Beside Send: hands the draft to Firefly instead. Ordinary messages stay on this Mac.
+struct SendMenu: View {
     let inbox: InboxModel
     let chat: ChatModel
 
     var body: some View {
         let problem = chat.delegationProblem(inbox)
-        Button { Task { await chat.delegate(to: inbox) } } label: {
-            Label(inbox.isChecking ? "Checking…" : "Send to Firefly", systemImage: "server.rack")
+        if inbox.isSending {
+            ProgressView().controlSize(.small).frame(width: 30, height: 30).help(problem ?? "Sending to Firefly")
+                .accessibilityLabel("Sending to Firefly")
+        } else {
+            menu(problem)
         }
-        .buttonStyle(.mac11(.ghost))
-        .disabled(problem != nil)
-        .help(problem ?? "Firefly works on this by itself, even while this Mac sleeps, and answers in this conversation (⇧⌘↩)")
+    }
+
+    private func menu(_ problem: String?) -> some View {
+        Menu {
+            Section(problem ?? "Works by itself, even while this Mac sleeps, and answers here") {
+                Button { Task { await chat.delegate(to: inbox) } } label: { Label("Send to Firefly", systemImage: "server.rack") }
+                    .disabled(problem != nil)
+            }
+        } label: { Image(systemName: "chevron.down") }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.mac11(.ghost))
+            .fixedSize()
+            .help("Other ways to send")
+            .accessibilityLabel("Other ways to send")
     }
 }
 
@@ -112,7 +127,8 @@ extension ChatModel {
             if turns.last?.branchID == nil { return "BT is still saving the last reply." }
         }
         if !inbox.isCurrent { return "Firefly isn't answering." }
-        return inbox.canDecide ? nil : "BT is still sending your last decision."
+        if inbox.isChecking { return "BT is checking whether your last request arrived." }
+        return inbox.canDecide ? nil : "BT is still sending your last request."
     }
 
     /// The draft stays until Firefly has it. From a new chat, the job opens the conversation.
