@@ -68,7 +68,7 @@ public final class InboxModel {
         let requestID: String, about: String, server: URL?
         /// What to say if it turns out that it never arrived.
         let lost: String
-        let done: () -> Void
+        let done: ([String: JSONValue]) -> Void
     }
 
     static let neverArrived = "Your decision didn't reach BT, so nothing was decided. Choose again."
@@ -156,18 +156,18 @@ public final class InboxModel {
         await send(about: pitchID, lost: Self.neverArrived) { Self.command($0, decision, actions) }
     }
 
-    /// Sends one command and waits for its receipt. `done` runs once Firefly has it, however late that is known.
+    /// Sends one command and waits for its receipt. `done` gets the result once Firefly has it, however late that is known.
     /// Returns why it was refused.
     @discardableResult
-    func send(about: String, lost: String, done: @escaping () -> Void = {}, _ request: (String) -> DirectRequest) async -> DirectRefusal? {
+    func send(about: String, lost: String, done: @escaping ([String: JSONValue]) -> Void = { _ in }, _ request: (String) -> DirectRequest) async -> DirectRefusal? {
         guard canDecide else { return nil }
         let sending = Sent(requestID: UUID().uuidString.lowercased(), about: about, server: direct.server, lost: lost, done: done)
         sent = sending
         problem = nil
         do {
-            _ = try await direct.request(request(sending.requestID))
+            let reply = try await direct.request(request(sending.requestID))
             sent = nil
-            done()
+            done(Self.result(of: reply))
         } catch let refusal as DirectRefusal {
             settle(refusal.message)
             return refusal
@@ -182,12 +182,16 @@ public final class InboxModel {
         // Another server can't say. If the owner goes back to that one, its feed shows what became of it.
         guard sent.server == direct.server else { return settle(nil) }
         do {
-            _ = try await direct.request(.commandStatus(requestID: sent.requestID))
+            let reply = try await direct.request(.commandStatus(requestID: sent.requestID))
             settle(nil)
-            sent.done()
+            sent.done(Self.result(of: reply))
         } catch let refusal as DirectRefusal {
             settle(refusal.code == "not_found" ? sent.lost : refusal.message)
         } catch {}  // lost again: the connection after this one asks
+    }
+
+    private static func result(of reply: DirectReply) -> [String: JSONValue] {
+        if case .commandReceipt(let receipt) = reply { receipt.result } else { [:] }
     }
 
     private func settle(_ trouble: String?) {

@@ -75,7 +75,7 @@ enum BTLive {
 
     /// Who is asking, for a request card. Outside agents on /mcp report as "mcp".
     static func requestLabel(_ request: ServerRequest) -> String {
-        let asker = ["mcp": "An agent", "job": "A background job"][request.provider] ?? providerName(request.provider) ?? request.provider
+        let asker = ["mcp": "An agent", "job": "A Firefly job"][request.provider] ?? providerName(request.provider) ?? request.provider
         return "\(asker) asks to run \(request.kind)"
     }
 

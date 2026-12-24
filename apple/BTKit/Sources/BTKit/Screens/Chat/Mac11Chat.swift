@@ -67,6 +67,10 @@ struct Mac11Chat: View {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
+            if let refusal = store.inbox?.problem, refusal.about == chat.selectedSessionID ?? "" {
+                Text(refusal.text).mac11(.meta).foregroundStyle(.mac11(.warn))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
+            }
             if chat.editing != nil {
                 HStack(spacing: 8) {
                     Text("Editing a message. Sending it starts a new version; the old one stays.")
@@ -81,8 +85,7 @@ struct Mac11Chat: View {
                 stop: chat.canStop ? { Task { await chat.stop() } } : nil,
                 send: { Task { await chat.send() } }
             )
-            ComposerTray(chat: chat, router: router)
-            if let inbox = store.inbox, chat.selectedSessionID != nil { DelegateButton(inbox: inbox, chat: chat) }
+            ComposerTray(chat: chat, router: router, inbox: store.inbox)
         }
         .padding(.horizontal, 32)
         .padding(.bottom, 16)
@@ -281,6 +284,10 @@ struct ChatMessages: View {
             if turns.isEmpty, chat.streamingText == nil, chat.errorMessage == nil {
                 Text(chat.selectedSessionID == nil ? "Ask BT anything. It can read your calendar, focus and projects." : "Loading this conversation…")
                     .mac11(.read).foregroundStyle(.mac11(.muted))
+                if chat.selectedSessionID == nil, store.inbox != nil {
+                    Text("For longer work, write it below and choose Send to Firefly. It keeps going while this Mac sleeps, and the answer comes back here.")
+                        .mac11(.body).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
+                }
             }
             ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
                 if let time = ChatText.timeLabel(before: index, in: turns, now: store.now, calendar: store.calendar) {

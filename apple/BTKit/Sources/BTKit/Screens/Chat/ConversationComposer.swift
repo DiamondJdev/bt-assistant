@@ -53,6 +53,8 @@ struct ConversationComposer: View {
 struct ComposerTray: View {
     let chat: ChatModel
     let router: Mac11Router
+    /// Set where the draft can go to Firefly instead.
+    var inbox: InboxModel?
 
     var body: some View {
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14, style: .continuous)
@@ -63,6 +65,7 @@ struct ComposerTray: View {
                 EffortChip(chat: chat, model: model)
             }
             Spacer(minLength: 8)
+            if let inbox { SendToFireflyButton(inbox: inbox, chat: chat) }
             if chat.offersCompaction {
                 Button { Task { await chat.compact() } } label: { Label("Compact", systemImage: "arrow.down.right.and.arrow.up.left") }
                     .buttonStyle(.mac11(.ghost))

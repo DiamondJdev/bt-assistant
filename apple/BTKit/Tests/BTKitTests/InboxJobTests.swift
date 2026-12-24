@@ -28,7 +28,7 @@ import Testing
     private func question(_ state: String = "proposed", revision: Int = 1) -> [ChangeEntry] {
         [
             ChangeEntry(kind: "pitch", id: "p", revision: 1, deleted: false, state: [
-                "provider": "job", "title": "A background job asks to run memory_write", "text": "It asks.", "created_at": 1000,
+                "provider": "job", "title": "A Firefly job asks to run memory_write", "text": "It asks.", "created_at": 1000,
             ]),
             ChangeEntry(kind: "action", id: "a", revision: revision, deleted: false, state: [
                 "pitch_id": "p", "summary": "memory_write name=x", "state": .string(state), "job_id": "job-1", "created_at": 1000,
@@ -59,8 +59,8 @@ import Testing
         return (inbox, chat)
     }
 
-    private func receipt(_ asked: [String: JSONValue]) -> [String: JSONValue] {
-        ["type": "command_receipt", "request_id": asked["request_id"]!, "name": "x", "result": [:]]
+    private func receipt(_ asked: [String: JSONValue], _ result: JSONValue = [:]) -> [String: JSONValue] {
+        ["type": "command_receipt", "request_id": asked["request_id"]!, "name": "x", "result": result]
     }
 
     // MARK: Commands
@@ -89,6 +89,35 @@ import Testing
         ])
         // The model on this Mac was never asked.
         #expect(chat.draft.isEmpty && setup.provider.starts == 0 && hub.count("begin") == 0)
+    }
+
+    @Test func aNewChatCanStartWithAJob() async throws {
+        let (inbox, chat) = try await opened([])
+        chat.startNewConversation()
+        var asked: [[String: JSONValue]] = []
+        hub.onCommand = { asked.append($0); return receipt($0, ["session_id": "s-2"]) }
+        hub.history["s-2"] = [("user", "Research it")]
+        chat.draft = "Research it"
+        #expect(chat.delegationProblem(inbox) == nil)
+        await chat.delegate(to: inbox)
+        #expect(asked.map { $0["args"] } == [[
+            "session_id": "", "branch_id": "main", "turn_id": "", "instruction": "Research it", "provider": "claude",
+        ]])
+        // The conversation it opened is on screen, with the request as its first message.
+        try await eventually { chat.turns.map(\.text) == ["Research it"] }
+        #expect(chat.selectedSessionID == "s-2" && chat.draft.isEmpty)
+    }
+
+    @Test func aChatOpenedMeanwhileKeepsTheScreen() async throws {
+        let (inbox, chat) = try await opened([])
+        chat.startNewConversation()
+        hub.onCommand = { receipt($0, ["session_id": "s-2"]) }
+        hub.dropReplyTo = "command"
+        chat.draft = "Research it"
+        await chat.delegate(to: inbox)
+        await chat.select("s-1")
+        try await eventually { inbox.canDecide }
+        #expect(chat.selectedSessionID == "s-1" && chat.draft.isEmpty)
     }
 
     @Test func aLostReceiptIsAskedForAndTheDraftWaits() async throws {

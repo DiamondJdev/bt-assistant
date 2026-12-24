@@ -21,14 +21,15 @@ from bt.config import get_config
 from bt.llm import sessions, turns
 from bt.llm.codex import CodexProvider
 from bt.llm.codex_rpc import AppServer, default_argv
-from bt.llm.handoff import actions_note, budget, handoff_preamble
-from bt.llm.provider import Conversation, Failure, Provider, TurnFailed, TurnInput, TurnIO
+from bt.llm.handoff import Budget, actions_note, budget, handoff_preamble
+from bt.llm.files import message_text
+from bt.llm.provider import Conversation, Failure, File, Provider, TurnFailed, TurnInput, TurnIO
 from bt.llm.status import STATUS, ProviderStatus
 from bt.llm.tokens import TOKENS
 from bt.llm.tool_catalog import CatalogTool, reader_tool, registry_tool, summarize
 from bt.personality.system_prompt import render_system_prompt, turn_note
 from bt.tools.registry import MissingArguments, ToolSpec, check_required, default_context, specs
-from bt.transcript import branches, jobs
+from bt.transcript import attachments, branches, jobs
 from bt.transcript.actions import Proposal
 from bt.transcript.jobs import Job
 from bt.transcript.store import TranscriptStore, get_store
@@ -50,6 +51,7 @@ FRAME = (
 	"approval. BT starts you again once Pilot has decided.\n\nThe job:"
 )
 BEFORE = "What you answered before Pilot decided:"
+UNREADABLE = "Files in the conversation that you can't open here, because they're images or too large: {names}. Say so if the job needs one."
 
 
 @asynccontextmanager
@@ -262,6 +264,7 @@ class JobRunner:
 		with store.transaction() as conn:
 			at = branches.position(conn, job.session_id, job.branch_id, job.turn_id)
 			known = jobs.known_actions(conn, job)
+			attached = attachments.on_path(conn, job.session_id, job.branch_id, job.turn_id)
 		if at is None:
 			raise TurnFailed(Failure("other", LOST_TURN, False))
 		tools = self._tools(job, at)
@@ -269,12 +272,20 @@ class JobRunner:
 		text = "\n\n".join([FRAME, job.instruction, *([BEFORE, job.answer] if job.answer else [])])
 		note = "\n\n".join(filter(None, [turn_note(job.instruction), actions_note(known)]))
 		offered = json.dumps([[t.name, t.description, t.input_schema] for t in tools])
-		room = budget(None, render_system_prompt(surface="text"), offered, text, note)
+		prompt = render_system_prompt(surface="text")
+
+		def room_for(files: tuple[File, ...]) -> Budget:
+			return budget(None, prompt, offered, message_text(TurnInput(text, note, [], files=files)))
+
+		files, left = await asyncio.to_thread(self._files, attached, lambda files: room_for(files).fits)
+		if left:
+			note = f"{note}\n\n{UNREADABLE.format(names=', '.join(left))}"
+		room = room_for(files)
 		if not room.fits:
 			raise TurnFailed(Failure("too_large", turns.TOO_LARGE.format(needed=room.needed, window=room.window), False))
 		read = store.turns_upto(job.session_id, at, turns.PREAMBLE_TURNS, branch_id=job.branch_id)
 		preamble = handoff_preamble(read, first=True, start=at - len(read) + 1, limit_bytes=room.history_bytes)
-		turn = TurnInput(text, note, [], preamble=preamble, history_bytes=room.history_bytes)
+		turn = TurnInput(text, note, [], preamble=preamble, history_bytes=room.history_bytes, files=files)
 		io = TurnIO()
 		turns.LIVE[job.id] = (conv, io)  # before the session opens: Codex asks /mcp for its tools then
 		try:
@@ -291,6 +302,23 @@ class JobRunner:
 		finally:
 			TOKENS.revoke(job.id)  # first, or /mcp would offer its holder the ordinary tools
 			turns.LIVE.pop(job.id, None)
+
+	def _files(
+		self, attached: tuple[dict[str, Any], ...], fits: Callable[[tuple[File, ...]], bool]
+	) -> tuple[tuple[File, ...], list[str]]:
+		"""The text files that fit, newest first when they don't all, and the names of the rest."""
+		files: tuple[File, ...] = ()
+		left: list[str] = []
+		for each in reversed(attached):
+			# ponytail: no images, because a job uses the CLI's own default model and nothing says what that takes.
+			if each["media_type"].startswith("text/"):
+				with suppress(OSError):
+					more = (File(each["name"], each["media_type"], attachments.path(self._store(), each).read_bytes()), *files)
+					if fits(more):
+						files = more
+						continue
+			left.insert(0, each["name"])
+		return files, left
 
 	def _tools(self, job: Job, at: int) -> tuple[CatalogTool, ...]:
 		store, ctx = self._store(), default_context(job.id, "text")
