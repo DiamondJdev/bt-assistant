@@ -12,7 +12,7 @@ struct ComposerFileRow: View {
             FlowRow {
                 ForEach(chat.draftFiles) { file in
                     let upload = chat.files?.uploads[file.id] ?? .waiting
-                    FileChip(file: file, status: status(upload), isProblem: isFailed(upload), copy: chat.files?.root) { open(file) } actions: {
+                    FileChip(file: file, status: status(upload), isProblem: isFailed(upload), files: chat.files) { open(file) } actions: {
                         if isFailed(upload) {
                             Button { chat.retry(file) } label: { Image(systemName: "arrow.clockwise") }
                                 .help("Upload again").accessibilityLabel("Upload \(file.name) again")
@@ -55,7 +55,7 @@ struct SentFileRow: View {
         VStack(alignment: .trailing, spacing: 4) {
             FlowRow(alignment: .trailing) {
                 ForEach(files) { file in
-                    FileChip(file: file, status: nil, isProblem: false, copy: chat.files?.root) { open(file) } actions: {}
+                    FileChip(file: file, status: nil, isProblem: false, files: chat.files) { open(file) } actions: {}
                 }
             }
             if let problem { Text(problem).mac11(.small).foregroundStyle(.mac11(.warn)) }
@@ -78,8 +78,8 @@ struct FileChip<Actions: View>: View {
     /// Nil once it's on a sent message.
     let status: String?
     let isProblem: Bool
-    /// Where this Mac's copy is, for the picture.
-    let copy: URL?
+    /// Finds the picture, on this Mac or the server.
+    let files: ComposerFiles?
     let open: () -> Void
     @ViewBuilder let actions: Actions
 
@@ -87,7 +87,7 @@ struct FileChip<Actions: View>: View {
         HStack(spacing: 4) {
             Button(action: open) {
                 HStack(spacing: 8) {
-                    FileIcon(file: file, root: copy)
+                    FileIcon(file: file, files: files)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(file.name).mac11(.meta).lineLimit(1).truncationMode(.middle)
                         Text(status ?? file.size.formatted(.byteCount(style: .file)))
@@ -110,7 +110,7 @@ struct FileChip<Actions: View>: View {
 
 private struct FileIcon: View {
     let file: ChatFile
-    let root: URL?
+    let files: ComposerFiles?
     @State private var picture: CGImage?
 
     var body: some View {
@@ -124,7 +124,7 @@ private struct FileIcon: View {
         .frame(width: 32, height: 32)
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .task(id: file.id) {
-            guard file.isImage, let url = root.flatMap(file.url) else { return }
+            guard file.isImage, let url = try? await files?.copy(of: file) else { return }
             picture = await Self.thumbnail(url)
         }
     }
