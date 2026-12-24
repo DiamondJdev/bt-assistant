@@ -241,11 +241,11 @@ private final class SwitchAPI: ChatAPI, @unchecked Sendable {
     var isUp = true
     var list: [ChatSessionSummary] = []
 
-    func sessions() async throws -> [ChatSessionSummary] {
+    func sessions(matching query: String, limit: Int) async throws -> [ChatSessionSummary] {
         guard isUp else { throw URLError(.cannotConnectToHost) }
         return list
     }
-    func history(sessionID: String, branchID: String?) async throws -> [ChatTurn] { [] }
+    func history(sessionID: String, branchID: String?, limit: Int) async throws -> [ChatTurn] { [] }
     func memories() async throws -> [ServerMemory] { [] }
     func requests() async throws -> [ServerRequest] { [] }
     func answer(requestID: String, decision: String, feedback: String?) async throws {}

@@ -213,8 +213,8 @@ import Testing
 
 struct HubAPI: ChatAPI {
     let hub: FakeHub
-    func sessions() async throws -> [ChatSessionSummary] { await MainActor.run { hub.history.keys.filter { !$0.contains("#") }.sorted().map { ChatSessionSummary(id: $0, label: $0, updatedAt: 1) } } }
-    func history(sessionID: String, branchID: String?) async throws -> [ChatTurn] {
+    func sessions(matching query: String, limit: Int) async throws -> [ChatSessionSummary] { await MainActor.run { hub.history.keys.filter { !$0.contains("#") }.sorted().map { ChatSessionSummary(id: $0, label: $0, updatedAt: 1) } } }
+    func history(sessionID: String, branchID: String?, limit: Int) async throws -> [ChatTurn] {
         await MainActor.run { hub.turns(branchID.map { hub.key(sessionID, $0) } ?? hub.activeKey(sessionID)) }
     }
     func memories() async throws -> [ServerMemory] { [] }

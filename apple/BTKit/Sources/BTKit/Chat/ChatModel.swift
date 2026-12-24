@@ -17,6 +17,8 @@ public final class ChatModel {
             // Session ids belong to the old server.
             selectedSessionID = nil
             sessions = []
+            found = nil
+            chatLimit = Self.chatPage
             hasLoadedSessions = false
             memories = []
             isReachable = nil
@@ -31,7 +33,12 @@ public final class ChatModel {
     /// Whether the server answered last time. Nil until it has been asked.
     public private(set) var isReachable: Bool?
 
-    public private(set) var sessions: [ChatSessionSummary] = []
+    public internal(set) var sessions: [ChatSessionSummary] = []
+    /// How many conversations were asked for.
+    var chatLimit = ChatModel.chatPage
+    var isLoadingChats = false
+    /// The one a search opened, which may be too old to be in `sessions`.
+    var found: ChatSessionSummary?
     /// Until then, an empty list doesn't mean there are no conversations.
     private(set) var hasLoadedSessions = false
     /// The server's memory index, for "BT remembers".
@@ -65,7 +72,7 @@ public final class ChatModel {
     private(set) var limited: (provider: String, text: String, files: [ChatFile])?
     /// The provider and fallback note from the last session or done frame.
     private var framed: (provider: String?, fallbackFrom: String?) = (nil, nil)
-    private var currentSummary: ChatSessionSummary? { sessions.first { $0.id == selectedSessionID } }
+    var currentSummary: ChatSessionSummary? { (sessions + [found].compactMap(\.self)).first { $0.id == selectedSessionID } }
     /// The conversation's provider; nil for a new chat until the server names its default.
     public var provider: String? { picked ?? framed.provider ?? currentSummary?.provider }
     public var fallbackFrom: String? {
@@ -73,9 +80,15 @@ public final class ChatModel {
         return framed.provider != nil ? framed.fallbackFrom : currentSummary?.fallbackFrom
     }
 
+    /// The end of the conversation, without gaps.
     public internal(set) var turns: [ChatTurn] = []
+    /// Whether there may be messages before the first of `turns`.
+    var hasEarlier = false
+    var isLoadingEarlier = false
+    /// The message to scroll to. The thread clears it.
+    var target: String?
     /// The branch on screen. Nil until the server has named it.
-    public private(set) var branchID: String?
+    public internal(set) var branchID: String?
     public var draft = "" { didSet { if draft != oldValue { draftChanged() } } }
     var draftFiles: [ChatFile] = [] { didSet { if draftFiles != oldValue { saveDraft() } } }
     /// This Mac's copies and uploads. Nil where turns run on the server, which take no files.
@@ -141,7 +154,7 @@ public final class ChatModel {
     public private(set) var stuckTurn: String?
     public var canStop: Bool { isRunningDirect }
 
-    private let makeAPI: (ChatEndpoints) -> any ChatAPI
+    let makeAPI: (ChatEndpoints) -> any ChatAPI
     private let makeSocket: (URL) -> any ChatSocket
     private let makeEndpoints: (String) -> ChatEndpoints?
     private var socket: (any ChatSocket)?
@@ -201,10 +214,11 @@ public final class ChatModel {
         let ask = lastAsk
         do {
             let api = makeAPI(asked)
-            let fetched = try await api.sessions()
+            let limit = chatLimit
+            let fetched = try await api.sessions(matching: "", limit: limit)
             // The address may have changed while this waited; the old server's answer is no use then.
             guard lands(.sessions, ask, from: asked) else { return }
-            sessions = fetched
+            if limit == chatLimit { sessions = fetched }  // or a longer list came meanwhile
             hasLoadedSessions = true
             // A turn on this Mac needs the open connection, so an answer over HTTP isn't enough there.
             isReachable = direct?.isConnected ?? true
@@ -238,7 +252,7 @@ public final class ChatModel {
         if let direct { return await direct.checkConnection() }
         lastAsk += 1
         let ask = lastAsk
-        let answered = (try? await makeAPI(asked).sessions()) != nil
+        let answered = (try? await makeAPI(asked).sessions(matching: "", limit: 1)) != nil
         // The address may have changed, or a newer load answered, while this waited.
         guard endpoints == asked, ask > landed[.sessions, default: 0] else { return }
         if answered, isReachable == false { return await loadSessions() }
@@ -250,7 +264,7 @@ public final class ChatModel {
     /// Shows another version of this conversation. Only sending on it makes it the one other devices continue.
     public func show(branch: String) async { await open(selectedSessionID, branch: branch) }
 
-    private func open(_ id: String?, branch: String?) async {
+    func open(_ id: String?, branch: String?, limit: Int = ChatModel.historyPage) async {
         #if BT_DIAGNOSTICS
         let historyStart = ProcessInfo.processInfo.systemUptime
         defer { DiagnosticsRecorder.shared.sample(.history, milliseconds: (ProcessInfo.processInfo.systemUptime - historyStart) * 1000) }
@@ -261,10 +275,10 @@ public final class ChatModel {
         guard let id, let endpoints else { return }
         let shown = view
         do {
-            let history = try await makeAPI(endpoints).history(sessionID: id, branchID: branch)
+            let history = try await makeAPI(endpoints).history(sessionID: id, branchID: branch, limit: limit)
             // Ignore history that arrives after the owner picked another conversation or version.
             guard view == shown else { return }
-            put(history)
+            put(history, limit: limit)
             if let active = direct?.active, isShown(active.sessionID, active.branchID) { (streamingText, activity) = (active.text, active.steps) }
         } catch {
             if view == shown { errorMessage = error.localizedDescription }
@@ -533,7 +547,7 @@ public final class ChatModel {
             clearApprovals()
             // A rejected message may not have been saved; the server's history is the truth.
             if let id = selectedSessionID, let endpoints,
-               let history = try? await makeAPI(endpoints).history(sessionID: id, branchID: nil),
+               let history = try? await makeAPI(endpoints).history(sessionID: id, branchID: nil, limit: max(Self.historyPage, turns.count)),
                selectedSessionID == id {
                 turns = history
             }
@@ -570,6 +584,7 @@ public final class ChatModel {
         leaveEdit(forAnotherChat: true)
         branchID = nil
         turns = []
+        (hasEarlier, target) = (false, nil)
         streamingText = nil
         activity = []
         errorMessage = nil
@@ -776,21 +791,6 @@ public final class ChatModel {
             notice = nil
             if case .closed = settled { errorMessage = "BT was cut off before it could answer. Send the message again if you still need it." }
         }
-    }
-
-    func reloadHistory(onlyWhileAnswering: Bool = false) async {
-        let (shown, branch) = (view, branchID)
-        guard let id = selectedSessionID, let endpoints,
-              let history = try? await makeAPI(endpoints).history(sessionID: id, branchID: branch),
-              view == shown, selectedSessionID == id, branchID == branch, !onlyWhileAnswering || streamingText != nil else { return }
-        put(history)
-    }
-
-    /// A branch always ends with a turn of its own.
-    private func put(_ history: [ChatTurn]) {
-        turns = history
-        branchID = history.last?.branchID ?? branchID
-        if let editing, !history.contains(where: { $0.id == editing.id }) { leaveEdit() }
     }
 
     #if BT_DIAGNOSTICS

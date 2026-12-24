@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from bt.config import CONFIG
-from bt.transcript import attachments, branches, changes, job_table, pitches
+from bt.transcript import attachments, branches, changes, job_table, pitches, search
 from bt.transcript.branches import MAIN_BRANCH, PATH
 from bt.llm.streaming import CUT_OFF_NOTICE
 
@@ -280,19 +280,10 @@ class TranscriptStore:
 		if not self._conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone():
 			raise KeyError(session_id)
 
-	def list_sessions(self) -> list[dict]:
+	def list_sessions(self, query: str = "", limit: int = 50) -> list[dict]:
+		"""The newest conversations, or the newest that mention `query`."""
 		with self._lock:
-			rows = self._conn.execute(f"""
-				SELECT s.id, COALESCE(s.label,
-					(SELECT substr(text, 1, 80) FROM turns WHERE session_id=s.id ORDER BY ts, rowid LIMIT 1),
-					'New conversation'),
-				MAX(COALESCE((SELECT MAX(ts) FROM turns WHERE session_id=s.id), 0), s.started_at) AS updated,
-				s.provider, s.fallback_from
-				FROM sessions s WHERE {pitches.IN_CHAT} ORDER BY updated DESC LIMIT 50
-			""").fetchall()
-		return [
-			dict(id=row[0], label=row[1], updated_at=row[2], provider=row[3], fallback_from=row[4]) for row in rows
-		]
+			return search.matching(self._conn, query, limit) if query else search.listed(self._conn, limit)
 
 	def active_branch(self, session_id: str) -> str:
 		with self._lock:
@@ -383,10 +374,10 @@ class TranscriptStore:
 			return self._on_path(session_id, branch, "at > (SELECT COUNT(*) FROM path) - :limit", limit=limit)
 
 	# history(), with where each turn's other versions are
-	def shown_history(self, session_id: str, branch_id: str | None = None) -> list[ShownTurn]:
+	def shown_history(self, session_id: str, branch_id: str | None = None, limit: int = 200) -> list[ShownTurn]:
 		with self._lock:
 			branch = self._branch(session_id, branch_id)
-			turns = self._on_path(session_id, branch, "at > (SELECT COUNT(*) FROM path) - 200")
+			turns = self._on_path(session_id, branch, "at > (SELECT COUNT(*) FROM path) - :limit", limit=limit)
 			others = branches.alternatives(self._conn, session_id, branch)
 		return [ShownTurn(**asdict(turn), alternatives=others.get(turn.id, ())) for turn in turns]
 

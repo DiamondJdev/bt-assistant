@@ -16,9 +16,10 @@ public struct ChatServerError: LocalizedError, Equatable {
 }
 
 public protocol ChatAPI: Sendable {
-    func sessions() async throws -> [ChatSessionSummary]
-    /// Without a branch, the one the last message went to.
-    func history(sessionID: String, branchID: String?) async throws -> [ChatTurn]
+    /// The newest `limit` conversations, or the newest that mention `query`.
+    func sessions(matching query: String, limit: Int) async throws -> [ChatSessionSummary]
+    /// The last `limit` turns. Without a branch, on the one the last message went to.
+    func history(sessionID: String, branchID: String?, limit: Int) async throws -> [ChatTurn]
     func memories() async throws -> [ServerMemory]
     /// Memories in full, and skills, for Settings.
     func library() async throws -> ServerLibrary
@@ -48,12 +49,12 @@ public struct URLSessionChatAPI: ChatAPI, CodexSignInAPI {
         self.endpoints = endpoints
     }
 
-    public func sessions() async throws -> [ChatSessionSummary] {
-        try await get(endpoints.sessionsURL)
+    public func sessions(matching query: String, limit: Int) async throws -> [ChatSessionSummary] {
+        try await get(endpoints.sessionsURL(matching: query, limit: limit))
     }
 
-    public func history(sessionID: String, branchID: String?) async throws -> [ChatTurn] {
-        try await get(endpoints.historyURL(sessionID: sessionID, branchID: branchID))
+    public func history(sessionID: String, branchID: String?, limit: Int) async throws -> [ChatTurn] {
+        try await get(endpoints.historyURL(sessionID: sessionID, branchID: branchID, limit: limit))
     }
 
     public func memories() async throws -> [ServerMemory] {

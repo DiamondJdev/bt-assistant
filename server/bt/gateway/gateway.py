@@ -8,10 +8,10 @@ import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import httpx
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
@@ -42,6 +42,7 @@ from bt.transcript.store import ShownTurn, get_store
 log = logging.getLogger("bt.gateway")
 store = get_store()
 SWEEP_SECS = 6 * 3600
+Limit = Annotated[int, Query(ge=1, le=1_000_000)]
 STATIC = Path(__file__).parents[1] / "client"
 
 
@@ -172,8 +173,8 @@ def config() -> dict[str, bool | str]:
 
 
 @app.get("/sessions")
-async def sessions() -> list[dict]:
-	return await asyncio.to_thread(store.list_sessions)
+async def sessions(q: Annotated[str, Query(max_length=200)] = "", limit: Limit = 50) -> list[dict]:
+	return await asyncio.to_thread(store.list_sessions, q.strip(), limit)
 
 
 @app.get("/memories")
@@ -188,9 +189,9 @@ async def new_session() -> dict[str, str]:
 
 
 @app.get("/history")
-async def get_history(session_id: str, branch_id: str | None = None) -> list[ShownTurn]:
+async def get_history(session_id: str, branch_id: str | None = None, limit: Limit = 200) -> list[ShownTurn]:
 	try:
-		return await asyncio.to_thread(store.shown_history, session_id, branch_id)
+		return await asyncio.to_thread(store.shown_history, session_id, branch_id, limit)
 	except KeyError:
 		raise HTTPException(404, "Conversation not found") from None
 
