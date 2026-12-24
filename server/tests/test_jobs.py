@@ -86,7 +86,23 @@ async def test_a_repeated_delegation_is_the_same_job(path, ledger):
 		assert len(rig.providers['claude'].turns) == 1
 
 
+@sync
+async def test_a_job_can_open_the_conversation_it_belongs_to(path, ledger):
+	async with Rig(path, ledger, claude=[reply('Nine questions.')]) as rig:
+		args = {'session_id': '', 'branch_id': 'main', 'turn_id': '', 'instruction': 'Research the interviews', 'provider': 'claude'}
+		made = rig.command('delegate', args, 'r1')
+		assert rig.command('delegate', args, 'r1') == made  # the acknowledgement was lost
+		await rig.reaches(made['job_id'], 'completed')
+		assert [(t.role, t.input_mode) for t in rig.store.history(made['session_id'])] == [('user', 'text'), ('bt', None)]
+		assert rig.texts(made['session_id'])[0] == 'Research the interviews'
+		[listed] = rig.store.list_sessions()
+		assert (listed['id'], listed['label'], listed['provider']) == (made['session_id'], 'Research the interviews', 'claude')
+		with rig.store.transaction() as conn:
+			assert f"{made['session_id']}/main" in [e['id'] for e in changes.page(conn, '', 0).entries if e['kind'] == 'branch']
+
+
 @pytest.mark.parametrize('change', [
+	{'session_id': ''}, {'session_id': '', 'turn_id': '', 'branch_id': 'gone'}, {'turn_id': ''},
 	{'turn_id': 'gone'}, {'branch_id': 'gone'}, {'session_id': 'gone'}, {'instruction': '  '}, {'provider': 'gpt'}])
 def test_a_bad_delegation_saves_nothing(path, ledger, change):
 	rig = Rig(path, ledger)
@@ -96,6 +112,7 @@ def test_a_bad_delegation_saves_nothing(path, ledger, change):
 		rig.command('delegate', args, 'r1')
 	with rig.store.transaction() as conn:
 		assert conn.execute('SELECT COUNT(*) FROM jobs').fetchone()[0] == 0
+		assert conn.execute('SELECT COUNT(*) FROM sessions').fetchone()[0] == 1
 	with pytest.raises(DirectError):
 		Commands(rig.store).receipt(MAC, 'r1')
 	rig.store.close()

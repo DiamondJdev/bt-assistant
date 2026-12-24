@@ -11,7 +11,7 @@ struct JobCard<Actions: View>: View {
         let shape = RoundedRectangle(cornerRadius: Mac11.Radius.decisionCard, style: .continuous)
         let status = InboxText.status(job)
         VStack(alignment: .leading, spacing: 8) {
-            Text("In the background").mac11(.small).foregroundStyle(.mac11(.muted))
+            Label("On Firefly", systemImage: "server.rack").mac11(.small).foregroundStyle(.mac11(.muted))
             Text(job.instruction).mac11(.read, semibold: true).lineLimit(3)
             Label(status.label, systemImage: status.icon).mac11(.meta).foregroundStyle(.mac11(status.hue))
                 .fixedSize(horizontal: false, vertical: true)
@@ -24,7 +24,7 @@ struct JobCard<Actions: View>: View {
                 if job.canCancel {
                     Button("Cancel job") { Task { await inbox.cancel(job) } }
                         .buttonStyle(.mac11(.secondary)).disabled(!inbox.canDecide)
-                        .help(inbox.isCurrent ? "" : "BT's server has to be connected before you can cancel.")
+                        .help(inbox.isCurrent ? "" : "Firefly has to be connected before you can cancel.")
                 }
                 actions
             }
@@ -34,7 +34,7 @@ struct JobCard<Actions: View>: View {
         .background(.mac11(.panel), in: shape)
         .overlay(shape.strokeBorder(.mac11(.edge)))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Background job")
+        .accessibilityLabel("Firefly job")
     }
 
     private func note(_ text: String) -> some View {
@@ -76,23 +76,18 @@ struct ChatJobs: View {
 }
 
 /// Hands the draft to Firefly. Ordinary messages stay on this Mac.
-struct DelegateButton: View {
+struct SendToFireflyButton: View {
     let inbox: InboxModel
     let chat: ChatModel
 
     var body: some View {
         let problem = chat.delegationProblem(inbox)
-        let note = inbox.problem?.about == chat.selectedSessionID ? inbox.problem?.text : nil
-        HStack(spacing: 8) {
-            if let note { Text(note).mac11(.meta).foregroundStyle(.mac11(.warn)) }
-            Spacer(minLength: 0)
-            Button { Task { await chat.delegate(to: inbox) } } label: {
-                Label(inbox.isChecking ? "Checking…" : "Run in background", systemImage: "arrow.up.forward.app")
-            }
-            .buttonStyle(.mac11(.ghost))
-            .disabled(problem != nil)
-            .help(problem ?? "BT's server works on this apart from the conversation and adds the answer here")
+        Button { Task { await chat.delegate(to: inbox) } } label: {
+            Label(inbox.isChecking ? "Checking…" : "Send to Firefly", systemImage: "server.rack")
         }
+        .buttonStyle(.mac11(.ghost))
+        .disabled(problem != nil)
+        .help(problem ?? "Firefly works on this by itself, even while this Mac sleeps, and answers in this conversation (⇧⌘↩)")
     }
 }
 
@@ -106,23 +101,34 @@ extension ChatModel {
 
     /// Why the draft can't be delegated now.
     func delegationProblem(_ inbox: InboxModel) -> String? {
-        if draft.allSatisfy(\.isWhitespace) { return "Write what BT should do first." }
-        if selectedSessionID == nil || turns.isEmpty { return "Start the conversation first, so the job has something to read." }
+        if draft.allSatisfy(\.isWhitespace) { return "Write what Firefly should do, then send it here." }
         if editing != nil { return "Finish editing the message first." }
-        // Until the server has the last message, a job can't be told to read up to it.
-        if isSending || turns.last?.branchID == nil { return "BT is still answering." }
-        if !inbox.isCurrent { return "BT's server isn't answering." }
+        if isSending { return "BT is still answering." }
+        if selectedSessionID != nil {
+            if turns.isEmpty { return "Loading this conversation…" }
+            // Until the server has the last message, a job can't be told to read up to it.
+            if turns.last?.branchID == nil { return "BT is still saving the last reply." }
+        }
+        if !inbox.isCurrent { return "Firefly isn't answering." }
         return inbox.canDecide ? nil : "BT is still sending your last decision."
     }
 
-    /// The draft stays until Firefly has it.
+    /// The draft stays until Firefly has it. From a new chat, the job opens the conversation.
     func delegate(to inbox: InboxModel) async {
-        guard delegationProblem(inbox) == nil, let sessionID = selectedSessionID, let branchID, let turn = turns.last else { return }
-        let written = draft
+        guard delegationProblem(inbox) == nil else { return }
+        let (written, shown) = (draft, view)
         await inbox.delegate(
-            written.trimmingCharacters(in: .whitespacesAndNewlines), sessionID: sessionID, branchID: branchID, turnID: turn.id, provider: answering
-        ) { [weak self] in
-            if self?.draft == written { self?.draft = "" }
+            written.trimmingCharacters(in: .whitespacesAndNewlines), sessionID: selectedSessionID ?? "",
+            branchID: selectedSessionID == nil ? DirectRequest.mainBranch : branchID ?? DirectRequest.mainBranch,
+            turnID: selectedSessionID == nil ? "" : turns.last?.id ?? "", provider: answering
+        ) { [weak self] opened in
+            guard let self else { return }
+            if draft == written { draft = "" }
+            guard let opened, selectedSessionID == nil, view == shown else { return }
+            Task {
+                await self.select(opened)
+                await self.loadSessions()
+            }
         }
     }
 }
