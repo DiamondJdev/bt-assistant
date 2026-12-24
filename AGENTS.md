@@ -57,7 +57,7 @@ A pull request is a UI change if it alters anything the owner sees or interacts 
 
 The agent that implements a UI change does all of this before opening the pull request:
 
-1. Run a build of the branch's latest code and click through the whole flow in the actual app: BT Dev for Mac changes, otherwise the client you changed. Reach the screen through normal navigation. Previews, `ImageRenderer` output, mockups and unit tests don't count.
+1. Run a build of the branch's latest code and click through the whole flow in the actual app: BT Dev for Mac changes, otherwise the affected client/app. Reach the screen through normal navigation. Previews, `ImageRenderer` output, mockups and unit tests don't count.
 2. Try every control and state you changed, then open the neighboring screens and any others that use a component you touched.
 3. Compare screenshots with the matching mockup in `design/mac-11/` and with those neighboring screens. Check spacing, type, color, components, wording and placement. Fix any drift, or list it in the pull request with the reason. For a client with no mockup, compare with its existing pages.
 4. If you change the UI after this, repeat the steps for what changed.
