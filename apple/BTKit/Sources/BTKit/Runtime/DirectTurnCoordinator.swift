@@ -43,6 +43,7 @@ public protocol DirectRuntime: Sendable {
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, Error>
     func interrupt(id: String) async
     func answerTool(id: String, ok: Bool, content: String) async
+    func answerPermission(id: String, allow: Bool, reason: String?) async
 }
 
 /// Runs turns on this Mac that Firefly reserves and stores.
@@ -83,6 +84,8 @@ public final class DirectTurnCoordinator {
         public fileprivate(set) var text = ""
         /// What BT has done so far besides writing.
         public fileprivate(set) var steps: [ActivityStep] = []
+        /// What it needs the owner's yes for, oldest first.
+        public fileprivate(set) var asks: [PermissionAsk] = []
     }
 
     public struct Outcome: Equatable, Sendable {
@@ -398,7 +401,7 @@ public final class DirectTurnCoordinator {
     @discardableResult
     func send(
         sessionID: String, branchID: String = DirectRequest.mainBranch, revision: Int, choice: ModelChoice, text: String,
-        files: [ChatFile] = [], context: String? = nil, fork: DirectFork? = nil, actions: [JSONValue]? = nil
+        files: [ChatFile] = [], context: String? = nil, fork: DirectFork? = nil, actions: [JSONValue]? = nil, access: FileAccess? = nil
     ) async throws -> Outcome {
         guard !isSending else { throw Failure.busy }
         isSending = true
@@ -435,7 +438,8 @@ public final class DirectTurnCoordinator {
             throw Failure.refused("BT couldn't save your message on this Mac: \(error.localizedDescription)")
         }
 
-        let end = await run(ticket, files: files, choice: choice, context: context)
+        let end = await run(ticket, files: files, choice: choice, context: context, access: access)
+        if var ended = active, !ended.asks.isEmpty { ended.asks = []; show(ended) }
         let steps = active?.steps ?? []
         active = nil
         turn.result = .init(status: end.status, text: end.text, nativeRef: end.nativeRef)
@@ -455,7 +459,7 @@ public final class DirectTurnCoordinator {
 
     /// Has the provider shorten its own session on a branch. Firefly's copy stays whole. Nothing is sent meanwhile,
     /// and it isn't done until the runtime says so.
-    func compact(sessionID: String, branchID: String?, choice: ModelChoice) async throws -> ContextUse? {
+    func compact(sessionID: String, branchID: String?, choice: ModelChoice, access: FileAccess? = nil) async throws -> ContextUse? {
         guard !isSending else { throw Failure.busy }
         isSending = true
         defer { isSending = false }
@@ -465,9 +469,11 @@ public final class DirectTurnCoordinator {
             throw Failure.refused("\(name) has no session to compact here. Send a message first.")
         }
         do {
-            return ContextUse(try await runtime.compact([
+            var body: [String: JSONValue] = [
                 "provider": .string(choice.provider), "model": .string(choice.model), "session_id": .string(sessionID), "resume_ref": .string(ref),
-            ])["context"])
+            ]
+            body["files"] = access?.json
+            return ContextUse(try await runtime.compact(body)["context"])
         } catch {
             throw Failure.refused("\(name) couldn't compact this conversation. \(error.localizedDescription)")
         }
@@ -483,6 +489,7 @@ public final class DirectTurnCoordinator {
     private func interrupt(_ turnID: String) async {
         // First, so a tool call already on its way finds the turn over.
         dispatcher.end(turnID: turnID)
+        for ask in active?.asks ?? [] { await answer(ask.id, allow: false) }
         await runtime.interrupt(id: turnID)
     }
 
@@ -553,14 +560,16 @@ public final class DirectTurnCoordinator {
         var context: ContextUse?
     }
 
-    private func run(_ ticket: DirectTicket, files: [ChatFile], choice: ModelChoice, context: String?) async -> End {
-        let end = await play(ticket, files: files, choice: choice, context: context, resumeRef: ticket.resumeRef, seen: ticket.seenRevision)
+    private func run(_ ticket: DirectTicket, files: [ChatFile], choice: ModelChoice, context: String?, access: FileAccess?) async -> End {
+        let end = await play(ticket, files: files, choice: choice, context: context, access: access, resumeRef: ticket.resumeRef, seen: ticket.seenRevision)
         guard end.code == "resume_failed", ticket.resumeRef != nil, !cancelRequested else { return end }
         // The provider lost that conversation before it answered. Once more, with the history instead.
-        return await play(ticket, files: files, choice: choice, context: context, resumeRef: nil, seen: 0)
+        return await play(ticket, files: files, choice: choice, context: context, access: access, resumeRef: nil, seen: 0)
     }
 
-    private func play(_ ticket: DirectTicket, files: [ChatFile], choice: ModelChoice, context: String?, resumeRef: String?, seen: Int) async -> End {
+    private func play(
+        _ ticket: DirectTicket, files: [ChatFile], choice: ModelChoice, context: String?, access: FileAccess?, resumeRef: String?, seen: Int
+    ) async -> End {
         show(Active(sessionID: ticket.sessionID, branchID: ticket.branchID))
         guard !cancelRequested else { return End(status: "interrupted") }
         let turnID = ticket.turnID
@@ -585,6 +594,7 @@ public final class DirectTurnCoordinator {
         body["library"] = library.isEmpty ? nil : .string(library.joined(separator: " "))
         body["actions"] = ticket.actions.map(JSONValue.array)
         body["attachments"] = attachments(files)
+        body["files"] = access?.json
         do {
             let frames = try await runtime.run(id: turnID, body: body)
             runningID = turnID
@@ -606,6 +616,13 @@ public final class DirectTurnCoordinator {
                     }
                     // Beside the loop, so a slow tool can't hold up the text or the end.
                     Task { await answer(frame, turnID: turnID) }
+                case .permissionRequest:
+                    guard !cancelRequested, var shown = active, let ask = PermissionAsk(frame, provider: choice.provider, access: access) else {
+                        await runtime.answerPermission(id: frame.id, allow: false, reason: nil)
+                        continue
+                    }
+                    shown.asks.append(ask)
+                    show(shown)
                 case .ended:
                     return end(frame.body)
                 default:
@@ -638,6 +655,15 @@ public final class DirectTurnCoordinator {
             settle(frame.id, worked: false)
             await runtime.answerTool(id: frame.id, ok: false, content: error.localizedDescription)
         }
+    }
+
+    /// The owner's answer. Only the first one counts, and only while the turn waits for it.
+    func answer(_ askID: String, allow: Bool, reason: String? = nil) async {
+        guard var shown = active, let ask = shown.asks.first(where: { $0.id == askID }) else { return }
+        shown.asks.removeAll { $0.id == askID }
+        shown.steps.append(allow ? .file(id: ask.call, kind: ask.kind, worked: nil) : .refused(kind: ask.kind))
+        show(shown)
+        await runtime.answerPermission(id: askID, allow: allow, reason: reason)
     }
 
     private func settle(_ callID: String, worked: Bool) {

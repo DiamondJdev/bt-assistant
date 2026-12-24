@@ -17,7 +17,7 @@ VERSION = 1
 MAX_LINE_BYTES = 8 * 1024 * 1024  # the same in CompanionProcess.swift
 MAX_ID_CHARS = 128
 SHUTDOWN_SECONDS = 1.0  # less than the app waits before it sends a signal
-COMMANDS = frozenset({"start", "status", "auth", "fit", "compact", "tool_result", "interrupt", "shutdown"})
+COMMANDS = frozenset({"start", "status", "auth", "fit", "compact", "tool_result", "permission_result", "interrupt", "shutdown"})
 
 Frame = dict[str, Any]
 Send = Callable[..., Awaitable[None]]
@@ -89,7 +89,7 @@ class _Connection:
 		self._reports: set[asyncio.Task[None]] = set()
 		self._answers: set[asyncio.Task[None]] = set()
 
-	async def send(self, kind: str, id: str, **body: Any) -> None:
+	async def send(self, kind: str, id: str, /, **body: Any) -> None:
 		self._writer.write(json.dumps({"v": VERSION, "type": kind, "id": id, "body": body}).encode() + b"\n")
 		await self._writer.drain()
 
@@ -109,7 +109,7 @@ class _Connection:
 				work = asyncio.create_task(self._answer(asked))
 				self._answers.add(work)
 				work.add_done_callback(self._answers.discard)
-			case "tool_result":
+			case "tool_result" | "permission_result":
 				from bt.companion import tools
 
 				tools.answer(id, asked["body"])

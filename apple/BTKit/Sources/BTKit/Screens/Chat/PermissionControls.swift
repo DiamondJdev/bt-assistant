@@ -1,0 +1,170 @@
+import SwiftUI
+
+/// Which folder the chat works in and how much it may do there. In the tray, as in T3 Code's composer.
+struct PermissionChip: View {
+    let chat: ChatModel
+    @Bindable var router: Mac11Router
+    @State private var isChoosing = false
+
+    var body: some View {
+        let access = chat.fileAccess
+        let label = access.map { "\($0.mode.name) · \($0.name)" } ?? "No folder"
+        Button { router.showsPermissions.toggle() } label: {
+            Label { Text(label).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName: access?.mode.symbol ?? "folder") }
+        }
+        .buttonStyle(.mac11(.ghost))
+        .help("Files and permissions (⇧⌘A)")
+        .accessibilityLabel("Files and permissions, \(label)")
+        .popover(isPresented: $router.showsPermissions, attachmentAnchor: .point(.topLeading), arrowEdge: .top) {
+            PermissionMenu(chat: chat) { choose() } close: { router.showsPermissions = false }
+        }
+        .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.folder]) { result in
+            if case .success(let folder) = result { chat.work(in: folder, mode: chat.fileAccess?.mode ?? .readOnly) }
+        }
+        .fileDialogMessage("Choose the folder BT works in for this chat.")
+        .fileDialogConfirmationLabel("Choose")
+    }
+
+    /// The panel can't open over a popover that is still closing.
+    private func choose() {
+        router.showsPermissions = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            isChoosing = true
+        }
+    }
+}
+
+private struct PermissionMenu: View {
+    let chat: ChatModel
+    let choose: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        let access = chat.fileAccess
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(PermissionMode.allCases, id: \.self) { mode in
+                row(mode.name, mode.note, mode.symbol, isOn: access?.mode == mode) {
+                    if let access { chat.work(in: URL(fileURLWithPath: access.folder), mode: mode) }
+                    close()
+                }
+                .disabled(access == nil)
+            }
+            Rectangle().fill(.mac11(.line)).frame(height: 1).padding(.vertical, 4)
+            if let access {
+                row(access.name, (access.folder as NSString).abbreviatingWithTildeInPath, "folder", isOn: false, action: choose)
+                    .help("Choose another folder")
+                row("Remove folder", nil, "xmark", isOn: false) {
+                    chat.work(in: nil)
+                    close()
+                }
+            } else {
+                row("Choose a folder…", "BT can't see your files until you pick one.", "folder.badge.plus", isOn: false, action: choose)
+            }
+            Text("\(chat.isSending ? "Changes apply from your next message. " : "")What BT reads goes to \(BTLive.providerName(chat.answering) ?? chat.answering), like your messages do.")
+                .mac11(.small).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true).padding(8)
+        }
+        .padding(8)
+        .frame(width: 320, alignment: .leading)
+        .background(.mac11(.raise))
+        .foregroundStyle(.mac11(.ink))
+        .mac11(.body)
+        .preferredColorScheme(.dark)
+    }
+
+    private func row(_ name: String, _ note: String?, _ symbol: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: symbol).frame(width: 18).foregroundStyle(.mac11(.muted)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).mac11(.body, semibold: true).lineLimit(1)
+                    if let note { Text(note).mac11(.small).foregroundStyle(.mac11(.muted)).lineLimit(2).truncationMode(.middle) }
+                }
+                Spacer(minLength: 0)
+                if isOn { Image(systemName: "checkmark").accessibilityHidden(true) }
+            }
+            .padding(8)
+            .background(isOn ? .mac11(.bubble) : .clear, in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// A command or change that waits for the owner, with all of it to read. Follows Inbox's permission card.
+struct PermissionCard: View {
+    let ask: PermissionAsk
+    let chat: ChatModel
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Mac11.Radius.decisionCard, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Permission").mac11(.small).foregroundStyle(.mac11(.muted))
+                    Text(ask.question).mac11(.read, semibold: true).accessibilityAddTraits(.isHeader)
+                }
+                PermissionWords(text: ask.title)
+                if !ask.text.isEmpty {
+                    if ask.kind == "edit" { PermissionWords(text: ask.text) } else {
+                        Text(ask.text).foregroundStyle(.mac11(.muted)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                // An edit or a read names its whole path, which can be outside the folder.
+                if ask.kind == "command" {
+                    Text("In \((ask.folder as NSString).abbreviatingWithTildeInPath)").mac11(.small).foregroundStyle(.mac11(.muted)).lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .padding(16)
+            HStack(spacing: 8) {
+                Text("\(BTLive.providerName(ask.provider) ?? ask.provider) is waiting").mac11(.meta).foregroundStyle(.mac11(.muted))
+                Spacer(minLength: 0)
+                Button("Deny") { Task { await chat.answer(ask, allow: false) } }.buttonStyle(.mac11(.ghost))
+                Button("Allow once") { Task { await chat.answer(ask, allow: true) } }.buttonStyle(.mac11(.primary))
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .background(.mac11(.panel))
+            .overlay(alignment: .top) { Rectangle().fill(.mac11(.line)).frame(height: 1) }
+        }
+        .mac11(.body)
+        .frame(maxWidth: 620, alignment: .leading)
+        .background(.mac11(.raise), in: shape)
+        .overlay(shape.strokeBorder(.mac11(.edge)))
+        .clipShape(shape)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Code as it is, whole. Long text scrolls in its own box, so the buttons stay in reach.
+private struct PermissionWords: View {
+    let text: String
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            words
+            ScrollView { words }
+        }
+        .frame(maxHeight: 240)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(.mac11(.ground), in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
+    }
+
+    private var words: some View {
+        Text(text).font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension PermissionAsk {
+    var question: String {
+        switch kind {
+        case "command": "Allow this command?"
+        case "edit": "Allow this change?"
+        case "read": "Allow BT to read this?"
+        default: "Allow this?"
+        }
+    }
+}

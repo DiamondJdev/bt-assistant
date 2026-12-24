@@ -75,11 +75,27 @@ extension ChatModel {
         (errorMessage, notice) = (nil, nil)
         let (shown, branch) = (view, branchID)
         do {
-            let use = try await direct.compact(sessionID: sessionID, branchID: branch, choice: choice)
+            let access = permissions.ran(in: sessionID, by: choice.provider)
+            try access?.check()
+            let use = try await direct.compact(sessionID: sessionID, branchID: branch, choice: choice, access: access)
             note(use, from: choice, in: sessionID, branch ?? DirectRequest.mainBranch)
             if view == shown { notice = "\(BTLive.providerName(choice.provider) ?? choice.provider) now works from a summary of this conversation. Every message is still here." }
         } catch {
             if view == shown { errorMessage = error.localizedDescription }
         }
+    }
+
+    /// Reloads the list, and the selected conversation if its history never loaded.
+    public func retry() async {
+        await loadSessions()
+        try? await direct?.reconnect()
+        if errorMessage == nil, turns.isEmpty, let id = selectedSessionID {
+            await select(id)
+        }
+    }
+
+    public func discardStuckTurn() async {
+        await direct?.discard()
+        await reloadHistory()
     }
 }

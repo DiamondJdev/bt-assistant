@@ -43,6 +43,8 @@ final class FakeHub {
     var pushAfterSync: JSONValue?
     /// Overrides the fake hub’s command replies for Inbox tests.
     var onCommand: (([String: JSONValue]) -> [String: JSONValue])?
+    /// Runs as a request of this type arrives.
+    var onRequest: [String: () -> Void] = [:]
     private(set) var sockets: [FakeSocket] = []
     private(set) var urls: [URL] = []
 
@@ -121,6 +123,7 @@ final class FakeHub {
             if !pages.isEmpty, case .object(let page) = pages.removeFirst() { return page }
             return ["type": "changes", "live": false, "epoch": asked["epoch"]!, "seq": asked["after"]!, "reset": false, "more": false, "entries": []]
         case "begin":
+            onRequest["begin"]?()
             if let known = rows.values.first(where: { $0.profile == socket.profile && $0.request == string("request_id") }) {
                 return known.text == string("text") ? ticket(known) : error("conflict")
             }
@@ -154,6 +157,7 @@ final class FakeHub {
             ], profile: socket.profile, request: string("request_id"), session: session, text: string("text"), revision: history[key]!.count, key: key)
             return ticket(rows[turn]!)
         case "finish", "cancel":
+            onRequest[type]?()
             let id = string("turn_id")
             guard var row = rows[id] else { return error("not_found") }
             guard row.profile == socket.profile else { return error("conflict") }
@@ -321,6 +325,9 @@ final class FakeRuntime: DirectRuntime {
         finish(Self.ended(["status": "interrupted", "text": "Hel"]))
     }
     func answerTool(id: String, ok: Bool, content: String) async { answers[id] = "\(ok) \(content)" }
+    /// Answers to permission questions, in order.
+    var permissions: [String] = []
+    func answerPermission(id: String, allow: Bool, reason: String?) async { permissions.append("\(id) \(allow) \(reason ?? "-")") }
     func finish(_ frame: RuntimeFrame) { open?.yield(frame); open?.finish(); open = nil }
 }
 

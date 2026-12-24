@@ -33,7 +33,7 @@ The UI should feel like an informal text conversation between me and the model. 
 6. Change the Temporary Chat UI to be more obvious that it's a temp chat, without changing the way the input box or model responses look. (Change user messages to have dotted lines, initial chat page can look different, etc)
    - **Done.**
 7. UI says `context not reported` before a single message has ever been sent. Remove that and instead put the permissions mode there.
-   - **Open.** The text is gone. The modes will be the ones the CLIs have: Auto, Bypass Permissions, Auto-Accept Edits and read-only. BT's models have no file or shell access on the Mac yet, so what a mode controls has to be decided first.
+   - **Open.** The text is gone. The modes will control files and commands, with the same settings as the CLIs, working from a folder the owner picks for the chat. The [design](superpowers/specs/2026-12-24-chat-permission-modes-design.md) is approved. Read-only is built: BT reads the folder and asks before each change or command. Auto-accept edits, Auto and Bypass permissions come next.
 8. There's no option to delete chats, so add a right click interation and a trash icon that appears on hover to delete a chat.
    - **Open.**
 9. Remove the `i` icon from the edit menu, the subtext already explains editing.

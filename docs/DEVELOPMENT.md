@@ -82,11 +82,15 @@ The runtime runs the CLIs installed on this Mac. It finds them on your login she
 - Claude uses your existing sign-in. If it's signed out, run `claude auth login` in Terminal. Its session files go in `~/.claude/projects`. BT doesn't load your Claude Code settings, skills or MCP servers.
 - Codex has its own home in BT Dev's data folder, so your `~/.codex` instructions and MCP servers stay out. Sign in under Settings → Providers → Codex sign-in on this Mac. "Codex sign-in on the server" signs in the BT server instead.
 
-These turns use tools only through the app. `LocalToolDispatcher` in BTKit has three lists. `safeReads` covers your calendar, focus status and stats, coding stats and sessions, a project's roadmap, earlier messages, and Firefly's memories and skills. `proposals` has skill drafts, and `saves` has saving a memory. Nothing else runs. It checks the turn, the grant and the arguments again each time a tool runs, and the calendar tool checks macOS's Calendar permission. A CLI that skips its own prompt still can't get past those checks.
+These turns use tools only through the app. `LocalToolDispatcher` in BTKit has three lists. `safeReads` covers your calendar, focus status and stats, coding stats and sessions, a project's roadmap, earlier messages, and Firefly's memories and skills. `proposals` has skill drafts, and `saves` has saving a memory. None of BT's other tools run. It checks the turn, the grant and the arguments again each time a tool runs, and the calendar tool checks macOS's Calendar permission. A CLI that skips its own prompt still can't get past those checks.
 
 The runtime itself holds no permissions. It sends each call to the app as a `tool_request` and waits up to 30 seconds for the `tool_result`. Claude calls the tools inside the runtime's process. Codex needs HTTP, so each Codex turn with tools gets a listener on `127.0.0.1` with its own port and token, and both stop working when the turn ends.
 
-There is no shell and no ChatGPT apps, and every approval request is declined. The `BT_DIRECT` setting turns this mode on; only the runtime sets it.
+A chat with no folder has no shell and no ChatGPT apps, and every approval request is declined. The `BT_DIRECT` setting turns this mode on; only the runtime sets it.
+
+Picking a folder under the message box gives the chat Claude Code's or Codex's own file and command tools, in that folder. Read-only is the only mode so far. The CLI decides what needs your approval, and the runtime sends each question to the app as a `permission_request`, with no time limit. The question shows as a card in the chat. Stopping the turn or quitting BT denies it. These chats use a second `codex app-server` with the shell on, so the first one can keep it off. `bt/llm/file_access.py` has each mode's settings.
+
+The CLIs load your shell's startup files before they run a command. If the chat's folder or anything on your `PATH` is in Documents, Desktop or Downloads, macOS asks whether BT Dev may use that folder, and the first command waits until you answer. A new build can ask again.
 
 ### Chat turns on this Mac
 

@@ -8,13 +8,17 @@ public enum ActivityStep: Equatable, Sendable {
     case tool(id: String, name: String, worked: Bool?)
     /// The provider asked for something turns on this Mac may not do.
     case declined(String)
+    /// The CLI read or changed a file, or ran a command. `worked` is nil from the owner's yes until it's done.
+    case file(id: String, kind: String, worked: Bool?)
+    /// The owner said no.
+    case refused(kind: String)
     /// The provider shortened its own copy of the conversation.
     case compacted
 
     /// A tool failed, or BT wasn't allowed to use one.
     var isProblem: Bool {
         switch self {
-        case .tool(_, _, false?), .declined: true
+        case .tool(_, _, false?), .file(_, _, false?), .declined: true
         default: false
         }
     }
@@ -30,6 +34,11 @@ extension [ActivityStep] {
             if case .reasoning(item, let before)? = last { return dropLast() + [.reasoning(item: item, text: before + text)] }
             return self + [.reasoning(item: item, text: text)]
         case "declined": return self + (string("name").map { [.declined($0)] } ?? [])
+        case "file":
+            guard let kind = string("kind"), case .bool(let worked)? = body["worked"] else { return self }
+            let done = ActivityStep.file(id: string("call") ?? "", kind: kind, worked: worked)
+            let running = ActivityStep.file(id: string("call") ?? "", kind: kind, worked: nil)
+            return contains(running) ? map { $0 == running ? done : $0 } : self + [done]
         case "compacted": return self + [.compacted]
         default: return self
         }

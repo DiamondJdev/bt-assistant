@@ -22,6 +22,7 @@ Paths below are relative to `server/`.
 | `bt/llm/turns.py` | One chat turn: `prepare_turn`, `run_turn`, `answer_turn` |
 | `bt/llm/claude.py`, `bt/llm/ollama.py` | `ClaudeProvider` (Agent SDK) and `OllamaProvider` |
 | `bt/llm/claude_tools.py` | BT's tools and the client's tools, served to Claude as one in-process MCP server |
+| `bt/llm/file_access.py` | Chats that work in a folder on the Mac: each permission mode's settings for both CLIs, and what the owner is asked. `FileAccess.swift` and `ChatPermissions.swift` keep the folder and mode; `PermissionControls.swift` shows them |
 | `bt/llm/streaming.py`, `bt/llm/telemetry.py` | Ollama's streamed completions; per-call metrics and the `text_chat_metrics` log line |
 | `bt/llm/codex.py`, `bt/llm/codex_rpc.py` | `CodexProvider` (one Codex thread per conversation) and the one `codex app-server` process (JSON-RPC over stdio) |
 | `bt/llm/codex_login.py`, `bt/gateway/providers.py` | Codex device-code sign-in and its `/providers/codex/login` routes |
@@ -91,11 +92,11 @@ Mac app:
 
 Providers and tools:
 
-- Keep `setting_sources=[]` and `tools=[]` on Claude sessions, or the owner's own settings and Claude Code's built-in tools load into BT.
-- Keep Codex's shell off under `BT_DIRECT=1`; it runs read-only commands without asking, with no sandbox. After a Codex update, check the tool list it sends to the model.
+- Keep `setting_sources=[]` on Claude sessions, or the owner's own settings load into BT. Keep `tools=[]` too, except in a chat with a folder, which gets `CLAUDE_TOOLS` from `file_access.py`.
+- Keep the shell off on Codex's `APP_SERVER` under `BT_DIRECT=1`. Only chats with a folder use `FILES_SERVER`, which has it on. After a Codex update, check the tool list it sends to the model.
 - Never use the owner's `~/.codex`, and never restart a running `codex app-server` to check sign-in; a turn may be on it. `AppServer.request` kills it when an answer is late, so pass `timeout` for anything optional.
 - Keep the system prompt stable. Per-turn facts, recalled memories and skills go on the turn note.
-- `LocalToolDispatcher` alone decides what a Mac turn may do. A new tool must be on its lists. Call `end(turnID:)` when a turn ends and as soon as you send an interrupt.
+- `LocalToolDispatcher` alone decides which of BT's tools a Mac turn may use. The CLIs' file and command tools follow the chat's permission mode instead. A new tool must be on its lists. Call `end(turnID:)` when a turn ends and as soon as you send an interrupt.
 - Never run a temporary turn through `DirectTurnCoordinator`, which saves recovery records. Add a CLI version to `TESTED` only after `scripts/audit_temporary_chat.py` passes on it.
 
 Stored state:

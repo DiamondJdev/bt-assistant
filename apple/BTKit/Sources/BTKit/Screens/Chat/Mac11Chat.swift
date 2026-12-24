@@ -65,7 +65,10 @@ struct Mac11Chat: View {
         let compacting = chat.compacting.map {
             "\(BTLive.providerName($0.provider) ?? $0.provider) is compacting \($0.sessionID == chat.selectedSessionID ? "this" : "another") conversation…"
         }
-        let problem = compacting ?? (elsewhere ? "BT is still answering in another conversation." : chat.isSending ? "BT is still answering." : nil)
+        // A message then says no, and what to do instead.
+        let isAsked = !chat.asks.isEmpty
+        let problem = compacting ?? (elsewhere ? (chat.isWaitingElsewhere ? "BT is waiting for your answer in another conversation." : "BT is still answering in another conversation.")
+            : isAsked ? chat.answerProblem : chat.isSending ? "BT is still answering." : nil)
         return VStack(spacing: 0) {
             if let note = elsewhere || chat.isCompacting ? problem : chat.notice {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
@@ -85,7 +88,7 @@ struct Mac11Chat: View {
                 WaitingDraft(text: chat.draftBeforeEdit.text)
             } else {
                 ConversationComposer(
-                    text: Bindable(chat).draft, chat: chat, problem: problem ?? chat.filesProblem, focusID: chat.selectedSessionID ?? "new",
+                    text: Bindable(chat).draft, chat: chat, placeholder: isAsked ? ChatText.answerWithWords : "Message BT…", problem: problem ?? chat.filesProblem, focusID: chat.selectedSessionID ?? "new",
                     stop: chat.canStop ? { Task { await chat.stop() } } : nil, inbox: store.inbox,
                     send: { Task { await chat.send() } }
                 )
@@ -316,6 +319,7 @@ struct ChatMessages: View {
                 .onChange(of: [
                     chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last.map(ChatText.step),
                     store.inbox?.jobs.last { $0.sessionID == chat.selectedSessionID }?.id, pitch?.actions.last?.id,
+                    chat.asks.last?.id,
                 ]) {
                     BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
@@ -346,6 +350,7 @@ struct ChatMessages: View {
                 ChatActivityView(steps: chat.activity, isThinking: !shows)
                 if shows { ChatBubble(text: text, isOwner: false, note: nil) }
             }
+            ForEach(chat.asks) { PermissionCard(ask: $0, chat: chat) }
             ForEach(chat.serverRequests.filter { store.inbox?.holds($0.id) != true }) { ChatRequestCard(request: $0, chat: chat) }
             if let inbox = store.inbox {
                 ChatJobs(store: store, inbox: inbox, chat: chat)

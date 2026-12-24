@@ -87,6 +87,12 @@ public actor CompanionService: CodexSignInAPI, DirectRuntime {
         try? await process.send(RuntimeFrame(.toolResult, id: id, body: ["ok": .bool(ok), "content": .string(content)]))
     }
 
+    public func answerPermission(id: String, allow: Bool, reason: String?) async {
+        var body: [String: JSONValue] = ["allow": .bool(allow)]
+        body["reason"] = reason.map(JSONValue.string)
+        try? await process.send(RuntimeFrame(.permissionResult, id: id, body: body))
+    }
+
     public func startCodexLogin() async throws -> CodexLogin { try await login("start") }
     public func codexLogin() async throws -> CodexLogin { try await login("poll") }
     public func cancelCodexLogin() async throws -> CodexLogin { try await login("cancel") }
@@ -155,8 +161,8 @@ public actor CompanionService: CodexSignInAPI, DirectRuntime {
     }
 
     private func route(_ frame: RuntimeFrame) {
-        if frame.type == .toolRequest {
-            // It has the call's own id; the turn it belongs to is inside.
+        if frame.type == .toolRequest || frame.type == .permissionRequest {
+            // It has an id of its own; the turn it belongs to is inside.
             if case .string(let turn)? = frame.body["turn"] { turns[turn]?.yield(frame) }
         } else if let turn = turns[frame.id] {
             turn.yield(frame)

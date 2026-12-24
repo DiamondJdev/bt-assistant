@@ -12,7 +12,8 @@ from typing import Any, Literal
 from bt.approvals import APPROVALS, Answer
 from bt.config import get_config
 from bt.llm.capabilities import Controls, Model, Observed, Reading, number
-from bt.llm.codex_rpc import APP_SERVER, AppServer, AppServerGone, NotHandled, RpcError
+from bt.llm.codex_rpc import APP_SERVER, FILES_SERVER, AppServer, AppServerGone, NotHandled, RpcError
+from bt.llm.file_access import CODEX_MODES, codex_ask
 from bt.llm.files import message_text
 from bt.llm.provider import (
 	ContextUse,
@@ -20,6 +21,8 @@ from bt.llm.provider import (
 	Declined,
 	EventStream,
 	Failure,
+	FileAccess,
+	FileStep,
 	Reasoning,
 	TextDelta,
 	ToolItem,
@@ -43,6 +46,8 @@ OTHER_ERROR = "Codex returned an error."
 CLOSE_WAIT_SECS = 5.0
 USAGE_READ_SECS = 10.0
 _LIMIT_CODES = ("usageLimitExceeded", "rateLimitExceeded")
+STEER_SECONDS = 10.0  # without a limit of its own, a late answer would end the turn
+_FILE_ITEMS = {"commandExecution": "command", "fileChange": "edit"}
 # BT's decisions in Codex's wording. Codex keeps its own scoped "for this session" grants.
 _DECISIONS = {"accept": "accept", "accept_for_session": "acceptForSession", "decline": "decline", "cancel": "cancel"}
 _APPROVALS = {
@@ -66,6 +71,10 @@ def thread_config(tool_server: tuple[str, str] | None) -> dict:
 		},
 		"web_search": "disabled",
 	}
+
+
+def files_config(config: dict) -> dict:
+	return config | {"project_doc_max_bytes": 0}  # a folder's AGENTS.md is a file to read, not BT's instructions
 
 
 def _http_status(info: Any) -> int | None:
@@ -99,7 +108,7 @@ def usage_readings(limit_id: str | None, snapshot: dict, source: Literal["accoun
 
 
 class CodexSession:
-	def __init__(self, provider: CodexProvider, thread_id: str, conv: Conversation, running: str | None = None):
+	def __init__(self, provider: CodexProvider, thread_id: str, conv: Conversation, running: str | None = None, server: AppServer | None = None):
 		self._running = running  # the model Codex said the thread uses
 		self.native_ref: str | None = thread_id
 		self._session_id = conv.session_id
@@ -109,7 +118,9 @@ class CodexSession:
 		self.dead = False
 		self.io = TurnIO()
 		self._provider = provider
-		self._server = provider.server
+		self._server = server or provider.server
+		self._files: FileAccess | None = conv.files
+		self._changes: dict[str, dict] = {}  # file changes Codex has announced, by item
 		self._thread = thread_id
 		self._events = EventStream()
 		self._in_turn = False
@@ -232,6 +243,12 @@ class CodexSession:
 			item = params.get("item") or {}
 			if item.get("type") == "mcpToolCall":
 				self._events.put(ToolItem(str(item.get("tool", ""))))
+			elif kind := _FILE_ITEMS.get(item.get("type")):
+				self._changes.pop(str(item.get("id")), None)
+				if item.get("status") != "declined":  # the app already shows that answer
+					self._events.put(FileStep(kind, item.get("status") == "completed", str(item.get("id") or "")))
+		elif method == "item/started" and (params.get("item") or {}).get("type") == "fileChange":
+			self._changes[str(params["item"].get("id"))] = params["item"]
 		elif method == "error":
 			if not params.get("willRetry"):
 				self._error = params.get("error") if isinstance(params.get("error"), dict) else {}
@@ -249,6 +266,8 @@ class CodexSession:
 			# No sandbox is proven for a skill's scripts, so the owner isn't even asked.
 			if kind == "codex_command" and get_skills().is_reached_by(str(params.get("command", "")), str(params.get("cwd") or "")):
 				return {"decision": "decline"}
+			if self._files:
+				return {"decision": "accept" if await self._allows(kind, params) else "decline"}
 			args = {k: params[k] for k in keys if params.get(k) is not None}
 			answer = await self._ask(kind, summarize(name, args))
 			return {"decision": _DECISIONS[answer.decision]}
@@ -261,6 +280,26 @@ class CodexSession:
 		if method in ("execCommandApproval", "applyPatchApproval"):
 			return {"decision": "denied"}
 		raise NotHandled(method)
+
+	# In a chat with files the app asks. What can't be shown to the owner isn't allowed.
+	async def _allows(self, kind: str, params: dict) -> bool:
+		question = codex_ask(params, None if kind == "codex_command" else self._changes.get(str(params.get("itemId")), {}))
+		if question is None or self.io.ask is None:
+			self._events.put(Declined(kind.removeprefix("codex_")))
+			return False
+		answer = await self.io.ask(question)
+		if answer.reason and not answer.allow and self._turn_id:
+			self._spawn(self._steer(answer.reason, self._turn_id))
+		return answer.allow
+
+	# Codex's answer to a question has no room for words, so they go in beside it.
+	async def _steer(self, text: str, turn_id: str) -> None:
+		try:
+			await self._server.request("turn/steer", {
+				"threadId": self._thread, "expectedTurnId": turn_id, "input": [{"type": "text", "text": text, "text_elements": []}],
+			}, STEER_SECONDS)
+		except (AppServerGone, RpcError, TimeoutError) as exc:
+			log.warning("codex steer failed error_type=%s", type(exc).__name__)
 
 	async def _ask(self, kind: str, summary: str) -> Answer:
 		if not self._asks:
@@ -385,12 +424,14 @@ class CodexSession:
 class CodexProvider:
 	key = "codex"
 
-	def __init__(self, app_server: AppServer = APP_SERVER):
+	def __init__(self, app_server: AppServer = APP_SERVER, files_server: AppServer = FILES_SERVER):
 		self.server = app_server
+		self.files_server = files_server
 		self.controls = Controls()  # the app-server doesn't list what it supports
 		self.observed = Observed(self._read_limits)
 		self.sign_ins = 0
-		app_server.on_global("account/rateLimits/updated", self._merge_limits)
+		for server in (app_server, files_server):
+			server.on_global("account/rateLimits/updated", self._merge_limits)
 		# A sign-in or sign-out changes what the status check would say.
 		app_server.on_global("account/updated", self._account_updated)
 		app_server.on_global("account/login/completed", self._signed_in)
@@ -402,6 +443,7 @@ class CodexProvider:
 	def _account_updated(self, params: dict) -> None:
 		if "authMode" in params and params["authMode"] is None:
 			self.observed.clear()
+			self.files_server.retire()
 		STATUS.invalidate("codex")
 
 	# The new sign-in may be another account, so the old one's limits no longer apply.
@@ -411,6 +453,7 @@ class CodexProvider:
 			self.observed.clear()
 			STATUS.clear_limited("codex")
 			STATUS.clear_rejected("codex")
+			self.files_server.retire()  # it would keep the old account
 		else:
 			STATUS.invalidate("codex")
 
@@ -461,33 +504,36 @@ class CodexProvider:
 		return self._spent_reset()
 
 	async def open_session(self, conv: Conversation, resume_ref: str | None) -> CodexSession:
-		await self.server.ensure()
+		server = self.files_server if conv.files else self.server
+		await server.ensure()
 		cfg = get_config()
+		sandbox, policy = CODEX_MODES[conv.files.mode] if conv.files else ("read-only", "untrusted")
+		config = thread_config(conv.tool_server if cfg.direct else (cfg.mcp_url, TOKENS.issue(conv.session_id)))
 		params: dict[str, Any] = {
-			"cwd": cfg.codex_cwd,
-			"sandbox": "read-only",
-			"approvalPolicy": "untrusted",
+			"cwd": conv.files.folder if conv.files else cfg.codex_cwd,
+			"sandbox": sandbox,
+			"approvalPolicy": policy,
 			"baseInstructions": render_system_prompt(surface="text"),
-			"config": thread_config(conv.tool_server if cfg.direct else (cfg.mcp_url, TOKENS.issue(conv.session_id))),
+			"config": files_config(config) if conv.files else config,
 		}
 		if model := conv.model or cfg.codex_model:
 			params["model"] = model
 		if resume_ref is None:
-			result = await self.server.request("thread/start", params)
+			result = await server.request("thread/start", params)
 		else:
-			result = await self._resume({**params, "threadId": resume_ref, "excludeTurns": True})
-		session = CodexSession(self, result["thread"]["id"], conv, result.get("model"))
-		self.server.attach(session.native_ref, session)
+			result = await self._resume(server, {**params, "threadId": resume_ref, "excludeTurns": True})
+		session = CodexSession(self, result["thread"]["id"], conv, result.get("model"), server)
+		server.attach(session.native_ref, session)
 		return session
 
-	async def _resume(self, params: dict) -> dict:
+	async def _resume(self, server: AppServer, params: dict) -> dict:
 		try:
-			return await self.server.request("thread/resume", params)
+			return await server.request("thread/resume", params)
 		except RpcError as exc:
 			if "archived" not in exc.message.lower():
 				raise
-		await self.server.request("thread/unarchive", {"threadId": params["threadId"]})
-		return await self.server.request("thread/resume", params)
+		await server.request("thread/unarchive", {"threadId": params["threadId"]})
+		return await server.request("thread/resume", params)
 
 	async def models(self) -> list[Model]:
 		await self.server.ensure()

@@ -44,6 +44,9 @@ extension ChatText {
         return "\(isThinking ? step(last, isRunning: true) : "Worked on this") · \(steps.count) steps" + (failed > 0 ? ", \(failed) didn't work" : "")
     }
 
+    /// In the box while a question waits, because words sent then are its answer.
+    static let answerWithWords = "Say no, and what to do instead…"
+
     static func step(_ step: ActivityStep) -> String { self.step(step, isRunning: false) }
 
     static func step(_ step: ActivityStep, isRunning: Bool) -> String {
@@ -54,7 +57,19 @@ extension ChatText {
         case .tool(_, let name, true?), .tool(_, let name, nil): activity(name)
         case .tool(_, let name, false?): "\(activity(name)): didn't work"
         case .declined(let name): "Asked to use \(declined(name)). BT said no"
+        case .file(_, let kind, nil) where isRunning: kind == "command" ? "Running a command…" : kind == "edit" ? "Changing a file…" : "Reading files…"
+        case .file(_, let kind, false?): "\(file(kind)): didn't work"
+        case .file(_, let kind, _): file(kind)
+        case .refused(let kind): "You didn't allow \(kind == "command" ? "a command" : kind == "edit" ? "a file change" : "it")"
         case .compacted: "Shortened its copy of this conversation"
+        }
+    }
+
+    private static func file(_ kind: String) -> String {
+        switch kind {
+        case "command": "Ran a command"
+        case "edit": "Changed a file"
+        default: "Read files"
         }
     }
 

@@ -56,6 +56,7 @@ public final class ChatModel {
     var runtimes: [String: SourceState<RuntimeReport>] = [:]
     var selection: ModelSelection
     var contexts: ContextReadings
+    let permissions: ChatPermissions
     @ObservationIgnored var providerLoads = 0
     /// Which load each provider's report came from.
     @ObservationIgnored var shownLoads: [String: Int] = [:]
@@ -182,7 +183,7 @@ public final class ChatModel {
         self.direct = direct
         files = direct.map { direct in ComposerFiles(root: direct.root) { try direct.profileID() } }
         self.defaults = defaults
-        (selection, contexts) = (.load(defaults), .load(defaults))
+        (selection, contexts, permissions) = (.load(defaults), .load(defaults), ChatPermissions(defaults: defaults))
         self.makeAPI = makeAPI
         self.makeSocket = makeSocket
         guard let direct else { return }
@@ -270,19 +271,11 @@ public final class ChatModel {
         }
     }
 
-    /// Reloads the list, and the selected conversation if its history never loaded.
-    public func retry() async {
-        await loadSessions()
-        try? await direct?.reconnect()
-        if errorMessage == nil, turns.isEmpty, let id = selectedSessionID {
-            await select(id)
-        }
-    }
-
     public func startNewConversation() {
         connectDirect()
         reset()
         selectedSessionID = nil
+        permissions.startNew()
     }
 
     /// Sends the draft, or `message` typed somewhere else, which leaves the draft alone.
@@ -294,6 +287,7 @@ public final class ChatModel {
         if message == nil, filesProblem != nil { return }
         let files = message == nil ? draftFiles : given
         guard !text.isEmpty else { return }
+        if message == nil, let ask = asks.first { return await replied(to: ask) }
         guard !isSending, let endpoints else {
             // The other box has already let go of it.
             if message != nil { takeBack(text, given, shownAs: nil) }
@@ -619,11 +613,6 @@ public final class ChatModel {
         await direct?.cancel()
     }
 
-    public func discardStuckTurn() async {
-        await direct?.discard()
-        await reloadHistory()
-    }
-
     func sendDirect(_ text: String, files: [ChatFile], shownAs sending: SentTurn, over direct: DirectTurnCoordinator) async {
         isRunningDirect = true
         stopRequested = false
@@ -632,10 +621,11 @@ public final class ChatModel {
         saveDraft()
         defer { isRunningDirect = false }
         var (sessionID, branch) = (selectedSessionID ?? "", branchID)
-        let (asked, wanted) = (answering, choice)
+        let (asked, wanted, access) = (answering, choice, fileAccess)
         let fragments = modules.map(\.snapshot)
         let context = contextSnapshot(fragments)
         sent = sending
+        permissions.send(access, to: asked, isNew: sessionID.isEmpty)
         #if BT_DIAGNOSTICS
         if diagnosticsRequested, DiagnosticsRecorder.shared.enabled {
             let turnID = UUID().uuidString.lowercased()
@@ -646,6 +636,7 @@ public final class ChatModel {
         }
         #endif
         do {
+            try access?.check()
             let choice = try await direct.choice(for: asked, wanted: wanted)
             // A file from an earlier message may not be on this Mac yet.
             for file in files { _ = try await self.files?.copy(of: file) }
@@ -656,7 +647,8 @@ public final class ChatModel {
             guard !stopRequested else { throw CancellationError() }
             let outcome = try await direct.send(
                 sessionID: sessionID, branchID: place.branchID, revision: place.revision - (sending.replaced?.rest.count ?? 0),
-                choice: choice, text: text, files: files, context: context, fork: sending.replaced.map { DirectFork(turnID: $0.after) }, actions: place.actions
+                choice: choice, text: text, files: files, context: context, fork: sending.replaced.map { DirectFork(turnID: $0.after) }, actions: place.actions,
+                access: access
             )
             sent = nil
             await finish(outcome, choice: choice, text: text, files: files)
@@ -684,6 +676,7 @@ public final class ChatModel {
 
     private func finish(_ outcome: DirectTurnCoordinator.Outcome, choice: ModelChoice, text: String, files: [ChatFile]) async {
         let provider = choice.provider
+        permissions.show(nil)
         if let use = outcome.context { note(use, from: choice, in: outcome.sessionID, outcome.branchID) }
         #if BT_DIAGNOSTICS
         finishDiagnosticTurn(outcome.status == "completed" ? .completed : outcome.status == "interrupted" ? .cancelled : .failed)
@@ -726,8 +719,10 @@ public final class ChatModel {
     }
 
     private func show(_ active: DirectTurnCoordinator.Active) {
+        let isOnScreen = selectedSessionID == nil && sent?.view == view
+        permissions.show(active, isOnScreen: isOnScreen)
         // A new conversation gets its id from the ticket.
-        if selectedSessionID == nil, sent?.view == view {
+        if isOnScreen {
             selectedSessionID = active.sessionID
             Task { await loadSessions() }
         }

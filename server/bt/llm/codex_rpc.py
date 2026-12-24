@@ -66,6 +66,14 @@ def default_argv(locked: bool = False) -> list[str]:
 	return argv
 
 
+def files_argv() -> list[str]:
+	"""For chats that work with files: the same, with the shell on. Commands get the owner's own HOME back."""
+	argv = [get_config().codex_bin, "app-server", "-c", "thread_unload_delay_secs=0"]
+	for feature in _DISABLED_FEATURES + tuple(f for f in _DIRECT_DISABLED if f not in ("shell_tool", "unified_exec")):
+		argv += ["-c", f"features.{feature}=false"]
+	return [*argv, "-c", "agents.enabled=false", "-c", f"shell_environment_policy.set.HOME={json.dumps(os.path.expanduser('~'))}"]
+
+
 def _bt_version() -> str:
 	try:
 		return version("bt-assistant")
@@ -105,6 +113,7 @@ class AppServer:
 		self._globals: dict[str, list[Callable[[dict], None]]] = {}
 		self._ids = itertools.count(1)
 		self._tasks: set[asyncio.Task] = set()
+		self._retiring = False
 
 	def _running(self) -> bool:
 		return self._process is not None and self._process.returncode is None
@@ -157,12 +166,28 @@ class AppServer:
 	def detach(self, thread_id: str, sink: ThreadSink) -> None:
 		if self._sinks.get(thread_id) is sink:
 			del self._sinks[thread_id]
+			self._stop_retired()
 
 	def on_global(self, method: str, fn: Callable[[dict], None]) -> None:
 		self._globals.setdefault(method, []).append(fn)
 
+	def retire(self) -> None:
+		"""Stop this process as soon as no session is on it. The next session starts another."""
+		self._retiring = self._running() or self._lock.locked()  # locked while it starts
+		self._stop_retired()
+
+	def _stop_retired(self) -> None:
+		# A session that is opening has a request waiting, but no sink yet.
+		if not self._retiring or self._sinks or self._pending or not self._running():
+			return
+		self._retiring = False
+		process, self._process = self._process, None  # at once, so nothing starts on it while it stops
+		self._spawn(self._stop(process))
+
 	async def close(self) -> None:
-		process = self._process
+		await self._stop(self._process)
+
+	async def _stop(self, process: asyncio.subprocess.Process | None) -> None:
 		if process is None or process.returncode is not None:
 			return
 		process.terminate()
@@ -200,6 +225,7 @@ class AppServer:
 			raise AppServerGone("codex app-server timed out") from None
 		finally:
 			self._pending.pop(request_id, None)
+			asyncio.get_running_loop().call_soon(self._stop_retired)  # after the caller has attached its session
 
 	async def _write(self, process: asyncio.subprocess.Process, message: dict) -> None:
 		if self._tap:
@@ -307,3 +333,5 @@ class AppServer:
 
 
 APP_SERVER = AppServer()
+# Apart from the other, whose shell stays off. It starts with the first chat that has a folder.
+FILES_SERVER = AppServer(files_argv, locked=True)
