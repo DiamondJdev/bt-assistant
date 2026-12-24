@@ -119,6 +119,7 @@ class Fallback:
 class FileAccess:
 	folder: str
 	mode: str
+	rules: tuple[str, ...] = ()  # commands the owner always allows here, in the provider's own words
 
 
 # Something a CLI may do only if the owner says so.
@@ -129,12 +130,14 @@ class Ask:
 	text: str  # the change, or the CLI's reason
 	folder: str = ""  # where a command runs, if not in the chat's folder
 	call: str = ""
+	rule: str = ""  # what "Always allow" would cover, or empty when it can't be offered
 
 
 @dataclass(frozen=True)
 class Reply:
 	allow: bool
 	reason: str | None = None
+	always: bool = False
 
 
 # Per-turn hooks. A session outlives a socket, so these come with each turn.

@@ -3,22 +3,27 @@ import Foundation
 /// How much a chat may do in its folder without asking. The CLIs enforce it; see `file_access.py`.
 public enum PermissionMode: String, Codable, CaseIterable, Sendable {
     case readOnly = "read-only"
+    case acceptEdits = "accept-edits"
 
     var name: String {
         switch self {
         case .readOnly: "Read-only"
+        case .acceptEdits: "Auto-accept edits"
         }
     }
 
-    var note: String {
+    func note(for provider: String) -> String {
         switch self {
         case .readOnly: "Reads files. Asks before anything else."
+        case .acceptEdits where provider == "codex": "Edits files and runs commands in Codex's sandbox. Asks to go beyond it."
+        case .acceptEdits: "Edits files. Asks before most commands."
         }
     }
 
     var symbol: String {
         switch self {
         case .readOnly: "lock"
+        case .acceptEdits: "square.and.pencil"
         }
     }
 }
@@ -27,6 +32,10 @@ public enum PermissionMode: String, Codable, CaseIterable, Sendable {
 public struct FileAccess: Codable, Equatable, Sendable {
     public let folder: String
     public let mode: PermissionMode
+    /// Commands the owner always allows here. Added for each message and never kept with the chat.
+    var rules: [String] = []
+
+    private enum CodingKeys: CodingKey { case folder, mode }
 
     var name: String { URL(fileURLWithPath: folder).lastPathComponent }
 
@@ -41,7 +50,11 @@ public struct FileAccess: Codable, Equatable, Sendable {
         throw DirectTurnCoordinator.Failure.refused("BT can't find this chat's folder, \(name). Choose it again below the message box, or remove it.")
     }
 
-    var json: JSONValue { ["folder": .string(folder), "mode": .string(mode.rawValue)] }
+    var json: JSONValue {
+        var fields: [String: JSONValue] = ["folder": .string(folder), "mode": .string(mode.rawValue)]
+        if !rules.isEmpty { fields["rules"] = .array(rules.map(JSONValue.string)) }
+        return .object(fields)
+    }
 }
 
 /// Something a CLI wants to do, which waits for the owner.
@@ -54,15 +67,22 @@ public struct PermissionAsk: Identifiable, Equatable, Sendable {
     /// The change, or why the CLI asks.
     let text: String
     let provider: String
+    /// The chat's folder.
+    let project: String
+    /// Where a command runs.
     let folder: String
     /// The CLI's id for what it asked to do, which its result carries too.
     let call: String
+    /// What "Always allow" would cover. Empty when the provider suggests nothing that fits on a card.
+    let rule: String
 
     /// Nil when it can't be shown, and what can't be shown isn't allowed.
     init?(_ frame: RuntimeFrame, provider: String, access: FileAccess?) {
         guard let access, case .string(let kind)? = frame.body["kind"], case .string(let title)? = frame.body["title"], !title.isEmpty,
               case .string(let text)? = frame.body["text"] else { return nil }
         (id, self.kind, self.title, self.text, self.provider) = (frame.id, kind, title, text, provider)
+        project = access.folder
+        if case .string(let rule)? = frame.body["rule"] { self.rule = rule } else { rule = "" }
         if case .string(let place)? = frame.body["folder"], !place.isEmpty { folder = place } else { folder = access.folder }
         if case .string(let call)? = frame.body["call"] { self.call = call } else { call = "" }
     }

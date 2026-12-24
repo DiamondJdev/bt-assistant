@@ -62,7 +62,45 @@ Files: `Screens/Chat/PermissionControls.swift` (new), `ConversationComposer.swif
 
 ## Part 2: Auto-accept edits
 
-Adds the mode, "Always allow in this project" with the CLI's own rule, approvals in Inbox and notifications, and Settings › Permissions.
+Probed on 2026-12-24 with Claude Code 2.1.358 and Codex 0.175.0:
+
+- Claude suggests a Bash rule such as `git add *`. A rule passed in `settings` is honored with `setting_sources=[]`, and doesn't cover the rest of a chained command.
+- Codex proposes a command prefix. Its own "always" saves the prefix for every folder, so BT keeps the rule and answers for that folder itself.
+- With one runtime and one Codex thread, going back to Read-only makes the next edit ask again.
+
+### Names added
+
+- Mode: `accept-edits`. Start and compact frames may add `"rules": ["git add *"]` to `files`, only for the provider that runs the turn.
+- `permission_request` adds `rule`: what "Always allow" would save, or an empty string when it isn't offered.
+- Python: `FileAccess.rules`, `Ask.rule`, `claude_rule(suggestions)`, `codex_rule(params)`, `codex_allows(params, rules)`
+- Swift: `PermissionMode.acceptEdits`, `CommandRule(provider, folder, rule)`, `CommandRules`
+
+### Task 5: The runtime
+
+- [x] Both providers get the mode's settings from the spec's table, and the folder note says what is asked.
+- [x] A rule is offered only when every suggestion is one Bash rule with content. A Codex command with shell operators or a network request offers none.
+- [x] Claude gets saved rules through `settings`. A Codex command that matches one runs without asking.
+- [x] A skill's script is declined whatever the saved rules say: a hook for Claude, and before the rules are compared for Codex.
+
+### Task 6: The app's side
+
+- [x] Rules are kept per provider and folder on this Mac, and sent only when Settings says "Ask unless always allowed".
+- [x] "Always allow" saves the rule on the card and allows the command once. Remove takes effect on the next message.
+- [x] A waiting question shows in Inbox under All and Approvals, and counts as waiting.
+- [x] A notification when BT isn't in front. It offers "Allow once" only when it shows the whole command.
+
+### Task 7: What the owner sees
+
+- [x] The mode in the menu, with a line when the folder isn't a git repository or has uncommitted changes.
+- [x] The card names the rule, then Deny, "Always allow in this project" and Allow once.
+- [x] Settings › Permissions: the locked rules, "Ask every time", the saved rules and the folders, as in `settings.html`.
+
+### Task 8: Live checks in BT Dev
+
+- [x] With both providers: an edit without a card, a command that asks, "Always allow", the same command again without a card, Remove, and the card back. (With Codex, the card after Remove was checked through the bundled runtime.)
+- [x] Back to Read-only: the next edit asks. (Codex through the bundled runtime.)
+- [x] Inbox and Settings › Permissions against their mockups.
+- [ ] The notification and its buttons. macOS has to be allowed to show it first.
 
 ## Part 3: Auto and Bypass permissions
 

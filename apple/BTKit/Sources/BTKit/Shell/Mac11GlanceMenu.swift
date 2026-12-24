@@ -97,7 +97,7 @@ public struct Mac11GlanceMenu: View {
                 .compactMap { $0 }.joined(separator: " · "))
             openButton("Open in Calendar", target: item.target)
         case let .pitch(_, title, count):
-            countdown("\(count)", unit: count == 1 ? "pitch waiting" : "pitches waiting")
+            countdown("\(count)", unit: "waiting in Inbox")
             heroText(title)
             openButton("Review", target: item.target)
         case let .coding(_, name, since):

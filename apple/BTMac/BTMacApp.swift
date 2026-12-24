@@ -101,7 +101,7 @@ struct BTMacApp: App {
             MenuBarExtra {
                 Mac11GlanceMenu(store: store, entry: entry)
             } label: {
-                DevMenuBarLabel(entry: entry, delegate: appDelegate)
+                DevMenuBarLabel(entry: entry, delegate: appDelegate, chat: store.chat)
             }
             .menuBarExtraStyle(.window)
         }
@@ -283,14 +283,22 @@ private struct LoginItemSettings: View {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let windowLaunch = LoginWindowLaunch()
     private var entry: Mac11Entry?
+    private weak var chat: ChatModel?
     private var pendingSubject: Mac11NotificationSubject?
 
-    func connectEntry(_ entry: Mac11Entry) {
+    func connectEntry(_ entry: Mac11Entry, chat: ChatModel?) {
         self.entry = entry
+        if self.chat == nil { chat?.notifyAboutPermissions() }
+        self.chat = chat
         if let pendingSubject {
             self.pendingSubject = nil
             entry.openNotification(pendingSubject)
         }
+    }
+
+    /// A button on a permission notification. Without the app's chat nothing waits for it.
+    private func answer(_ requestID: String, _ actionID: String) async -> Bool {
+        await chat?.answerNotification(requestID: requestID, actionID: actionID) ?? false
     }
 
     nonisolated func userNotificationCenter(
@@ -298,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         didReceive response: UNNotificationResponse
     ) async {
         let request = response.notification.request
+        if await answer(request.identifier, response.actionIdentifier) { return }
         guard let subject = Mac11NotificationSubject(
             requestID: request.identifier, actionID: response.actionIdentifier, userInfo: request.content.userInfo
         ) else { return }

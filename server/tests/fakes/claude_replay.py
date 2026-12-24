@@ -64,7 +64,7 @@ class ReplayTransport(Transport):
 					self._interrupted.set()
 				self._out.put_nowait({"type": "control_response", "response": {
 					"subtype": "success", "request_id": line["request_id"],
-					"response": self._answers.get(line["request"].get("subtype"), {}),
+					"response": self._answers.get(line["request"].get("subtype"), {"hook_on_failure_supported": True}),
 				}})
 			elif kind == "control_response":
 				response = line["response"]
@@ -96,6 +96,7 @@ class ReplayTransport(Transport):
 			elif directive == "can_use_tool":
 				reply = await self._control({
 					"subtype": "can_use_tool", "tool_name": line["tool_name"], "input": line.get("input", {}),
+					"permission_suggestions": line.get("suggestions"),
 					"tool_use_id": f"toolu_replay_{number}",
 				})
 				self.permission_results.append(reply.get("response", {}))

@@ -33,7 +33,7 @@ extension Mac11SettingsSection {
         case .homeSchedule: "morning afternoon evening briefing"
         case .providers: "claude chatgpt codex subscription usage sign in server"
         case .integrations: "calendar eventkit sources access"
-        case .permissions: "read changes watch"
+        case .permissions: "read changes watch commands folders always allow codex claude"
         case .memory: "remember facts edit delete"
         case .skills: "folder import scripts"
         case .developer: "diagnostics"
@@ -120,7 +120,7 @@ public struct Mac11Settings: View {
                 case .homeSchedule: homeSchedule
                 case .providers: providers
                 case .integrations: integrations
-                case .permissions: permissions
+                case .permissions: PermissionSettings(permissions: store.chat?.permissions, isDev: profile.isDev)
                 case .memory: library(.memory)
                 case .skills: library(.skills)
                 case .developer: developer
@@ -275,17 +275,6 @@ public struct Mac11Settings: View {
         .onAppear { (store.calendarSource as? CalendarStore)?.refreshAccess() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             (store.calendarSource as? CalendarStore)?.refreshAccess()
-        }
-    }
-
-    private var permissions: some View {
-        Section("This profile") {
-            LabeledContent("Calendar", value: "Managed in Integrations")
-            if profile.isDev {
-                LabeledContent("Calendar changes", value: "Unavailable in BT Dev")
-            }
-            Text("Other permission controls are unavailable here.")
-                .foregroundStyle(.mac11(.muted))
         }
     }
 

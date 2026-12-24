@@ -123,9 +123,9 @@ public struct Mac11Shell: View {
         )
     }
 
-    /// How many pitches wait, once that's known.
+    /// How many things wait, once that's known.
     private func title(_ tab: Mac11Tab) -> String {
-        guard tab == .inbox, case .available(let count)? = store.inbox?.waiting, count > 0 else { return tab.title }
+        guard tab == .inbox, case .available(let count) = store.inboxWaiting, count > 0 else { return tab.title }
         return "\(tab.title) \(count)"
     }
 

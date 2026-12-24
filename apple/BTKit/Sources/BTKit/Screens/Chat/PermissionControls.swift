@@ -19,7 +19,7 @@ struct PermissionChip: View {
             PermissionMenu(chat: chat) { choose() } close: { router.showsPermissions = false }
         }
         .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.folder]) { result in
-            if case .success(let folder) = result { chat.work(in: folder, mode: chat.fileAccess?.mode ?? .readOnly) }
+            if case .success(let folder) = result { chat.choose(folder) }
         }
         .fileDialogMessage("Choose the folder BT works in for this chat.")
         .fileDialogConfirmationLabel("Choose")
@@ -39,12 +39,13 @@ private struct PermissionMenu: View {
     let chat: ChatModel
     let choose: () -> Void
     let close: () -> Void
+    @State private var warning: String?
 
     var body: some View {
         let access = chat.fileAccess
         VStack(alignment: .leading, spacing: 4) {
             ForEach(PermissionMode.allCases, id: \.self) { mode in
-                row(mode.name, mode.note, mode.symbol, isOn: access?.mode == mode) {
+                row(mode.name, mode.note(for: chat.answering), mode.symbol, isOn: access?.mode == mode) {
                     if let access { chat.work(in: URL(fileURLWithPath: access.folder), mode: mode) }
                     close()
                 }
@@ -54,6 +55,10 @@ private struct PermissionMenu: View {
             if let access {
                 row(access.name, (access.folder as NSString).abbreviatingWithTildeInPath, "folder", isOn: false, action: choose)
                     .help("Choose another folder")
+                if let warning {
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .mac11(.small).foregroundStyle(.mac11(.warn)).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.bottom, 4)
+                }
                 row("Remove folder", nil, "xmark", isOn: false) {
                     chat.work(in: nil)
                     close()
@@ -70,6 +75,10 @@ private struct PermissionMenu: View {
         .foregroundStyle(.mac11(.ink))
         .mac11(.body)
         .preferredColorScheme(.dark)
+        .task(id: access?.folder) {
+            warning = nil
+            if let folder = access?.folder { warning = await GitCheck.warning(in: folder) }
+        }
     }
 
     private func row(_ name: String, _ note: String?, _ symbol: String, isOn: Bool, action: @escaping () -> Void) -> some View {
@@ -96,8 +105,11 @@ private struct PermissionMenu: View {
 struct PermissionCard: View {
     let ask: PermissionAsk
     let chat: ChatModel
+    /// Set outside the chat it belongs to.
+    var open: (() -> Void)?
 
     var body: some View {
+        let offersRule = !ask.rule.isEmpty && !chat.permissions.rules.asksEveryTime
         let shape = RoundedRectangle(cornerRadius: Mac11.Radius.decisionCard, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
@@ -117,10 +129,26 @@ struct PermissionCard: View {
                 }
             }
             .padding(16)
+            if offersRule {
+                VStack(alignment: .leading, spacing: 8) {
+                    // It can cover more than the command above.
+                    Text("“Always allow” covers this in \(URL(fileURLWithPath: ask.project).lastPathComponent)\(ask.rule.contains("*") ? ", with anything in place of *" : ""):")
+                        .mac11(.small).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
+                    PermissionWords(text: ask.rule)
+                    if ask.provider == "codex" {
+                        Text("Codex runs it outside its sandbox.").mac11(.small).foregroundStyle(.mac11(.muted))
+                    }
+                }
+                .padding([.horizontal, .bottom], 16)
+            }
             HStack(spacing: 8) {
                 Text("\(BTLive.providerName(ask.provider) ?? ask.provider) is waiting").mac11(.meta).foregroundStyle(.mac11(.muted))
                 Spacer(minLength: 0)
+                if let open { Button("Open in Chat", action: open).buttonStyle(.mac11(.ghost)) }
                 Button("Deny") { Task { await chat.answer(ask, allow: false) } }.buttonStyle(.mac11(.ghost))
+                if offersRule {
+                    Button("Always allow in this project") { Task { await chat.answer(ask, allow: true, always: true) } }.buttonStyle(.mac11(.flat))
+                }
                 Button("Allow once") { Task { await chat.answer(ask, allow: true) } }.buttonStyle(.mac11(.primary))
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
@@ -128,7 +156,7 @@ struct PermissionCard: View {
             .overlay(alignment: .top) { Rectangle().fill(.mac11(.line)).frame(height: 1) }
         }
         .mac11(.body)
-        .frame(maxWidth: 620, alignment: .leading)
+        .frame(maxWidth: open == nil ? 620 : .infinity, alignment: .leading)  // as wide as Inbox's other cards
         .background(.mac11(.raise), in: shape)
         .overlay(shape.strokeBorder(.mac11(.edge)))
         .clipShape(shape)

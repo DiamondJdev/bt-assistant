@@ -17,13 +17,17 @@ struct Mac11Inbox: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
-            if inbox.hasBeenRead {
+            if inbox.hasBeenRead || !asks.isEmpty {
                 feed
             } else {
                 Mac11Notice(title: "Inbox hasn't loaded", message: "\(InboxModel.neverRead) This doesn't mean there is nothing waiting.")
             }
         }
         .sheet(item: $discussing) { InboxThread(store: store, chat: chat, inbox: inbox, router: router, pitchID: $0.id) }
+    }
+
+    private func openChat() {
+        if let sessionID = chat.permissions.waiting?.sessionID { router.open(.chat(sessionID: sessionID)) }
     }
 
     private var toolbar: some View {
@@ -52,6 +56,14 @@ struct Mac11Inbox: View {
         .overlay(alignment: .bottom) { Rectangle().fill(.mac11(.line)).frame(height: 1) }
     }
 
+    /// What the turn on this Mac waits for.
+    private var asks: [PermissionAsk] {
+        guard filter == .all || filter == .approvals else { return [] }
+        return (chat.permissions.waiting?.asks ?? []).filter {
+            query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.text.localizedCaseInsensitiveContains(query)
+        }
+    }
+
     private var feed: some View {
         let shown = inbox.shown(filter, query: query)
         let blocked = filter == .all ? inbox.blockedJobs(query: query) : []
@@ -68,7 +80,7 @@ struct Mac11Inbox: View {
                                 Button("Open in Chat") { router.open(.chat(sessionID: job.sessionID)) }.buttonStyle(.mac11(.ghost))
                             }
                         }
-                        if shown.isEmpty, blocked.isEmpty {
+                        if shown.isEmpty, blocked.isEmpty, asks.isEmpty {
                             Text(filter == .all && query.isEmpty ? "Nothing here yet." : "Nothing matches.")
                                 .mac11(.read).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity).padding(.top, 40)
                         }
@@ -82,6 +94,9 @@ struct Mac11Inbox: View {
                             }
                             .id(pitch.id)
                         }
+                        ForEach(asks) { ask in
+                            PermissionCard(ask: ask, chat: chat) { openChat() }.id(ask.id)
+                        }
                     }
                     .frame(maxWidth: Self.columnWidth)
                     .frame(maxWidth: .infinity)
@@ -90,7 +105,7 @@ struct Mac11Inbox: View {
                 }
                 .onAppear {
                     if let target = router.takeInboxItem() { proxy.scrollTo(target, anchor: .top) }
-                    else if let newest = shown.last?.id { proxy.scrollTo(newest, anchor: .bottom) }
+                    else if let newest = asks.last?.id ?? shown.last?.id { proxy.scrollTo(newest, anchor: .bottom) }
                 }
                 .onChange(of: router.inboxItemID) {
                     if let target = router.takeInboxItem() { proxy.scrollTo(target, anchor: .top) }

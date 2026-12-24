@@ -1,6 +1,8 @@
 """A turn that works with files: what the CLI may do, and how it asks the owner."""
 
 import asyncio
+import json
+import shlex
 
 import pytest
 
@@ -131,7 +133,7 @@ async def test_a_command_waits_for_the_owner(monkeypatch, tmp_path, folder, answ
     ended, frames = await run(answer, files=files(folder))
     request = next(body for kind, _, body in frames if kind == 'permission_request')
     assert request.pop('call').startswith('toolu_')
-    assert request == {'turn': 't1', 'kind': 'command', 'title': 'make test', 'text': '', 'folder': ''}
+    assert request == {'turn': 't1', 'kind': 'command', 'title': 'make test', 'text': '', 'folder': '', 'rule': ''}
     result = provider.transports[0].permission_results[0]
     assert (result['behavior'], result.get('message')) == (behavior, message)
     assert ended['status'] == 'completed'
@@ -178,11 +180,19 @@ async def test_a_skills_script_is_declined_without_asking(monkeypatch, tmp_path,
     from bt.skill_library import get_skills
     refused = []
     monkeypatch.setattr(ClaudeSession, 'refused', lambda self, call: refused.append(call))
-    provider = use_claude(monkeypatch, tmp_path, asking_rows(input={'command': f'sh {get_skills().root}/x/run.sh'}))
-    _, frames = await run({'allow': True}, files=files(folder))
-    assert not [f for f in frames if f[0] == 'permission_request']
-    assert len(refused) == 1 and refused[0].startswith('toolu_')  # or its error would show as a command that ran
-    assert provider.transports[0].permission_results[0]['behavior'] == 'deny'
+    seen = options(monkeypatch)
+    use_claude(monkeypatch, tmp_path, claude_lines(text='x'))
+    await run(files=files(folder) | {'rules': ['sh *']})
+    # A saved rule skips the question, but not this.
+    (matcher,) = seen[0].hooks['PreToolUse']
+    assert matcher.matcher == 'Bash' and matcher.on_failure == 'block'
+
+    async def decision(command):
+        said = await matcher.hooks[0]({'tool_input': {'command': command}}, 'toolu_1', {'signal': None})
+        return said.get('hookSpecificOutput', {}).get('permissionDecision')
+    assert await decision('make test') is None and refused == []
+    assert await decision(f'sh {get_skills().root}/x/run.sh') == 'deny'
+    assert refused == ['toolu_1']  # or its error would show as a command that ran
 
 
 @pytest.mark.parametrize('name, input, title, text', [
@@ -266,7 +276,7 @@ def test_only_the_files_process_has_a_shell(monkeypatch, tmp_path):
     assert f'shell_environment_policy.set.HOME="{tmp_path / "home"}"' in files_argv()
 
 
-async def codex_session(monkeypatch, tmp_path, folder, reply):
+async def codex_session(monkeypatch, tmp_path, folder, reply, *rules):
     use_fixture(monkeypatch, tmp_path, codex_lines(text='x'))
     server, asks = AppServer(files_argv), []
 
@@ -274,7 +284,7 @@ async def codex_session(monkeypatch, tmp_path, folder, reply):
         asks.append(question)
         return reply
     provider = CodexProvider(AppServer(), server)
-    session = await provider.open_session(Conversation('s1', None, files=FileAccess(str(folder), 'read-only')), None)
+    session = await provider.open_session(Conversation('s1', None, files=FileAccess(str(folder), 'read-only', rules)), None)
     session._in_turn, session._turn_id, session.io = True, TURN, TurnIO(ask=ask)
     return server, session, asks
 
@@ -413,3 +423,112 @@ def test_the_folder_note_says_whose_words_come_with_a_denial():
 	note = files_note(FileAccess("/x", "read-only"))
 	assert "the person you're talking to" in note
 	assert "a call they decline" in note
+
+
+# -- Auto-accept edits and saved rules --
+
+def suggest(*rules, kind='addRules', behavior='allow'):
+    return [{'type': kind, 'destination': 'localSettings', 'behavior': behavior, 'rules': [{'toolName': t, 'ruleContent': c} for t, c in rules]}]
+
+
+@sync
+async def test_auto_accept_edits_uses_each_clis_own_settings(monkeypatch, tmp_path, folder):
+    seen = options(monkeypatch)
+    provider = use_claude(monkeypatch, tmp_path, claude_lines(text='x'))
+    await run(files=files(folder, 'accept-edits'))
+    assert seen[0].permission_mode == 'acceptEdits' and seen[0].setting_sources == []
+    message = next(w for w in provider.transports[0].writes if w.get('type') == 'user')['message']['content']
+    assert 'without asking' in message
+    log = use_fixture(monkeypatch, tmp_path, codex_lines(text='x'))
+    server = AppServer(files_argv)
+    await CodexProvider(AppServer(), server).open_session(Conversation('s1', None, files=FileAccess(str(folder), 'accept-edits')), None)
+    params = sent(log, 'thread/start')[0]['params']
+    assert (params['sandbox'], params['approvalPolicy']) == ('workspace-write', 'on-request')
+    await server.close()
+
+
+@pytest.mark.parametrize('rules', ['git *', [''], [3], ['*'], [' * '], ['a\nb'], ['x'] * 501])
+@sync
+async def test_unusable_rules_are_refused(monkeypatch, tmp_path, folder, rules):
+    provider = use_claude(monkeypatch, tmp_path, claude_lines(text='x'))
+    ended, _ = await run(files=files(folder) | {'rules': rules})
+    assert ended['status'] == 'failed' and ended['code'] == 'invalid' and provider.opened == []
+
+
+@sync
+async def test_claude_gets_the_saved_rules(monkeypatch, tmp_path, folder):
+    seen = options(monkeypatch)
+    use_claude(monkeypatch, tmp_path, claude_lines(text='x'))
+    await run(files=files(folder) | {'rules': ['git add *', "python3 -c 'print(1, 2)'"]})
+    allowed = json.loads(seen[0].settings)
+    assert allowed['permissions'] == {'allow': ['Bash(git add *)', "Bash(python3 -c 'print\\(1, 2\\)')"]}
+    assert allowed['autoMemoryEnabled'] is False
+
+
+@pytest.mark.parametrize('suggestions, rule', [
+    (suggest(('Bash', 'git add *')), 'git add *'),
+    (None, ''), (suggest(('Bash', None)), ''), (suggest(('Bash', '*')), ''), (suggest(('Read', '//etc/**')), ''),
+    (suggest(('Bash', 'a *'), ('Bash', 'b *')), ''), (suggest(('Bash', 'a *'), behavior='deny'), ''),
+    (suggest(('Bash', 'a *')) + [{'type': 'setMode', 'mode': 'acceptEdits', 'destination': 'session'}], ''),
+])
+@sync
+async def test_a_card_offers_only_a_rule_it_can_show(monkeypatch, tmp_path, folder, suggestions, rule):
+    rows = asking_rows()
+    rows[1]['suggestions'] = suggestions
+    provider = use_claude(monkeypatch, tmp_path, rows)
+    _, frames = await run({'allow': True, 'always': True}, files=files(folder))
+    assert next(body for kind, _, body in frames if kind == 'permission_request')['rule'] == rule
+    # The rest of this turn goes by the rule too, and nothing is written to the CLI's own settings.
+    updates = provider.transports[0].permission_results[0].get('updatedPermissions')
+    assert updates == ([{'type': 'addRules', 'destination': 'session', 'behavior': 'allow', 'rules': [{'toolName': 'Bash', 'ruleContent': rule}]}] if rule else None)
+
+
+def shell(script, folder, amendment=None, **more):
+    return {'itemId': 'i1', 'command': shlex.join(['/bin/zsh', '-lc', script]), 'cwd': str(folder), 'proposedExecpolicyAmendment': amendment, **more}
+
+
+@pytest.mark.parametrize('script, amendment, more, rule', [
+    ('git add -A', ['git', 'add', '-A'], {}, 'git add -A *'),
+    ("grep 'a b' x", ['grep', 'a b'], {}, "grep 'a b' *"),
+    ('git add -A', None, {}, ''), ('git add -A', [], {}, ''), ('git add -A', ['npm'], {}, ''),
+    ('git add -A && rm x', ['git', 'add', '-A'], {}, ''), ('echo $(rm x)', ['echo'], {}, ''), ('ls\nrm x', ['ls'], {}, ''),
+    ('curl x', ['curl'], {'networkApprovalContext': {'host': 'example.com'}}, ''),
+    ('git add -A', ['git'], {'cwd': '/'}, ''),
+    ("echo 'open", ['echo'], {}, ''),
+])
+@sync
+async def test_codex_offers_a_rule_that_covers_the_whole_command(monkeypatch, tmp_path, folder, script, amendment, more, rule):
+    server, session, asks = await codex_session(monkeypatch, tmp_path, folder, Reply(True, always=True))
+    params = shell(script, folder, amendment) | more
+    # Codex would keep its own rule for every folder, so BT only ever accepts once.
+    assert await session.on_request('item/commandExecution/requestApproval', params) == {'decision': 'accept'}
+    assert asks[0].rule == rule
+    await session.on_request('item/commandExecution/requestApproval', params)
+    assert len(asks) == (1 if rule else 2)
+    await server.close()
+
+
+@pytest.mark.parametrize('script, more, is_asked', [
+    ('git add x.txt', {}, False), ('git add', {}, False), ('git commit', {}, True), ('gitadd', {}, True),
+    ('git add x; rm y', {}, True), ('git add x > /etc/y', {}, True), ('git add `rm y`', {}, True),
+    ('git add x', {'cwd': '/'}, True), ('git add x', {'cwd': None}, True),
+    ('git add x', {'networkApprovalContext': {'host': 'example.com'}}, True), ('git add x', {'additionalPermissions': {'network': True}}, True),
+    ('git add x', {'command': "python3 -c 'git add x'"}, True), ('git add x', {'command': "/tmp/bash -lc 'git add x'"}, True),
+    ('git add x', {'command': "bash -lc 'git add x'"}, True),
+])
+@sync
+async def test_a_saved_rule_answers_codex_in_its_folder(monkeypatch, tmp_path, folder, script, more, is_asked):
+    server, session, asks = await codex_session(monkeypatch, tmp_path, folder, Reply(False), 'git add *')
+    answer = await session.on_request('item/commandExecution/requestApproval', shell(script, folder) | more)
+    assert (answer, len(asks)) == (({'decision': 'decline'}, 1) if is_asked else ({'decision': 'accept'}, 0))
+    await server.close()
+
+
+@sync
+async def test_a_saved_rule_never_runs_a_skills_script(monkeypatch, tmp_path, folder):
+    from bt.skill_library import get_skills
+    server, session, asks = await codex_session(monkeypatch, tmp_path, folder, Reply(True), 'sh *')
+    script = shell(f'sh {get_skills().root}/x/run.sh', folder)
+    assert await session.on_request('item/commandExecution/requestApproval', script) == {'decision': 'decline'}
+    assert asks == []
+    await server.close()

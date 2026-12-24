@@ -43,7 +43,7 @@ public protocol DirectRuntime: Sendable {
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, Error>
     func interrupt(id: String) async
     func answerTool(id: String, ok: Bool, content: String) async
-    func answerPermission(id: String, allow: Bool, reason: String?) async
+    func answerPermission(id: String, allow: Bool, reason: String?, always: Bool) async
 }
 
 /// Runs turns on this Mac that Firefly reserves and stores.
@@ -618,7 +618,7 @@ public final class DirectTurnCoordinator {
                     Task { await answer(frame, turnID: turnID) }
                 case .permissionRequest:
                     guard !cancelRequested, var shown = active, let ask = PermissionAsk(frame, provider: choice.provider, access: access) else {
-                        await runtime.answerPermission(id: frame.id, allow: false, reason: nil)
+                        await runtime.answerPermission(id: frame.id, allow: false, reason: nil, always: false)
                         continue
                     }
                     shown.asks.append(ask)
@@ -658,12 +658,12 @@ public final class DirectTurnCoordinator {
     }
 
     /// The owner's answer. Only the first one counts, and only while the turn waits for it.
-    func answer(_ askID: String, allow: Bool, reason: String? = nil) async {
+    func answer(_ askID: String, allow: Bool, reason: String? = nil, always: Bool = false) async {
         guard var shown = active, let ask = shown.asks.first(where: { $0.id == askID }) else { return }
         shown.asks.removeAll { $0.id == askID }
         shown.steps.append(allow ? .file(id: ask.call, kind: ask.kind, worked: nil) : .refused(kind: ask.kind))
         show(shown)
-        await runtime.answerPermission(id: askID, allow: allow, reason: reason)
+        await runtime.answerPermission(id: askID, allow: allow, reason: reason, always: always)
     }
 
     private func settle(_ callID: String, worked: Bool) {
