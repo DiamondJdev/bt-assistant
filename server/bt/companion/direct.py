@@ -42,7 +42,7 @@ from bt.personality.system_prompt import render_system_prompt, turn_note
 log = logging.getLogger("bt.companion")
 
 DRAIN_SECONDS = 5
-ATTACHMENTS = "attachments"  # where the app keeps staged files, inside its profile's folder
+ATTACHMENTS = "attachments"  # where the app keeps staged files, beside the folder it starts the companion in
 MEDIA_TYPES = ("text/plain", "image/png", "image/jpeg", "image/gif", "image/webp")
 # Anthropic refuses a request over 32 MB, and images grow by a third on the way.
 ALL_IMAGES_BYTES = 22_000_000
@@ -118,7 +118,7 @@ class _Staged:
 
 def _staged(value: Any) -> tuple[_Staged, ...]:
 	"""The files the app names. Raises ValueError for one outside the folder it stages them in."""
-	folder = (Path(get_config().claude_cwd).parent / ATTACHMENTS).resolve()
+	folder = (Path(get_config().claude_cwd).parents[1] / ATTACHMENTS).resolve()
 	files = []
 	for item in value if isinstance(value, list) else [None]:
 		name, kind, path = (item.get(k) for k in ("name", "media_type", "path")) if isinstance(item, dict) else (None,) * 3
