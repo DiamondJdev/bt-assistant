@@ -115,10 +115,10 @@ import Testing
             return ChangeEntry(kind: "action", id: id, revision: 1, deleted: false, state: .object(fields.merging(["detail": .string(detail)]) { $1 }))
         }
         let (inbox, _) = try await inbox([
-            pitch(), draft("a", "superseded", position: 0, detail: "Want me to add these?"), draft("b", "proposed", position: 1, detail: "Shorter."), action("c", position: 2),
+            pitch(), draft("a", "superseded", position: 0, detail: "Want me to add these?"), draft("b", "proposed", position: 1, detail: "Shorter."), draft("c", "proposed", position: 2, detail: "Want me to"), action("d", position: 3),
         ])
         let pitch = inbox.pitches[0]
-        #expect(pitch.actions.map(pitch.unread) == [nil, "Shorter.", nil])
+        #expect(pitch.actions.map(pitch.unread) == [nil, "Shorter.", "Want me to", nil])
     }
 
     // MARK: Decisions

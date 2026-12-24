@@ -25,7 +25,7 @@ NEXT: dict[str, tuple[str, ...]] = {
 	"approved": ("running", "superseded", "cancelled"),
 	"running": ("succeeded", "failed", "uncertain"),
 	"uncertain": ("succeeded", "failed"),
-	"failed": ("approved",),
+	"failed": ("approved", "superseded"),
 	"succeeded": (), "declined": (), "superseded": (), "cancelled": (),
 }
 DECIDED: dict[str, str] = {"approve": "approved", "decline": "declined"}

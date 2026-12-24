@@ -51,7 +51,7 @@ def draft(conn: sqlite3.Connection, session_id: str, name: str, description: str
 	summary = f"{'Add' if source == 'absent' else 'Replace'} the skill {name}"
 	proposal, now = Proposal(KIND, arguments, summary, source_revision=source), time.time()
 	for old, in conn.execute(
-		"SELECT id FROM actions WHERE kind = ? AND state = 'proposed' AND json_extract(arguments, '$.name') = ?", (KIND, name)
+		"SELECT id FROM actions WHERE kind = ? AND state IN ('proposed', 'failed') AND json_extract(arguments, '$.name') = ?", (KIND, name)
 	).fetchall():
 		actions.move(conn, old, "superseded", REPLACED)
 	here = conn.execute(

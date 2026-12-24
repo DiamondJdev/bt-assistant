@@ -216,13 +216,38 @@ def test_a_new_version_from_another_chat_replaces_the_waiting_one(store, skills)
 	assert len(pitches) == 2 and [a['state']['state'] for a in found] == ['superseded', 'proposed']
 
 
+def test_a_failed_draft_cannot_be_tried_again_after_a_newer_one(store, skills):
+	_draft(skills)
+	[pitch], [first] = _pitches(store)
+	with store.transaction() as conn:
+		for state in ('approved', 'running', 'failed'):
+			actions.move(conn, first['id'], state)
+	_reply(store, skills, pitch['id'], 'tool', body='Shorter.')
+	assert [a['state']['state'] for a in _pitches(store)[1]] == ['superseded', 'proposed']
+
+
+def _note(store, pitch, readable=lambda _: True):
+	with store.transaction() as conn:
+		return actions_note(linked(conn, pitch, readable))
+
+
 def test_the_next_model_reads_the_version_that_is_waiting(store, skills):
 	_draft(skills)
 	[pitch], _ = _pitches(store)
+	assert 'Then the data' not in _note(store, pitch['id'])  # the conversation opens with it
 	_reply(store, skills, pitch['id'], 'tool', body='Shorter.')
-	with store.transaction() as conn:
-		note = actions_note(linked(conn, pitch['id']))
+	note = _note(store, pitch['id'])
 	assert 'Shorter.' in note and 'Then the data' not in note
+
+
+def test_a_job_reads_the_newest_version_from_before_it_started(store, skills):
+	_draft(skills)
+	[pitch], _ = _pitches(store)
+	_reply(store, skills, pitch['id'], 'tool', body='Second.')
+	seen = {a['id'] for a in _pitches(store)[1]}
+	_reply(store, skills, pitch['id'], 'tool', body='Third.')
+	note = _note(store, pitch['id'], lambda action: action['id'] in seen)
+	assert 'Second.' in note and 'Third.' not in note
 
 
 @pytest.mark.parametrize('change', [{'name': '../escape'}, {'body': ' '}, {'session_id': 'gone'}])
