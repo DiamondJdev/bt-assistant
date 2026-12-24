@@ -4,17 +4,23 @@ import Foundation
 /// requests along, so one that skips its own prompt still ends up here.
 @MainActor
 public final class LocalToolDispatcher {
-    /// Tools that only read, and only on this Mac. With `proposals`, this is all that runs, whatever is granted or a module offers.
-    public static let safeReads: Set<String> = [
+    /// Tools that only read, on this Mac or from BT's own records on Firefly. With `proposals` and `saves`, this is
+    /// all that runs, whatever is granted or a module offers.
+    public static let safeReads = Set([
         "calendar_list_events", "focus_get_status", "focus_get_stats", "coding_get_stats", "coding_list_sessions", "roadmap_get",
         ConversationReader.name,
-    ]
+    ]).union(LibraryTools.reads)
 
     /// Tools that only ask: what they propose happens on Firefly, and only once the owner accepts it there.
     static let proposals: Set<String> = [SkillDrafting.name]
 
+    /// Tools that change only BT's own memories, which the owner can correct or delete in Settings.
+    static let saves: Set<String> = [LibraryTools.save]
+
+    private static let known = safeReads.union(proposals).union(saves)
+
     /// What BT may use now. Taking a name out also stops turns that were already offered it.
-    public var granted = LocalToolDispatcher.safeReads.union(LocalToolDispatcher.proposals)
+    public var granted = LocalToolDispatcher.known
 
     private struct Request: Equatable {
         let turnID: String
@@ -71,7 +77,7 @@ public final class LocalToolDispatcher {
     }
 
     private func isAllowed(_ tool: ToolDefinition) -> Bool {
-        Self.safeReads.union(Self.proposals).contains(tool.name) && granted.contains(tool.name) && !tool.needsApproval
+        Self.known.contains(tool.name) && granted.contains(tool.name) && !tool.needsApproval
     }
 
     /// The module to run `request` now, or an error for the model. macOS's own permissions are the module's to check.
@@ -93,8 +99,11 @@ public final class LocalToolDispatcher {
 /// counts as a problem, so a new one can't go unchecked.
 private func schemaProblem(_ value: JSONValue, _ schema: JSONValue, at path: String) -> String? {
     guard case .object(let rules) = schema,
-          Set(rules.keys).isSubset(of: ["type", "description", "properties", "required", "additionalProperties", "minimum", "maximum"])
+          Set(rules.keys).isSubset(of: ["type", "description", "properties", "required", "additionalProperties", "minimum", "maximum", "enum"])
     else { return "\(path) can't be checked." }
+    if let allowed = rules["enum"] {
+        guard case .array(let values) = allowed, values.contains(value) else { return "\(path) isn't one of the allowed values." }
+    }
     switch (rules["type"], value) {
     case ("object", .object(let fields)):
         guard case .object(let properties)? = rules["properties"] else { return "\(path) can't be checked." }

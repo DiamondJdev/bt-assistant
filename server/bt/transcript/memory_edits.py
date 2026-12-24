@@ -1,4 +1,4 @@
-"""The owner's corrections and deletions of memories, which are files, under a command's receipt.
+"""Changes to memories, which are files, under a command's receipt: the owner's edits, and what BT saves in a Mac chat.
 
 The new text is saved with the receipt and written to the file right after the commit. If BT stops in between,
 the next start finishes it. Nobody is given the receipt while the file still has its old words.
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -35,6 +36,25 @@ def plan(conn: sqlite3.Connection, memory_id: str, revision: str, words: tuple[s
 	conn.execute("INSERT INTO memory_edits (memory_id, base, content) VALUES (?, ?, ?)", (memory_id, revision, content))
 	# Every provider's own session may hold the old words from an earlier turn, so none is resumed.
 	conn.execute("DELETE FROM provider_refs")
+	return {"memory_id": memory_id}
+
+
+def save(conn: sqlite3.Connection, name: str, description: str, body: str, type: str) -> dict[str, Any]:
+	"""What `memory_write` does, for a turn on the Mac. Call inside the command's transaction."""
+	if len(name) > 200 or len(description) > 2_000 or len(body) > 100_000:
+		raise DirectError(
+			"invalid", "That's too long. The most is 200 characters for the name, 2,000 for the description and 100,000 for the body."
+		)
+	memory = get_memory()
+	try:
+		memory_id, content = memory.drafted(name, description, body, type)
+	except ValueError as exc:
+		raise DirectError("invalid", str(exc)) from exc
+	if _is_waiting(conn, memory_id):
+		raise DirectError("failed", NOT_WRITTEN)
+	conn.execute(
+		"INSERT INTO memory_edits (memory_id, base, content) VALUES (?, ?, ?)", (memory_id, memory.revision(name), content)
+	)
 	return {"memory_id": memory_id}
 
 
@@ -83,3 +103,9 @@ def _settle(store: TranscriptStore) -> None:
 			continue
 		with store.transaction() as conn:
 			conn.execute("DELETE FROM memory_edits WHERE id = ?", (edit_id,))
+			# A turn that began before now may have read the old words, however long ago the edit was asked for.
+			conn.execute(
+				"""UPDATE command_receipts SET created_at = ? WHERE rowid = (
+					SELECT MAX(rowid) FROM command_receipts WHERE json_extract(result, '$.memory_id') = ?)""",
+				(time.time(), memory_id),
+			)

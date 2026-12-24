@@ -69,7 +69,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - Temporary chat needs an exact Claude version in `TESTED`. Add one only after `scripts/audit_temporary_chat.py` passes on it. Never send a temporary turn through `DirectTurnCoordinator`, which saves recovery records.
 - `claude` reports signed out when `USER` is missing from its environment.
 - `BT_DIRECT=1` must keep Codex's shell off: its `untrusted` policy runs read-only commands such as `cat` without asking, and there is no sandbox around it. Turning off a Codex feature doesn't always remove its tools, so after a Codex update check the tool list it sends to the model.
-- Python never decides what a Mac turn may do; `LocalToolDispatcher` does, as each tool runs. A new read tool reaches Mac turns only once it's in `safeReads`, and one that only asks the owner once it's in `proposals`. Call `end(turnID:)` when a turn ends, and as soon as you send an interrupt.
+- Python never decides what a Mac turn may do; `LocalToolDispatcher` does, as each tool runs. A new read tool reaches Mac turns only once it's in `safeReads`, one that only asks the owner once it's in `proposals`, and one that changes only BT's memories once it's in `saves`. Call `end(turnID:)` when a turn ends, and as soon as you send an interrupt.
 - A Mac turn's record (`PendingTurn`) is saved before each step it describes: before begin, before the model starts, before finish. Keep that order. Recovery after a restart never starts a model.
 - Anything apps share goes in the change feed: call `changes.record` in the same `store.transaction()` as the write, or no app hears about it until the server restarts. Never call code that waits or opens another transaction inside one.
 - A command that also changes a file uses `Command.around` and a saved row, as `memory_edits.py` does. Write the file after the commit, and finish leftovers at startup.
@@ -86,6 +86,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - Count Claude's `/compact` as done only when `compact_boundary` arrives. A completed turn alone doesn't prove it.
 - A restored database needs its attachment files too (`docs/DEPLOYMENT.md`).
 - A branch's revision is its full path length, inherited turns included. Ask the server for it; `/history` stops at 200 turns.
+- The Mac's runtime has no memories or skills of its own. Firefly puts what a message needs in the ticket's `library` and `titles`, and `LibraryTools.swift` asks Firefly for the rest. Its tool descriptions are copies of those in `bt/tools/builtin.py`; change both.
 - Never select from `turns` by `session_id` alone: that mixes branches. Read `path` through `branches.PATH`, or use a `TranscriptStore` method.
 - Opening a database with this server changes `provider_refs`' primary key. An older server can still read the database, but it can't save resume references and mixes a conversation's branches, so roll back by restoring a backup.
 - A `Task {}` body runs later, so check state inside it, not before it. `await Task.yield()` and `await task.value` leave the main actor, so in tests they don't fix the order of main-actor work.
@@ -101,7 +102,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - `AppServer.request` kills the app-server, and any turn on it, when an answer takes too long. For anything optional, such as reading usage, pass `timeout`, which only raises.
 - Codex stamps notifications with `emittedAtMs`. Date a usage reading from that, not from when BT reads it, or an old update looks new.
 - `answer_turn` stores the reply and moves the provider's marker; callers must not add the `bt` turn again.
-- A direct turn stays open after its socket closes and after a restart, and web chat and voice see that conversation as busy until the same `profile_id` finishes or cancels it. Its `native_ref` stays in `direct_turns`, never `provider_refs`, or Firefly would try to resume a session that lives on the Mac.
+- A direct turn stays open after its socket closes and after a restart, and web chat and voice see that conversation as busy until the same `profile_id` finishes or cancels it. Its `native_ref` is ignored once the owner edits a memory, and it stays in `direct_turns`, never `provider_refs`, or Firefly would try to resume a session that lives on the Mac.
 - `BT_PROVIDER` is only the default for new conversations; the stored `sessions.provider` wins (see README for switching and fallback).
 - Claude sessions must keep `setting_sources=[]` and `tools=[]`, or the owner's own Claude Code settings and built-in tools load into BT.
 - A running `codex app-server` keeps the account it started with, even after `codex logout`. `codex_status` asks `codex login status` first; never restart the app-server to find out, a turn may be running on it.

@@ -27,6 +27,18 @@ RECALL_LIMIT = 3
 SKILL_NAMES = 30
 RECALL_TURNS = 2
 
+# A turn on the Mac: the app offers the tools, and the server sends what it needs of the memories and skills.
+MAC_TOOLS = "You can use the tools offered with this conversation, and no others."
+MAC_MEMORIES = (
+	"Your stored memories are on BT's server. Their titles arrive as turn context at the start, and those matching a "
+	"request come with it; for any other, call memory_search before answering about it."
+)
+LIBRARY_OFF = "BT's tools are turned off on its server, so you can't look up or save memories, or open or draft skills."
+MEMORY_TITLES = (
+	"These memories are stored. Only the titles are shown below. Memories matching the latest request are attached to it "
+	"as turn context; for any other, call memory_search before answering about it."
+)
+
 # How to write the reply. Only this part of SOUL.md's output contract depends on the surface.
 VOICE_OUTPUT = """Your output is spoken aloud by a text-to-speech engine and mirrored into a live
 transcript. Write for the ear.
@@ -78,6 +90,8 @@ def render_system_prompt(
 
 # SOUL.md tells the model this section is authoritative
 def _tool_lines() -> list[str]:
+	if CONFIG.direct:
+		return [MAC_TOOLS]
 	if not CONFIG.tools_enabled:
 		return []
 	# Imported here so the personality stays importable without pipecat.
@@ -99,7 +113,7 @@ def situation(surface: str) -> list[str]:
 	]
 	if CONFIG.operator_name:
 		lines.append(f"Your operator is {CONFIG.operator_name}.")
-	return lines + _memory_lines()
+	return lines + ([MAC_MEMORIES] if CONFIG.direct else _memory_lines())
 
 
 # Per-turn facts and the memories matching the request, so reads need no tool call.
@@ -114,19 +128,31 @@ def turn_note(
 	]
 	if session_id:
 		lines.append(f"Session {session_id}, turn {turns}." if turns else f"Session {session_id}.")
-	try:
-		found = get_memory().search(user_text, limit=RECALL_LIMIT) if memories else []
-	except OSError:
-		log.warning("could not search the memory directory")
-		found = []
-	if found:
-		lines.append("Stored memories matching this request. " + recall(found))
+	if memories:
+		lines += _recall_lines(user_text)
 	# Here and not in the system prompt, which has to stay the same when a skill is synced.
 	if CONFIG.tools_enabled:
 		lines += _skill_lines(user_text, surface)
 	if context:
 		lines.append(f"App context: {context}")
 	return " ".join(lines)
+
+
+# What a turn on the Mac gets from this server's memories and skills, which its runtime can't read.
+# Then the memory titles, which the system prompt lists here and each new provider session needs once.
+def library_note(user_text: str, limit: int) -> tuple[str, str]:
+	lines = _recall_lines(user_text) + (_skill_lines(user_text, "text") if CONFIG.tools_enabled else [LIBRARY_OFF])
+	note = " ".join(lines)[:limit]
+	return note, " ".join(_memory_lines(limit - len(note)))
+
+
+def _recall_lines(user_text: str) -> list[str]:
+	try:
+		found = get_memory().search(user_text, limit=RECALL_LIMIT)
+	except OSError:
+		log.warning("could not search the memory directory")
+		return []
+	return ["Stored memories matching this request. " + recall(found)] if found else []
 
 
 # Matching is by word, so when nothing matches the model gets the names to judge for itself.
@@ -156,15 +182,15 @@ def with_turn_note(messages: Sequence[Mapping], note: str) -> list[Mapping]:
 	]
 
 
-def _memory_lines() -> list[str]:
+def _memory_lines(max_chars: int | None = None) -> list[str]:
 	try:
-		index = get_memory().index_lines()
+		index = get_memory().index_lines(max_chars=None if max_chars is None else max_chars - len(MEMORY_TITLES) - 1)
 	except OSError:
 		log.warning("could not read the memory directory")
 		return []
 	if not index:
 		return ["You have no stored memories yet."]
-	return ["These memories are stored. Only the titles are shown below. Memories matching the latest request are attached to it as turn context; for any other, call memory_search before answering about it."] + index
+	return [MEMORY_TITLES, *index]
 
 
 def __getattr__(name: str) -> str:

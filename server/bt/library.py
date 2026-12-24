@@ -14,6 +14,7 @@ import threading
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import accumulate
 from pathlib import Path
 
 from bt.config import CONFIG
@@ -23,6 +24,7 @@ log = logging.getLogger("bt.library")
 FENCE = "---"
 INDEX_NAME = "MEMORY.md"
 INDEX_LIMIT = 60
+MORE_MEMORIES = "More memories exist. Use memory_search to find them."
 MEMORY_TYPES = ("user", "feedback", "project", "reference")
 
 
@@ -256,20 +258,27 @@ class MemoryStore:
 			raise ValueError("that memory is gone")
 		return _reworded(path.read_text(encoding="utf-8"), description, body)
 
-	# Replaces a file that is still at `base`, or removes it when `content` is None. Doing it again is harmless.
+	# The id and file `write` would leave. Refuses whatever `write` would refuse.
+	def drafted(self, name: str, description: str, body: str, type: str = "user") -> tuple[str, str]:
+		stem = self._path(name).stem
+		return stem, _render(_new_memory(stem, description, body, type))
+
+	# Replaces a file that is still at `base` ("absent" for a new one), or removes it when `content` is None.
+	# Doing it again is harmless.
 	# False if the file has become something else, which then stays.
 	def swap(self, memory_id: str, base: str, content: str | None) -> bool:
 		with self.lock:
 			path = self._listed(memory_id)
 			now = _revision(path.read_bytes()) if path else "absent"
 			if now != (_revision(content.encode()) if content is not None else "absent"):
-				if path is None or now != base:
+				if now != base:
 					return False
 				if content is None:
 					path.unlink()
 					_sync_folder(self._root)
 				else:
-					write_atomic(path, content)
+					self._root.mkdir(parents=True, exist_ok=True)
+					write_atomic(path or self._path(memory_id), content)
 			self.write_index()
 			return True
 
@@ -278,9 +287,9 @@ class MemoryStore:
 		path = self._path(name)
 		return _revision(path.read_bytes()) if path.is_file() else "absent"
 
-	# The revision `write` would leave. Refuses whatever `write` would refuse.
+	# The revision `write` would leave.
 	def expected_revision(self, name: str, description: str, body: str, type: str = "user") -> str:
-		return _revision(_render(_new_memory(self._path(name).stem, description, body, type)).encode())
+		return _revision(self.drafted(name, description, body, type)[1].encode())
 
 	def search(self, query: str, limit: int = 5) -> list[Memory]:
 		words = content_words(query)
@@ -300,11 +309,15 @@ class MemoryStore:
 		order = {name: position for position, name in enumerate(MEMORY_TYPES)}
 		return sorted(self._all(), key=lambda m: (order.get(m.type, len(order)), m.name))
 
-	def index_lines(self, limit: int = INDEX_LIMIT) -> list[str]:
+	# Whole titles only, however little `max_chars` leaves room for.
+	def index_lines(self, limit: int = INDEX_LIMIT, max_chars: int | None = None) -> list[str]:
 		entries = self.index()
 		lines = [f"{m.name}: {m.description}" for m in entries[:limit]]
-		if len(entries) > limit:
-			lines.append("More memories exist. Use memory_search to find them.")
+		if max_chars is not None:
+			ends = accumulate(len(line) + 1 for line in lines)
+			lines = lines[:sum(end + len(MORE_MEMORIES) <= max_chars for end in ends)]
+		if len(entries) > len(lines):
+			lines.append(MORE_MEMORIES)
 		return lines
 
 	def write_index(self) -> None:
