@@ -86,7 +86,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - Count Claude's `/compact` as done only when `compact_boundary` arrives. A completed turn alone doesn't prove it.
 - A restored database needs its attachment files too (`docs/DEPLOYMENT.md`).
 - A branch's revision is its full path length, inherited turns included. Ask the server for it; `/history` stops at 200 turns.
-- The Mac's runtime has no memories or skills of its own. Firefly puts what a message needs in the ticket's `library`, and `LibraryTools.swift` asks Firefly for the rest. Its tool descriptions are copies of those in `bt/tools/builtin.py`; change both.
+- The Mac's runtime has no memories or skills of its own. Firefly puts what a message needs in the ticket's `library` and `titles`, and `LibraryTools.swift` asks Firefly for the rest. Its tool descriptions are copies of those in `bt/tools/builtin.py`; change both.
 - Never select from `turns` by `session_id` alone: that mixes branches. Read `path` through `branches.PATH`, or use a `TranscriptStore` method.
 - Opening a database with this server changes `provider_refs`' primary key. An older server can still read the database, but it can't save resume references and mixes a conversation's branches, so roll back by restoring a backup.
 - A `Task {}` body runs later, so check state inside it, not before it. `await Task.yield()` and `await task.value` leave the main actor, so in tests they don't fix the order of main-actor work.

@@ -460,7 +460,7 @@ public final class DirectTurnCoordinator {
         try await reconnect()
         let name = BTLive.providerName(choice.provider) ?? choice.provider
         guard let ref = try await status(.sessionStatus(sessionID: sessionID, branchID: branchID)).resumeRefs?[choice.provider] else {
-            throw Failure.refused("\(name) hasn't answered here from this Mac yet, so there's nothing to compact.")
+            throw Failure.refused("\(name) has no session to compact here. Send a message first.")
         }
         do {
             try await runtime.compact([
@@ -578,7 +578,8 @@ public final class DirectTurnCoordinator {
         ]
         body["effort"] = choice.effort.map(JSONValue.string)
         body["context"] = context.map(JSONValue.string)
-        body["library"] = ticket.library.flatMap { $0.isEmpty ? nil : .string($0) }
+        let library = [ticket.library, resumeRef == nil ? ticket.titles : nil].compactMap { $0 }.filter { !$0.isEmpty }
+        body["library"] = library.isEmpty ? nil : .string(library.joined(separator: " "))
         body["actions"] = ticket.actions.map(JSONValue.array)
         body["attachments"] = attachments(files)
         do {

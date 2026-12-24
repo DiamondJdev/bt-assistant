@@ -210,14 +210,14 @@ def _answer(store: TranscriptStore, profile_id: str, asked: dict[str, Any]) -> d
 
 # The message is stored by now, so a library that can't be read must not turn the ticket into an error.
 def _with_library(ticket: Ticket) -> dict[str, Any]:
-	note = None
+	note = titles = None
 	if ticket.state == "running":
 		said = [turn["text"] for turn in ticket.history if turn["role"] == "user"]
 		try:
-			note = library_note(" ".join(said[-RECALL_TURNS:]), titles=ticket.resume_ref is None)[:MAX_LIBRARY_CHARS]
+			note, titles = library_note(" ".join(said[-RECALL_TURNS:]), MAX_LIBRARY_CHARS)
 		except Exception as exc:
 			log.error("library not read for a ticket error_type=%s", type(exc).__name__)
-	return asdict(ticket) | {"library": note}
+	return asdict(ticket) | {"library": note, "titles": titles}
 
 
 def _wrong_version(asked: dict[str, Any]) -> bool:

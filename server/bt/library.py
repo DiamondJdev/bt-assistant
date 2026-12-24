@@ -14,6 +14,7 @@ import threading
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import accumulate
 from pathlib import Path
 
 from bt.config import CONFIG
@@ -23,6 +24,7 @@ log = logging.getLogger("bt.library")
 FENCE = "---"
 INDEX_NAME = "MEMORY.md"
 INDEX_LIMIT = 60
+MORE_MEMORIES = "More memories exist. Use memory_search to find them."
 MEMORY_TYPES = ("user", "feedback", "project", "reference")
 
 
@@ -307,11 +309,15 @@ class MemoryStore:
 		order = {name: position for position, name in enumerate(MEMORY_TYPES)}
 		return sorted(self._all(), key=lambda m: (order.get(m.type, len(order)), m.name))
 
-	def index_lines(self, limit: int = INDEX_LIMIT) -> list[str]:
+	# Whole titles only, however little `max_chars` leaves room for.
+	def index_lines(self, limit: int = INDEX_LIMIT, max_chars: int | None = None) -> list[str]:
 		entries = self.index()
 		lines = [f"{m.name}: {m.description}" for m in entries[:limit]]
-		if len(entries) > limit:
-			lines.append("More memories exist. Use memory_search to find them.")
+		if max_chars is not None:
+			ends = accumulate(len(line) + 1 for line in lines)
+			lines = lines[:sum(end + len(MORE_MEMORIES) <= max_chars for end in ends)]
+		if len(entries) > len(lines):
+			lines.append(MORE_MEMORIES)
 		return lines
 
 	def write_index(self) -> None:

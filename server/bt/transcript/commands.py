@@ -18,7 +18,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from bt import skill_drafts
 from bt.config import get_config
-from bt.library import MEMORY_TYPES
 from bt.skill_library import SkillError
 from bt.transcript import actions, branches, changes, jobs, memory_edits
 from bt.transcript.direct import DirectError
@@ -134,10 +133,10 @@ def _correct_memory(conn: sqlite3.Connection, profile_id: str, args: CorrectMemo
 
 
 class SaveMemory(CommandArgs):
-	name: Annotated[str, Field(min_length=1, max_length=200)]
-	description: Annotated[str, Field(max_length=2_000)]
-	body: Annotated[str, Field(max_length=100_000)]
-	type: str = MEMORY_TYPES[0]
+	name: str
+	description: str
+	body: str
+	type: str = "user"
 
 
 def _require_tools() -> None:

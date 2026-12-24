@@ -657,4 +657,4 @@ async def test_what_firefly_says_of_its_library_reaches_the_model(monkeypatch):
         direct._parse(body | {'library': 'coffee: black', 'temporary': True})
     prompt = system_prompt.render_system_prompt(surface='text')
     assert 'No tools are available.' not in prompt and 'no stored memories' not in prompt
-    assert 'memory_write' in prompt and 'load_skill' in prompt and 'environment_report' not in prompt
+    assert system_prompt.MAC_TOOLS in prompt and 'environment_report' not in prompt

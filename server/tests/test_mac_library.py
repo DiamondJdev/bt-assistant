@@ -1,6 +1,8 @@
 """Memories and skills in turns the Mac runs: what comes with a ticket, what a turn may open, and saving."""
 
 import json
+import re
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +12,8 @@ from bt.config import get_config
 from bt.gateway import chat_ws, direct as direct_ws, gateway
 from bt.library import MemoryStore
 from bt.skill_library import SkillLibrary
-from bt.transcript import memory_edits, store as store_mod
+from bt.personality import system_prompt
+from bt.transcript import commands, memory_edits, store as store_mod
 from bt.transcript.commands import Commands
 from bt.transcript.direct import DirectError, DirectTurns
 from bt.transcript.store import TranscriptStore
@@ -83,17 +86,20 @@ def _save(store, request='s1', **changed):
 # -- what comes with a ticket --
 
 
-def test_a_ticket_brings_what_matches_and_a_new_session_also_gets_the_titles(ws):
+def test_a_ticket_brings_what_matches_and_apart_from_it_the_titles(ws):
     first = _begin(ws)
     assert 'Drinks coffee black. No sugar.' in first['library'] and 'lab-report' in first['library']
-    assert 'desk: Works at a standing desk.' in first['library'] and 'Oak' not in first['library']
+    assert 'desk' not in first['library'] and 'desk: Works at a standing desk.' in first['titles'] and 'Oak' not in first['titles']
     # A lost ticket is asked for again, and it has to say the same.
-    assert _ask(ws, 'status', request_id='r1')['ticket']['library'] == first['library']
+    repeated = _ask(ws, 'status', request_id='r1')['ticket']
+    assert (repeated['library'], repeated['titles']) == (first['library'], first['titles'])
     done = _finish(ws, first)
-    assert _ask(ws, 'status', request_id='r1')['ticket']['library'] is None
+    ended = _ask(ws, 'status', request_id='r1')['ticket']
+    assert (ended['library'], ended['titles']) == (None, None)
     again = _begin(ws, 'Format my lab reports', 'r2', first['session_id'], done['revision'])
     assert again['resume_ref'] == 'native-1'
     assert 'lab-report: Formats lab reports.' in again['library'] and 'desk' not in again['library']
+    assert 'desk' in again['titles']  # for the app, if that session turns out to be lost
 
 
 def test_a_short_answer_is_matched_with_the_message_before_it(ws):
@@ -105,8 +111,11 @@ def test_a_short_answer_is_matched_with_the_message_before_it(ws):
 def test_what_comes_with_a_ticket_has_a_limit(ws, memory):
     for n in range(40):
         memory.write(f'note-{n}', 'x' * 1_000, '')
-    said = _begin(ws)['library']
-    assert len(said) <= direct_ws.MAX_LIBRARY_CHARS and 'No sugar.' in said
+    ticket = _begin(ws)
+    assert len(ticket['library'] + ticket['titles']) <= direct_ws.MAX_LIBRARY_CHARS and 'No sugar.' in ticket['library']
+    # Whole titles only, and it says that there are more.
+    assert ticket['titles'].endswith('x More memories exist. Use memory_search to find them.')
+    assert all(len(run) == 1_000 for run in re.findall('x{2,}', ticket['titles']))
 
 
 def test_a_library_that_cannot_be_read_never_costs_the_message(ws, monkeypatch):
@@ -114,7 +123,7 @@ def test_a_library_that_cannot_be_read_never_costs_the_message(ws, monkeypatch):
         raise RuntimeError('no')
     monkeypatch.setattr(direct_ws, 'library_note', broken)
     ticket = _begin(ws)
-    assert ticket['type'] == 'ticket' and ticket['library'] is None
+    assert ticket['type'] == 'ticket' and ticket['library'] is None and ticket['titles'] is None
 
 
 # -- what a running turn may open --
@@ -147,15 +156,15 @@ def test_only_the_turns_own_app_may_open_it_and_only_while_it_runs(ws, client):
 
 
 def test_turning_tools_off_covers_the_mac(ws, store, monkeypatch):
+    off = replace(get_config(), tools_enabled=False)
+    for module in (direct_ws, commands):
+        monkeypatch.setattr(module, 'get_config', lambda: off)
+    monkeypatch.setattr(system_prompt, 'CONFIG', off)
     ticket = _begin(ws)
-    monkeypatch.setattr(type(get_config()), 'tools_enabled', False, raising=False)
-    object.__setattr__(get_config(), 'tools_enabled', False)
-    try:
-        assert _open(ws, ticket, 'memory_search', query='coffee')['code'] == 'invalid'
-        with pytest.raises(DirectError):
-            _save(store)
-    finally:
-        object.__setattr__(get_config(), 'tools_enabled', True)
+    assert 'turned off' in ticket['library'] and 'lab-report' not in ticket['library']
+    assert _open(ws, ticket, 'memory_search', query='coffee')['code'] == 'invalid'
+    with pytest.raises(DirectError):
+        _save(store)
 
 
 # -- saving --
@@ -193,6 +202,13 @@ def test_a_memory_that_cannot_be_saved_leaves_nothing(store, memory, bad):
         Commands(store).receipt(MAC, 's1')
 
 
+@pytest.mark.parametrize('long', [{'name': 'n' * 201}, {'description': 'd' * 2_001}, {'body': 'b' * 100_001}])
+def test_a_memory_that_is_too_long_is_refused_with_the_limits(store, long):
+    with pytest.raises(DirectError, match='2,000 for the description') as caught:
+        _save(store, **long)
+    assert caught.value.code == 'invalid'
+
+
 def test_a_save_that_could_not_be_written_is_finished_at_the_next_start(store, memory, monkeypatch):
     def full(*args):
         raise OSError('disk full')
@@ -225,3 +241,28 @@ def test_a_mac_session_that_may_hold_old_words_is_not_resumed(store, memory, ope
     assert (after.resume_ref, after.seen_revision, len(after.history)) == (None, 0, 3)
     receipt = turns.finish(after.turn_id, after.revision, 'completed', 'tea', 'native-2')
     assert turns.begin(sid, 'r3', receipt.revision, 'claude', 'again', MAC).resume_ref == 'native-2'
+
+
+def test_a_session_from_before_an_edit_reached_its_file_is_not_resumed(store, memory, monkeypatch):
+    def full(*args):
+        raise OSError('disk full')
+    turns = DirectTurns(store)
+    args = {'memory_id': 'coffee', 'revision': memory.find('coffee').revision, 'description': 'Drinks tea.', 'body': ''}
+    with monkeypatch.context() as broken:
+        broken.setattr(library, 'write_atomic', full)
+        with pytest.raises(DirectError):
+            Commands(store).run(MAC, 'c1', 'correct_memory', args)
+    ticket = turns.begin('', 'r1', 0, 'claude', 'coffee?', MAC)  # the file still has the old words
+    receipt = turns.finish(ticket.turn_id, ticket.revision, 'completed', 'black', 'native-1')
+    memory_edits.recover(store)
+    assert turns.begin(ticket.session_id, 'r2', receipt.revision, 'claude', 'and now?', MAC).resume_ref is None
+
+
+def test_what_bt_saves_does_not_retire_a_session(store, memory):
+    seen = memory.find('coffee')
+    Commands(store).run(MAC, 'c1', 'correct_memory', {'memory_id': 'coffee', 'revision': seen.revision, 'description': 'Tea.', 'body': ''})
+    turns = DirectTurns(store)
+    ticket = turns.begin('', 'r1', 0, 'claude', 'Hi', MAC)
+    _save(store, name='coffee')
+    receipt = turns.finish(ticket.turn_id, ticket.revision, 'completed', 'ok', 'native-1')
+    assert turns.begin(ticket.session_id, 'r2', receipt.revision, 'claude', 'Again', MAC).resume_ref == 'native-1'

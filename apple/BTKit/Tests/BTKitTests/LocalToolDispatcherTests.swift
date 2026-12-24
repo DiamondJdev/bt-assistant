@@ -27,7 +27,7 @@ import Testing
     private let module = FakeModule([
         ToolDefinition(name: read, description: "Read.", parameters: [
             "type": "object",
-            "properties": ["start": ["type": "string"], "end": ["type": "string"], "days": ["type": "integer", "minimum": 1, "maximum": 30]],
+            "properties": ["start": ["type": "string"], "end": ["type": "string"], "days": ["type": "integer", "minimum": 1, "maximum": 30], "step": ["type": "integer", "enum": [1, 7]]],
             "required": ["start", "end"],
             "additionalProperties": false,
         ]),
@@ -121,6 +121,7 @@ import Testing
         "", "[]", "null", "not json", "{}", #"{"start":"2026-12-22"}"#, #"{"start":1,"end":"2026-12-22"}"#,
         #"{"start":"2026-12-22","end":"2026-12-22","calendar":"Work"}"#, #"{"start":"2026-12-22","end":"2026-12-22","days":1.5}"#,
         #"{"start":"2026-12-22","end":"2026-12-22","days":0}"#, #"{"start":"2026-12-22","end":"2026-12-22","days":31}"#,
+        #"{"start":"2026-12-22","end":"2026-12-22","step":2}"#,
     ])
     func argumentsOutsideTheSchemaNeverRun(_ json: String) async {
         let dispatcher = dispatcher()

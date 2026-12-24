@@ -101,6 +101,9 @@ private func schemaProblem(_ value: JSONValue, _ schema: JSONValue, at path: Str
     guard case .object(let rules) = schema,
           Set(rules.keys).isSubset(of: ["type", "description", "properties", "required", "additionalProperties", "minimum", "maximum", "enum"])
     else { return "\(path) can't be checked." }
+    if let allowed = rules["enum"] {
+        guard case .array(let values) = allowed, values.contains(value) else { return "\(path) isn't one of the allowed values." }
+    }
     switch (rules["type"], value) {
     case ("object", .object(let fields)):
         guard case .object(let properties)? = rules["properties"] else { return "\(path) can't be checked." }
@@ -116,7 +119,6 @@ private func schemaProblem(_ value: JSONValue, _ schema: JSONValue, at path: Str
         }
         return nil
     case ("string", .string):
-        if case .array(let allowed)? = rules["enum"], !allowed.contains(value) { return "\(path) isn't one of the allowed values." }
         return nil
     case ("integer", .number(let number)):
         guard number == number.rounded() else { return "\(path) must be a whole number." }

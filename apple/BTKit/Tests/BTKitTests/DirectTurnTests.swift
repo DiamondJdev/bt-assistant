@@ -35,6 +35,7 @@ final class FakeHub {
     /// Every `library` request, and what a ticket says of the library.
     var opened: [[String: JSONValue]] = []
     var library: JSONValue?
+    var titles: JSONValue?
     /// Answers to `sync`, in order. Once they run out, there is nothing new.
     var pages: [JSONValue] = []
     var syncs: [JSONValue] = []
@@ -211,7 +212,7 @@ final class FakeHub {
     }
 
     private func ticket(_ row: Row) -> [String: JSONValue] {
-        row.ticket.merging(["type": "ticket", "state": .string(row.state), "actions": actions.map(JSONValue.array) ?? .null, "library": library ?? .null]) { $1 }
+        row.ticket.merging(["type": "ticket", "state": .string(row.state), "actions": actions.map(JSONValue.array) ?? .null, "library": library ?? .null, "titles": titles ?? .null]) { $1 }
     }
 
     private func receipt(_ id: String) -> [String: JSONValue] {
@@ -668,11 +669,15 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     @Test func aDeadReferenceIsRetriedOnceWithoutIt() async throws {
         let turns = try await setup.connected()
         _ = try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        hub.library = "coffee: black"
+        hub.titles = "desk: oak"
         let dead = FakeRuntime.ended(["status": "failed", "code": "resume_failed", "text": "", "native_ref": .null])
         provider.scripts = [[dead], [FakeRuntime.ended(["native_ref": "native-2"])]]
         #expect(try await turns.send(sessionID: "s-1", revision: 2, choice: setup.claude, text: "Again").status == "completed")
         #expect(provider.starts == 3 && provider.bodies[2]["resume_ref"] == .null && provider.bodies[2]["seen_revision"] == 0)
         #expect(hub.count("begin") == 2 && hub.count("finish") == 2)
+        // The titles go to each new session once.
+        #expect(provider.bodies[1]["library"] == "coffee: black" && provider.bodies[2]["library"] == "coffee: black desk: oak")
 
         provider.scripts = [[dead], [dead]]
         #expect(try await turns.send(sessionID: "s-1", revision: 4, choice: setup.claude, text: "More").status == "failed")
@@ -701,6 +706,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         let fact: JSONValue = ["name": "tea", "description": "Drinks tea.", "body": "Green.", "type": "user"]
         var saved: [[String: JSONValue]] = []
         hub.library = "coffee: black"
+        hub.titles = "desk: oak"
         hub.onCommand = { saved.append($0); return ["type": "command_receipt", "request_id": $0["request_id"]!, "name": "save_memory", "result": ["memory_id": "tea"]] }
         provider.scripts = [[
             call("c1", "memory_search", ["query": "coffee"]), call("c2", "load_skill", [:]), call("c3", "memory_write", fact),
@@ -709,7 +715,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         provider.hold = true
         let sending = Task { try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi") }
         try await eventually { provider.answers.count == 4 }
-        #expect(provider.bodies.first?["library"] == "coffee: black")
+        #expect(provider.bodies.first?["library"] == "coffee: black desk: oak")
         #expect(provider.answers["c1"] == "true opened memory_search" && provider.answers["c2"] == "true opened load_skill")
         #expect(hub.opened.first?["args"] == ["query": "coffee"] && hub.opened.first?["turn_id"] == "turn-1")
         #expect(provider.answers["c3"] == "true Saved as tea." && provider.answers["c4"]?.hasPrefix("false") == true)

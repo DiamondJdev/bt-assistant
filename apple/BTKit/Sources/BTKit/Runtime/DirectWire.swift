@@ -82,9 +82,11 @@ struct DirectTicket: Decodable, Equatable, Sendable {
     let actions: [JSONValue]?
     /// Memories and skills for this message, for the runtime to pass on. Nil from an older server.
     let library: String?
+    /// The titles of all memories, for a new provider session.
+    let titles: String?
 
     private enum CodingKeys: String, CodingKey {
-        case turnID = "turn_id", sessionID = "session_id", branchID = "branch_id", revision, history, actions, library
+        case turnID = "turn_id", sessionID = "session_id", branchID = "branch_id", revision, history, actions, library, titles
         case resumeRef = "resume_ref", seenRevision = "seen_revision"
     }
 }
