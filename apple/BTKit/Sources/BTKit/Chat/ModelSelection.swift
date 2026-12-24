@@ -61,12 +61,31 @@ struct SwitchOffer: Equatable {
     let to: String
     /// The message that got no answer.
     let text: String
+    var files: [ChatFile] = []
     /// Why `to` can't take it now.
     let problem: String?
 }
 
 extension ChatModel {
     static let directProviders = ["claude", "codex"]
+
+    /// Switches the conversation's provider from the next message on.
+    public func choose(_ key: String) {
+        picked = key
+    }
+
+    /// The model for the next message, and for new conversations from now on.
+    func pick(_ choice: ModelChoice) {
+        picked = choice.provider
+        selection.provider = choice.provider
+        selection.models[choice.provider] = choice
+        selection.save(defaults)
+    }
+
+    func toggleFavorite(_ id: String) {
+        if selection.favorites.contains(id) { selection.favorites.removeAll { $0 == id } } else { selection.favorites.append(id) }
+        selection.save(defaults)
+    }
 
     /// Both subscriptions, in server order, for the composer switch; nil when there is nothing to switch.
     public var switchOptions: [ProviderStatus]? {
@@ -105,8 +124,11 @@ extension ChatModel {
     }
 
     /// Exactly what the next message asks for, and what the composer shows. Nil until the models are known.
-    var choice: ModelChoice? {
-        let key = answering, kept = selection.models[key]
+    var choice: ModelChoice? { choice(from: answering) }
+
+    /// What `key` would be asked for.
+    private func choice(from key: String) -> ModelChoice? {
+        let kept = selection.models[key]
         guard let models = models(of: key).value else { return kept }
         guard let kept, let model = models.first(where: { $0.id == kept.model }) else {
             return models.first(where: \.isDefault).map { ModelChoice(provider: key, model: $0.id) }
@@ -146,18 +168,18 @@ extension ChatModel {
         guard let limited, let other = Self.directProviders.first(where: { $0 != limited.provider }) else { return nil }
         let name = BTLive.providerName(other) ?? other
         let problem: String? = switch runtimes[other] {
-        case .available(let report)? where report.status.status == "ready": nil
+        case .available(let report)? where report.status.status == "ready": imageProblem(limited.files, for: choice(from: other))
         case .available(let report)?: BTLive.optionLabel(report.status, now: Date(), calendar: .current)
         default: "\(name) isn't answering on this Mac."
         }
-        return SwitchOffer(from: limited.provider, to: other, text: limited.text, problem: problem)
+        return SwitchOffer(from: limited.provider, to: other, text: limited.text, files: limited.files, problem: problem)
     }
 
     /// Asks the other provider the same thing, once.
     func acceptSwitch() async {
         guard let offer = switchOffer, offer.problem == nil, !isSending else { return }
         choose(offer.to)
-        await send(offer.text)
+        await send(offer.text, files: offer.files)
     }
 }
 

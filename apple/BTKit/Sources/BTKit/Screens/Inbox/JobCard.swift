@@ -103,6 +103,8 @@ extension ChatModel {
     func delegationProblem(_ inbox: InboxModel) -> String? {
         if draft.allSatisfy(\.isWhitespace) { return "Write what Firefly should do, then send it here." }
         if editing != nil { return "Finish editing the message first." }
+        // A job reads the files of the messages before it.
+        if !draftFiles.isEmpty { return "Send the files in a message first. Firefly can read them after that." }
         if isSending { return "BT is still answering." }
         if selectedSessionID != nil {
             if turns.isEmpty { return "Loading this conversation…" }

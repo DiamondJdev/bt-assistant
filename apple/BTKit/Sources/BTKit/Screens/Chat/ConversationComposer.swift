@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// The message box on Home and in Chat, and for Inbox replies later: only text, Attach and Send.
+/// The message box on Home, in Chat and for Inbox replies: only the message, Attach and Send.
 struct ConversationComposer: View {
     @Binding var text: String
+    /// Whose draft takes the files. Nil on Home, where the message isn't Chat's yet.
+    var chat: ChatModel?
     var placeholder = "Message BT…"
     /// Why nothing can be sent now. The text stays.
     var problem: String?
@@ -14,32 +16,35 @@ struct ConversationComposer: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField(placeholder, text: $text, axis: .vertical)
-                .textFieldStyle(.plain)
-                .mac11(.read)
-                .lineLimit(1...8)
-                .focused($focused)
-                .onSubmit(send)
-                .accessibilityLabel("Message BT")
-                .frame(minHeight: 30)
-            Button {} label: { Image(systemName: "paperclip") }
-                .buttonStyle(.mac11(.ghost))
-                .disabled(true)
-                .help("Attaching files isn't available yet")
-                .accessibilityLabel("Attach, not available yet")
-            if let stop {
-                Button("Stop", action: stop).buttonStyle(.mac11(.secondary))
+        VStack(alignment: .leading, spacing: 8) {
+            if let chat { ComposerFileRow(chat: chat) }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(placeholder, text: $text, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .mac11(.read)
+                    .lineLimit(1...8)
+                    .focused($focused)
+                    .onSubmit(send)
+                    .accessibilityLabel("Message BT")
+                    .frame(minHeight: 30)
+                AttachButton(chat: chat)
+                if let stop {
+                    Button("Stop", action: stop).buttonStyle(.mac11(.secondary))
+                }
+                Button(action: send) { Image(systemName: "arrow.up") }
+                    .buttonStyle(.mac11(.primary))
+                    .disabled(problem != nil || text.allSatisfy(\.isWhitespace))
+                    .help(problem ?? "Send")
+                    .accessibilityLabel("Send")
             }
-            Button(action: send) { Image(systemName: "arrow.up") }
-                .buttonStyle(.mac11(.primary))
-                .disabled(problem != nil || text.allSatisfy(\.isWhitespace))
-                .help(problem ?? "Send")
-                .accessibilityLabel("Send")
+            if let problem = chat?.attachProblem ?? chat?.filesProblem {
+                Text(problem).mac11(.small).foregroundStyle(.mac11(chat?.attachProblem == nil ? .muted : .warn)).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(12)
         .background(.mac11(.panel), in: shape)
         .overlay(shape.strokeBorder(.mac11(.edge)))
+        .modifier(TakesFiles(chat: chat, isFocused: focused))
         .task(id: focusID) { if focusID != nil { focused = true } }
     }
 }
@@ -61,6 +66,12 @@ struct ComposerTray: View {
             }
             Spacer(minLength: 8)
             if let inbox { SendToFireflyButton(inbox: inbox, chat: chat) }
+            if chat.offersCompaction {
+                Button { Task { await chat.compact() } } label: { Label("Compact", systemImage: "arrow.down.right.and.arrow.up.left") }
+                    .buttonStyle(.mac11(.ghost))
+                    .disabled(chat.isSending)
+                    .help("Have \(BTLive.providerName(chat.answering) ?? chat.answering) work from a summary of this conversation. Every message stays here.")
+            }
             // Neither CLI says how much of the window is used, so there is no ring to fill.
             Text(chat.chosenModel?.context.map { "\($0 / 1000)k context" } ?? "Context not reported")
                 .mac11(.meta)

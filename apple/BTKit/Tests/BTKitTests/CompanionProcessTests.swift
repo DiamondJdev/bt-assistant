@@ -38,7 +38,7 @@ private let sayReady = "echo '\(ready)'; "
         let data = try Data(contentsOf: URL(fileURLWithPath: root + "/server/tests/fixtures/companion/v1.json"))
         let fixture = try JSONDecoder().decode(Fixture.self, from: data)
         #expect(fixture.exchanges[2].receive == [RuntimeFrame(.ended, id: "t1", body: ["status": "failed", "code": "invalid"])])
-        #expect(fixture.later.map(\.type) == [.delta, .toolRequest, .toolResult])
+        #expect(fixture.later.map(\.type) == [.delta, .activity, .activity, .activity, .toolRequest, .toolResult])
         let raw = try JSONDecoder().decode([String: JSONValue].self, from: data)
         #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(fixture.later)) == raw["later"])
     }
@@ -248,6 +248,25 @@ private let sayReady = "echo '\(ready)'; "
             #expect(frames.filter { $0.type == .ended }.count == 1)
             #expect(frames.first == RuntimeFrame(.status, id: "s", body: ["active": .array([])]))
         }
+    }
+
+    /// Both sides have to mean the same folder, which neither side's own tests can show.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["BT_COMPANION_DIR"] != nil))
+    @MainActor func theRuntimeReadsFilesWhereTheAppStagesThem() async throws {
+        let source = try #require(ProcessInfo.processInfo.environment["BT_COMPANION_DIR"])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let service = CompanionService(process: CompanionProcess(launcher: URL(fileURLWithPath: source + "/bin/python3")), profile: profile)
+        let staged = await ComposerFiles(root: profile.root) { "p" }.stage([.data(Data("Hi".utf8), name: "notes.txt")])
+        let path = try #require(staged.files.first?.url(in: profile.root)).path
+        do {
+            _ = try await service.fit(["provider": "claude", "text": "Look", "tools": [], "attachments": [
+                ["name": "notes.txt", "media_type": "text/plain", "path": .string(path)],
+            ]])
+        } catch let failure as CompanionService.Failure {
+            // This Mac may have no signed-in Claude. That's asked only after the file was read.
+            #expect(["auth", "unavailable"].contains(failure.code))
+        }
+        await service.stop()
     }
 }
 #endif

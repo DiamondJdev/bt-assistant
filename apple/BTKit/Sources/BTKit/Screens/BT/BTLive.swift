@@ -67,6 +67,7 @@ enum BTLive {
         return switch outcome.code {
         case "auth": "\(name) is signed out on this Mac. \(provider == "claude" ? "Run `claude auth login` in Terminal." : "Sign in from BT's settings.")"
         case "usage_limit": BTFormat.usageLimit("\(name)'s usage limit was reached.", resetAt: outcome.resetAt, now: now, calendar: calendar)
+        case "attachment_missing", "unsupported_attachment", "attachments_too_large": "\(name) couldn't be given the files on this message."
         case "unsupported_model", "unsupported_effort": "\(name) no longer offers that model."
         default: "\(name) stopped before it finished. Try again."
         }

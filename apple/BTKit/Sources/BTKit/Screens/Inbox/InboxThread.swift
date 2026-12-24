@@ -71,8 +71,8 @@ struct InboxThread: View {
             }
             VStack(spacing: 0) {
                 ConversationComposer(
-                    text: Bindable(chat).draft, placeholder: "Reply to BT…",
-                    problem: chat.isSending ? "BT is still answering." : chat.selectedSessionID == pitchID ? nil : "Loading this conversation…",
+                    text: Bindable(chat).draft, chat: chat, placeholder: "Reply to BT…",
+                    problem: chat.isSending ? "BT is still answering." : chat.selectedSessionID == pitchID ? chat.filesProblem : "Loading this conversation…",
                     focusID: pitchID, stop: chat.canStop ? { Task { await chat.stop() } } : nil, send: send
                 )
                 ComposerTray(chat: chat, router: router)
@@ -94,27 +94,29 @@ final class InboxVisit {
     private let chat: ChatModel
     private let pitchID: String
     private let before: String?
-    private let draft: String
+    private let draft: ChatDraft
 
     init(chat: ChatModel, pitchID: String) {
         (self.chat, self.pitchID) = (chat, pitchID)
-        (before, draft) = (chat.selectedSessionID, chat.draft)
+        (before, draft) = (chat.selectedSessionID, chat.currentDraft)
     }
 
     func begin() async {
         guard before != pitchID else { return }
-        chat.draft = ""
+        chat.draftBeforeVisit = draft
+        chat.currentDraft = ChatDraft()
         await chat.select(pitchID)
     }
 
     /// Without a reply the pitch isn't a chat yet, so Chat goes back to what it was showing.
     func end() async {
+        chat.draftBeforeVisit = nil  // first, or it's saved twice when it goes back in the box
         guard before != pitchID, chat.selectedSessionID == pitchID else { return }
         if chat.isSending || chat.turns.contains(where: { $0.role == "user" }) {
-            if chat.draft.isEmpty { chat.draft = draft }
+            chat.currentDraft = chat.currentDraft.joined(with: draft)
             return
         }
-        chat.draft = draft
+        chat.currentDraft = draft
         await chat.select(before)
     }
 }

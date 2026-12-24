@@ -17,6 +17,7 @@ struct PendingTurn: Codable, Equatable, Sendable {
     let revision: Int
     let choice: ModelChoice
     let text: String
+    var files: [ChatFile] = []
     /// Saved before the model starts: from here on, no recovery may start it again.
     var reserved: Reserved?
     /// Saved before it's sent, and only ever sent as it is here.
@@ -33,7 +34,10 @@ extension PendingTurn {
             branchID: try values.decodeIfPresent(String.self, forKey: .branchID) ?? DirectRequest.mainBranch,
             fork: try values.decodeIfPresent(DirectFork.self, forKey: .fork),
             revision: try values.decode(Int.self, forKey: .revision), choice: try values.decode(ModelChoice.self, forKey: .choice),
-            text: try values.decode(String.self, forKey: .text), reserved: try values.decodeIfPresent(Reserved.self, forKey: .reserved),
+            text: try values.decode(String.self, forKey: .text),
+            // Missing from a record saved before attachments.
+            files: try values.decodeIfPresent([ChatFile].self, forKey: .files) ?? [],
+            reserved: try values.decodeIfPresent(Reserved.self, forKey: .reserved),
             result: try values.decodeIfPresent(Result.self, forKey: .result)
         )
     }

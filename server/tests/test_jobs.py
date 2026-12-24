@@ -1,6 +1,7 @@
 """Delegated jobs, on disposable data and fake providers."""
 
 import asyncio
+import hashlib
 import json
 import sqlite3
 import time
@@ -25,7 +26,7 @@ from bt.llm.status import ProviderStatus
 from bt.llm.tokens import TOKENS, Caller
 from bt.tools import registry
 from bt.tools.registry import ToolSpec
-from bt.transcript import actions, changes, jobs
+from bt.transcript import actions, attachments, changes, jobs
 from bt.transcript.commands import Commands
 from bt.transcript.direct import DirectError, DirectTurns, Fork
 from bt.transcript.store import TranscriptStore
@@ -99,6 +100,30 @@ async def test_a_job_can_open_the_conversation_it_belongs_to(path, ledger):
 		assert (listed['id'], listed['label'], listed['provider']) == (made['session_id'], 'Research the interviews', 'claude')
 		with rig.store.transaction() as conn:
 			assert f"{made['session_id']}/main" in [e['id'] for e in changes.page(conn, '', 0).entries if e['kind'] == 'branch']
+
+
+def attach(store, sid, turn, name, media_type, data):
+	digest = hashlib.sha256(data).hexdigest()
+	attachments.write(store.attachments / digest, data)
+	with store.transaction() as conn:
+		conn.execute("INSERT INTO attachments VALUES (?, 'mac', ?, ?, ?, ?, ?, 'ready', 1, 0)", (name, sid, name, media_type, len(data), digest))
+		conn.execute('INSERT INTO turn_attachments VALUES (?, ?, 0)', (turn, name))
+
+
+@sync
+async def test_a_job_reads_the_files_of_the_messages_before_it(path, ledger):
+	async with Rig(path, ledger, claude=[reply('Read.')]) as rig:
+		sid = rig.chat('Notes', 'Thanks', 'Later')
+		first, _, later = [t.id for t in rig.store.history(sid)]
+		attach(rig.store, sid, first, 'big.txt', 'text/plain', b'x' * 600_000)
+		attach(rig.store, sid, first, 'notes.txt', 'text/plain', b'marmalade')
+		attach(rig.store, sid, first, 'circle.png', 'image/png', b'png')
+		attach(rig.store, sid, later, 'later.txt', 'text/plain', b'SECRET')
+		await rig.reaches(rig.delegate(sid, turn=first), 'completed')
+		[turn] = rig.providers['claude'].turns
+		assert [f.name for f in turn.files] == ['notes.txt'] and turn.files[0].data == b'marmalade'
+		# What it can't open is named, so it can say so instead of guessing.
+		assert 'big.txt, circle.png' in turn.note and 'later.txt' not in turn.note + turn.preamble
 
 
 @pytest.mark.parametrize('change', [

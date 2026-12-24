@@ -1,6 +1,6 @@
 {
   "about": "Every frame of /runtime/v1/ws, in one conversation. The server and Swift tests both read this file. Server ids are fixed here and random in real use. The \"example\" command exists only in tests.",
-  "ids": ["session-1", "turn-1", "reply-1", "turn-2", "branch-2", "turn-3"],
+  "ids": ["session-1", "turn-1", "reply-1", "turn-2", "refused", "branch-2", "turn-3"],
   "exchanges": [
     {
       "name": "hello",
@@ -56,13 +56,14 @@
           "revision": 1, "provider": "claude", "profile_id": "mac-dev-1", "state": "completed",
           "history": [{"role": "user", "text": "Hello"}], "resume_ref": null, "seen_revision": 0, "actions": []
         },
-        "receipt": {"turn_id": "turn-1", "session_id": "session-1", "branch_id": "main", "status": "completed", "revision": 2, "reply_id": "reply-1"}, "actions": []
+        "receipt": {"turn_id": "turn-1", "session_id": "session-1", "branch_id": "main", "status": "completed", "revision": 2, "reply_id": "reply-1"},
+        "actions": [], "resume_refs": {"claude": "native-1"}
       }
     },
     {
       "name": "status of a conversation",
       "send": {"v": 2, "type": "status", "session_id": "session-1"},
-      "receive": {"v": 2, "type": "status", "session_id": "session-1", "branch_id": "main", "revision": 3, "ticket": null, "receipt": null, "actions": []}
+      "receive": {"v": 2, "type": "status", "session_id": "session-1", "branch_id": "main", "revision": 3, "ticket": null, "receipt": null, "actions": [], "resume_refs": {"claude": "native-1"}}
     },
     {
       "name": "unknown request",
@@ -73,6 +74,11 @@
       "name": "unknown branch",
       "send": {"v": 2, "type": "begin", "session_id": "session-1", "branch_id": "other", "request_id": "req-5", "revision": 3, "provider": "claude", "text": "Where?"},
       "receive": {"v": 2, "type": "error", "code": "not_found", "message": "Branch not found.", "request_id": "req-5", "turn_id": null, "revision": null}
+    },
+    {
+      "name": "begin with a file that isn't there",
+      "send": {"v": 2, "type": "begin", "session_id": "session-1", "branch_id": "main", "request_id": "req-7", "revision": 3, "provider": "claude", "text": "Look", "attachment_ids": ["file-1"]},
+      "receive": {"v": 2, "type": "error", "code": "attachment_missing", "message": "A file on this message isn't on the server. Upload it again.", "request_id": "req-7", "turn_id": null, "revision": null}
     },
     {
       "name": "begin a branch",
@@ -98,7 +104,7 @@
           "revision": 1, "provider": "claude", "profile_id": "mac-dev-1", "state": "running",
           "history": [{"role": "user", "text": "Hello again"}], "resume_ref": null, "seen_revision": 0, "actions": []
         },
-        "receipt": null, "actions": []
+        "receipt": null, "actions": [], "resume_refs": {"claude": "native-1"}
       }
     },
     {

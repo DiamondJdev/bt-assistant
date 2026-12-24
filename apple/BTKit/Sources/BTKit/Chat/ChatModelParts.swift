@@ -11,6 +11,17 @@ struct SentTurn {
     var hasArrived = false
 }
 
+/// A tool call waiting for the owner, shown as a card in the chat pane.
+public struct ToolApproval: Identifiable, Equatable {
+    /// The server's call id.
+    public let id: String
+    public let toolName: String
+    /// The tool's description, which names it in plain words.
+    public let summary: String
+    /// Sorted `key: value` lines.
+    public let arguments: [String]
+}
+
 struct WaitingCall {
     let module: any ToolModule
     let name: String
@@ -33,10 +44,41 @@ func argumentLines(_ args: JSONValue) -> [String] {
 }
 
 extension ChatModel {
+    /// Whether a message on screen has reached Firefly yet. Nil once it has.
+    func deliveryNote(_ turnID: String) -> String? {
+        if unsettled?.turnID == turnID { return "Checking whether this arrived…" }
+        return sent?.turnID == turnID && sent?.hasArrived == false ? "Sending…" : nil
+    }
+
     /// Turns on this Mac may only read, so a request to change a roadmap would go nowhere. Says so in the chat.
     func canChangeRoadmaps(orSay message: String) -> Bool {
         guard direct != nil else { return true }
         errorMessage = message
         return false
+    }
+}
+
+extension ChatModel {
+    var isCompacting: Bool { compacting != nil }
+
+    /// Whether the provider that answers here says it can shorten its own copy of the conversation.
+    var offersCompaction: Bool {
+        direct != nil && selectedSessionID != nil && capabilities(of: answering)?.controls.compaction == .supported
+            && turns.contains { $0.role == "bt" && $0.compute == answering }
+    }
+
+    /// Asks the provider to shorten what it keeps of this conversation. Every message stays here and on the server.
+    func compact() async {
+        guard let direct, let sessionID = selectedSessionID, let choice, !isSending else { return }
+        compacting = (sessionID, choice.provider)
+        defer { compacting = nil }
+        (errorMessage, notice) = (nil, nil)
+        let shown = view
+        do {
+            try await direct.compact(sessionID: sessionID, branchID: branchID, choice: choice)
+            if view == shown { notice = "\(BTLive.providerName(choice.provider) ?? choice.provider) now works from a summary of this conversation. Every message is still here." }
+        } catch {
+            if view == shown { errorMessage = error.localizedDescription }
+        }
     }
 }
