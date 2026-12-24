@@ -37,15 +37,31 @@ struct ConversationComposer: View {
                     .help(problem ?? "Send")
                     .accessibilityLabel("Send")
             }
-            if let problem = chat?.attachProblem ?? chat?.filesProblem {
-                Text(problem).mac11(.small).foregroundStyle(.mac11(chat?.attachProblem == nil ? .muted : .warn)).fixedSize(horizontal: false, vertical: true)
-            }
+            if let chat { FilesProblem(chat: chat) }
         }
         .padding(12)
         .background(.mac11(.panel), in: shape)
         .overlay(shape.strokeBorder(.mac11(.edge)))
         .modifier(TakesFiles(chat: chat, isFocused: focused))
-        .task(id: focusID) { if focusID != nil { focused = true } }
+        .takesKeyboard($focused, id: focusID)
+    }
+}
+
+extension View {
+    /// Gives a field the keyboard when it appears and whenever `id` changes. Nil leaves the keyboard alone.
+    func takesKeyboard(_ focused: FocusState<Bool>.Binding, id: String?) -> some View {
+        task(id: id) {
+            guard id != nil else { return }
+            focused.wrappedValue = true
+            // When it takes the place of a field in use, macOS hands the keyboard to the next field only after this. Ask again.
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            focused.wrappedValue = true
+            // It selects all of its text then, and one key would replace a whole message.
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled, focused.wrappedValue else { return }
+            (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
+        }
     }
 }
 

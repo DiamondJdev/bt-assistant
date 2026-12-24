@@ -106,6 +106,36 @@ import Testing
         #expect(temporary.turns.isEmpty && temporary.draft == "Hi" && temporary.errorMessage == "Too large.")
     }
 
+    /// Nothing is saved, so there are no versions: the old message, its reply and everything after are gone.
+    @Test func anEditReplacesWhatCameAfter() async throws {
+        let (temporary, _) = try await opened()
+        await send("Hi", in: temporary)
+        await send("More", in: temporary)
+        temporary.draft = "half a thought"
+        temporary.edit(temporary.turns[0])
+        #expect(temporary.edited == "Hi" && !temporary.canSendEdit)
+        temporary.edited = "Better"
+        await temporary.askAgain(temporary.turns[1])  // would take the message being edited away
+        #expect(temporary.turns.count == 4 && temporary.editing != nil && provider.starts == 2)
+        await temporary.sendEdit()
+        #expect(temporary.turns.map(\.text) == ["Better", "Hello!"] && temporary.editing == nil && temporary.draft == "half a thought")
+        #expect(provider.bodies.last?["revision"] == 1)
+        await temporary.askAgain(temporary.turns[1])
+        #expect(temporary.turns.map(\.text) == ["Better", "Hello!"] && provider.starts == 4)
+    }
+
+    @Test func anEditThatFailsBringsEverythingBack() async throws {
+        let (temporary, _) = try await opened()
+        await send("Hi", in: temporary)
+        await send("More", in: temporary)
+        provider.scripts = [[FakeRuntime.ended(["status": "failed", "text": "", "code": "too_large", "message": "Too large."])]]
+        temporary.edit(temporary.turns[0])
+        temporary.edited = "Better"
+        await temporary.sendEdit()
+        #expect(temporary.turns.map(\.text) == ["Hi", "Hello!", "More", "Hello!"] && temporary.errorMessage == "Too large.")
+        #expect(temporary.editing?.id == temporary.turns[0].id && temporary.edited == "Better" && temporary.draft.isEmpty)
+    }
+
     /// A runtime that died couldn't remove its own files, so the app does.
     @Test func aRuntimeCrashLeavesNoFiles() async throws {
         let (temporary, _) = try await opened()

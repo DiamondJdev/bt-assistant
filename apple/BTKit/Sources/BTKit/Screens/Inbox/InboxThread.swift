@@ -91,6 +91,7 @@ final class InboxVisit {
 
     init(chat: ChatModel, pitchID: String) {
         (self.chat, self.pitchID) = (chat, pitchID)
+        chat.leaveEdit()
         (before, draft) = (chat.selectedSessionID, chat.currentDraft)
     }
 

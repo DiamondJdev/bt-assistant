@@ -47,6 +47,10 @@ Paths below are relative to `server/`.
 | `bt/client/`, `bt/devui/` | Browser client and developer dashboard |
 | `bt/personality/` | Personality text in `SOUL.md`; system prompt loading and the voice and text output rules in `system_prompt.py` |
 
+## Before a pull request
+
+Use the change in BT Dev as the owner would, with a test server and real provider turns, before you propose a pull request. Find the feature without being told where it is, follow up in the same thread, restart in the middle, and compare screenshots with `design/mac-11/` and the plan. Passing tests, a review and a clean build don't count as this. List what you tried, and what you didn't, in the test plan.
+
 ## Learned mistakes/behaviors
 
 Keep this section updated with mistakes you've made or behaviors that future agents will find useful when working in this proejct
@@ -87,6 +91,7 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - A `Task {}` body runs later, so check state inside it, not before it. `await Task.yield()` and `await task.value` leave the main actor, so in tests they don't fix the order of main-actor work.
 - Mac 11's variable font has no bold for `Text` to find, so Markdown bold draws as regular. Set the font on those runs, as `ChatBubble.markdown` does.
 - `swift build` stamps a binary as linked against SDK 14.0, so SwiftUI keeps its old window behavior (closing Settings doesn't call `onDisappear`). Xcode builds call it and keep the view's `@State`. To check window behavior in a scratch app, link with `-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker <SDK version>`.
+- A field that replaces the one in use loses the keyboard to the next field about 50 ms after it appears, and macOS selects all its text. Use `takesKeyboard`, which asks again and puts the caret at the end.
 - Never put `accessibilityLabel` on a `Text` with `textSelection`: reading it recursed until BT crashed. Label a container with `.accessibilityElement(children: .contain)`.
 - `SMAppService.mainApp.status` is `.notFound`, not `.notRegistered`, until an app is first registered. Registering still works.
 - Change chat Markdown in `InlineMarkdown` by asking Foundation's parser where the styles are, not with regexes that guess. In inline mode its source positions are UTF-8 bytes on line 1, counted after CRLF becomes LF, and a link's text comes back as one run with no styles.

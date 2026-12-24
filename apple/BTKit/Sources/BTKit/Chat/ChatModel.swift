@@ -792,6 +792,7 @@ public final class ChatModel {
     private func put(_ history: [ChatTurn]) {
         turns = history
         branchID = history.last?.branchID ?? branchID
+        if let editing, !history.contains(where: { $0.id == editing.id }) { leaveEdit() }
     }
 
     #if BT_DIAGNOSTICS

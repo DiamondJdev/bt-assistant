@@ -19,6 +19,7 @@ struct TemporaryChatPane: View {
                     .onChange(of: [temporary.turns.last?.id, temporary.streamingText, temporary.errorMessage]) {
                         proxy.scrollTo("bottom", anchor: .bottom)
                     }
+                    .onChange(of: temporary.editing?.id) { if let id = temporary.editing?.id { proxy.scrollTo(id) } }
             }
             .frame(maxHeight: .infinity)
             composer
@@ -32,12 +33,16 @@ struct TemporaryChatPane: View {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
-            ConversationComposer(
-                text: $temporary.draft, placeholder: "Message BT, without saving…",
-                problem: temporary.problem ?? (temporary.isSending ? "BT is still answering." : nil), focusID: "temporary",
-                stop: temporary.isSending ? { Task { await temporary.stop() } } : nil,
-                send: { Task { await temporary.send() } }
-            )
+            if temporary.editing != nil {
+                WaitingDraft(text: temporary.draft)
+            } else {
+                ConversationComposer(
+                    text: $temporary.draft, placeholder: "Message BT, without saving…",
+                    problem: temporary.problem ?? (temporary.isSending ? "BT is still answering." : nil), focusID: "temporary",
+                    stop: temporary.isSending ? { Task { await temporary.stop() } } : nil,
+                    send: { Task { await temporary.send() } }
+                )
+            }
             ComposerTray(chat: chat, router: router, temporary: temporary)
         }
         .padding(.horizontal, 32)
@@ -58,7 +63,14 @@ struct TemporaryThread: View {
                 if let time = ChatText.timeLabel(before: index, in: turns, now: store.now, calendar: store.calendar) {
                     Text(time).mac11(.small).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity)
                 }
-                ChatBubble(text: turn.text, isOwner: turn.role == "user", note: nil)
+                if turn.id == temporary.editing?.id {
+                    editor
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ChatBubble(text: turn.text, isOwner: turn.role == "user", note: nil)
+                        actions(turn)
+                    }
+                }
             }
             if let text = temporary.streamingText {
                 let shows = ChatText.hasSomethingToShow(text)
@@ -71,6 +83,25 @@ struct TemporaryThread: View {
         .padding(.horizontal, 32)
         .padding(.vertical, 24)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var editor: some View {
+        MessageEditor(
+            text: Bindable(temporary).edited,
+            note: "Sending this edit replaces the reply and removes later messages from this chat.",
+            details: "A temporary chat isn't saved, so it keeps no older versions. The old message and everything after it can't be brought back.",
+            problem: temporary.isSending ? "BT is still answering." : temporary.canSendEdit ? nil : MessageEditor.unchanged,
+            cancel: temporary.cancelEdit, send: { Task { await temporary.sendEdit() } }
+        )
+    }
+
+    /// As in a saved chat, without versions and copies.
+    private func actions(_ turn: ChatTurn) -> some View {
+        HStack(spacing: 0) {
+            if turn.role == "user" { TurnAction("Edit", icon: "pencil", isOff: !temporary.canAct) { temporary.edit(turn) } }
+            TurnAction("Ask again", icon: "arrow.clockwise", isOff: !temporary.canAct) { Task { await temporary.askAgain(turn) } }
+        }
+        .frame(maxWidth: .infinity, alignment: turn.role == "user" ? .trailing : .leading)
     }
 
     @ViewBuilder private var about: some View {

@@ -12,34 +12,26 @@ struct ChatTurnActions: View {
             HStack(spacing: 0) {
                 if let pages = VersionPages(turn.alternatives ?? [], showing: branch) { pager(pages) }
                 if turn.role == "user" {
-                    action("Edit", icon: "pencil", isOff: !canReplace) { chat.edit(turn) }
+                    TurnAction("Edit", icon: "pencil", isOff: !canReplace) { chat.edit(turn) }
                 }
                 if chat.question(for: turn) != nil {
-                    action("Ask again", icon: "arrow.clockwise", isOff: !canReplace) { Task { await chat.askAgain(turn) } }
+                    TurnAction("Ask again", icon: "arrow.clockwise", isOff: !canReplace) { Task { await chat.askAgain(turn) } }
                 }
-                action("Copy up to here into a new chat", icon: "arrow.triangle.branch", isOff: chat.isCopying) { Task { await fork() } }
+                TurnAction("Copy up to here into a new chat", icon: "arrow.triangle.branch", isOff: chat.isCopying) { Task { await fork() } }
             }
             .frame(maxWidth: .infinity, alignment: turn.role == "user" ? .trailing : .leading)
         }
     }
 
-    private var canReplace: Bool { !chat.isSending && chat.question(for: turn).map(chat.canReplace) == true }
+    private var canReplace: Bool { !chat.isSending && chat.editing == nil && chat.question(for: turn).map(chat.canReplace) == true }
 
     private func pager(_ pages: VersionPages) -> some View {
         HStack(spacing: 0) {
-            action("Previous version", icon: "chevron.left", isOff: pages.previous == nil) { show(pages.previous) }
+            TurnAction("Previous version", icon: "chevron.left", isOff: pages.previous == nil) { show(pages.previous) }
             Text(pages.label).mac11(.small).foregroundStyle(.mac11(.muted)).monospacedDigit()
                 .accessibilityLabel("Version \(pages.label)")
-            action("Next version", icon: "chevron.right", isOff: pages.next == nil) { show(pages.next) }
+            TurnAction("Next version", icon: "chevron.right", isOff: pages.next == nil) { show(pages.next) }
         }
-    }
-
-    private func action(_ name: String, icon: String, isOff: Bool, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { Image(systemName: icon) }
-            .buttonStyle(.mac11(.ghost))
-            .disabled(isOff)
-            .help(name)
-            .accessibilityLabel(name)
     }
 
     private func show(_ branch: String?) {
@@ -50,6 +42,26 @@ struct ChatTurnActions: View {
     private func fork() async {
         guard let copy = await chat.fork(at: turn) else { return }
         router.open(.chat(sessionID: copy))
+    }
+}
+
+/// One quiet button under a message.
+struct TurnAction: View {
+    let name: String
+    let icon: String
+    let isOff: Bool
+    let run: () -> Void
+
+    init(_ name: String, icon: String, isOff: Bool, _ run: @escaping () -> Void) {
+        (self.name, self.icon, self.isOff, self.run) = (name, icon, isOff, run)
+    }
+
+    var body: some View {
+        Button(action: run) { Image(systemName: icon) }
+            .buttonStyle(.mac11(.ghost))
+            .disabled(isOff)
+            .help(name)
+            .accessibilityLabel(name)
     }
 }
 
