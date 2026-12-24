@@ -53,24 +53,32 @@ struct ConversationComposer: View {
 struct ComposerTray: View {
     let chat: ChatModel
     let router: Mac11Router
+    /// Set where the draft can go to Firefly instead.
+    var inbox: InboxModel?
+    /// Set for a temporary chat, which has its own pick and nothing to compact.
+    var temporary: TemporaryChat?
+
+    private var picks: any PicksModel { temporary ?? chat }
 
     var body: some View {
+        let model = chat.model(for: picks.choice)
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14, style: .continuous)
         HStack(spacing: 4) {
-            ModelChip(chat: chat, router: router)
-            if let model = chat.chosenModel, !model.efforts.isEmpty {
+            ModelChip(chat: chat, picks: picks, router: router)
+            if let model, !model.efforts.isEmpty {
                 Rectangle().fill(.mac11(.line)).frame(width: 1, height: 16).padding(.horizontal, 4)
-                EffortChip(chat: chat, model: model)
+                EffortChip(picks: picks, model: model)
             }
             Spacer(minLength: 8)
-            if chat.offersCompaction {
+            if let inbox { SendToFireflyButton(inbox: inbox, chat: chat) }
+            if temporary == nil, chat.offersCompaction {
                 Button { Task { await chat.compact() } } label: { Label("Compact", systemImage: "arrow.down.right.and.arrow.up.left") }
                     .buttonStyle(.mac11(.ghost))
                     .disabled(chat.isSending)
                     .help("Have \(BTLive.providerName(chat.answering) ?? chat.answering) work from a summary of this conversation. Every message stays here.")
             }
             // Neither CLI says how much of the window is used, so there is no ring to fill.
-            Text(chat.chosenModel?.context.map { "\($0 / 1000)k context" } ?? "Context not reported")
+            Text(model?.context.map { "\($0 / 1000)k context" } ?? "Context not reported")
                 .mac11(.meta)
                 .foregroundStyle(.mac11(.muted))
                 .lineLimit(1)
@@ -84,11 +92,11 @@ struct ComposerTray: View {
 }
 
 private struct EffortChip: View {
-    let chat: ChatModel
+    let picks: any PicksModel
     let model: RuntimeModel
 
     var body: some View {
-        let current = chat.choice?.effort
+        let current = picks.choice?.effort
         Menu {
             Picker("Reasoning", selection: Binding(get: { current }, set: pick)) {
                 Text(model.defaultEffort.map { "Model default (\(ChatText.effort($0)))" } ?? "Model default").tag(String?.none)
@@ -107,7 +115,7 @@ private struct EffortChip: View {
     }
 
     private func pick(_ effort: String?) {
-        guard let choice = chat.choice else { return }
-        chat.pick(ModelChoice(provider: choice.provider, model: choice.model, effort: effort))
+        guard let choice = picks.choice else { return }
+        picks.pick(ModelChoice(provider: choice.provider, model: choice.model, effort: effort))
     }
 }

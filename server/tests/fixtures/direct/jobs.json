@@ -20,7 +20,8 @@
    "name": "delegate",
    "result": {
     "job_id": "job-1",
-    "revision": 1
+    "revision": 1,
+    "session_id": "session-1"
    }
   }
  },

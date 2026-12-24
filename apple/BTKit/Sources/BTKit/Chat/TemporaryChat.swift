@@ -6,7 +6,7 @@ import OSLog
 /// tools, no context and no diagnostics. Closing it, or quitting BT, is the end of it.
 @MainActor
 @Observable
-public final class TemporaryChat {
+public final class TemporaryChat: PicksModel {
     private static let logger = Logger(subsystem: "BTKit", category: "Runtime")
 
     /// It exists until it's closed, also while another conversation is on screen.
@@ -87,7 +87,11 @@ public final class TemporaryChat {
         }.first
     }
 
-    func pick(model: String, of provider: String) { picked = ModelChoice(provider: provider, model: model) }
+    var answering: String { choice?.provider ?? "claude" }
+
+    func pick(_ choice: ModelChoice) { picked = choice }
+
+    func pick(model id: String, of provider: String) { picked = chat.chosen(id, of: provider, effort: choice?.effort) }
 
     // MARK: Turns
 

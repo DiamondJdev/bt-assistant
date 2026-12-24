@@ -1,15 +1,20 @@
 import SwiftUI
 
-/// A temporary chat in place of the thread. It looks different all the way down, so it's never taken for a saved one.
+/// A temporary chat in place of the thread, made of the same parts. Its title, its box and its row in the list say what it is.
 struct TemporaryChatPane: View {
     @Bindable var temporary: TemporaryChat
+    let store: AppStore
     let chat: ChatModel
+    let router: Mac11Router
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            ChatTitleBar(title: "Temporary chat", note: ["Not saved", ChatText.count(temporary.turns)].compactMap(\.self).joined(separator: " · ")) {
+                Button("Close and discard") { temporary.close() }.buttonStyle(.mac11(.ghost))
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+            }
             ScrollViewReader { proxy in
-                ScrollView { TemporaryThread(temporary: temporary) }
+                ScrollView { TemporaryThread(temporary: temporary, store: store) }
                     .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
                     .onChange(of: [temporary.turns.last?.id, temporary.streamingText, temporary.errorMessage]) {
                         proxy.scrollTo("bottom", anchor: .bottom)
@@ -19,19 +24,6 @@ struct TemporaryChatPane: View {
             composer
         }
         .task { await chat.loadLocalProviders() }
-    }
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "timer").foregroundStyle(.mac11(.muted)).accessibilityHidden(true)
-            Text("Temporary chat").mac11(.title).accessibilityAddTraits(.isHeader)
-            Text("Not saved").mac11(.meta).foregroundStyle(.mac11(.muted))
-            Spacer(minLength: 0)
-            Button("Close and discard") { temporary.close() }.buttonStyle(.mac11(.secondary))
-        }
-        .padding(.horizontal, 32)
-        .padding(.vertical, 16)
-        .overlay(alignment: .bottom) { DashedLine() }
     }
 
     private var composer: some View {
@@ -46,59 +38,34 @@ struct TemporaryChatPane: View {
                 stop: temporary.isSending ? { Task { await temporary.stop() } } : nil,
                 send: { Task { await temporary.send() } }
             )
-            HStack { modelMenu; Spacer() }.padding(.top, 4)
+            ComposerTray(chat: chat, router: router, temporary: temporary)
         }
         .padding(.horizontal, 32)
         .padding(.bottom, 16)
-    }
-
-    private var modelMenu: some View {
-        let choice = temporary.choice
-        let name = choice.map { choice in
-            chat.models(of: choice.provider).value?.first { $0.id == choice.model }?.name ?? choice.model
-        } ?? "No model"
-        return Menu {
-            ForEach(ChatModel.directProviders, id: \.self) { provider in
-                Section(BTLive.providerName(provider) ?? provider) {
-                    if let problem = temporary.problem(of: provider) {
-                        Text(problem)
-                    } else {
-                        ForEach(chat.models(of: provider).value ?? [], id: \.id) { model in
-                            Button(model.name) { temporary.pick(model: model.id, of: provider) }
-                        }
-                    }
-                }
-            }
-        } label: {
-            Text(name)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.mac11(.ghost))
-        .fixedSize()
-        .help("Choose a model for this chat")
-        .accessibilityLabel("Model, \(name)")
     }
 }
 
 /// Apart from its scroll view, so it can be drawn offscreen.
 struct TemporaryThread: View {
     let temporary: TemporaryChat
+    let store: AppStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            about
-            ForEach(temporary.turns) { ChatBubble(text: $0.text, isOwner: $0.role == "user", note: nil) }
-            if let text = temporary.streamingText {
-                if ChatText.hasSomethingToShow(text) {
-                    ChatBubble(text: text, isOwner: false, note: nil)
-                } else {
-                    Text("Thinking…").mac11(.meta).foregroundStyle(.mac11(.muted))
+            let turns = temporary.turns
+            if turns.isEmpty { about }
+            ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
+                if let time = ChatText.timeLabel(before: index, in: turns, now: store.now, calendar: store.calendar) {
+                    Text(time).mac11(.small).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity)
                 }
+                ChatBubble(text: turn.text, isOwner: turn.role == "user", note: nil)
             }
-            if let error = temporary.errorMessage {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .mac11(.body).foregroundStyle(.mac11(.warn)).fixedSize(horizontal: false, vertical: true)
+            if let text = temporary.streamingText {
+                let shows = ChatText.hasSomethingToShow(text)
+                ChatActivityView(steps: [], isThinking: !shows)
+                if shows { ChatBubble(text: text, isOwner: false, note: nil) }
             }
+            if let error = temporary.errorMessage { ChatProblem(text: error) {} }
             Color.clear.frame(height: 1).id("bottom")
         }
         .padding(.horizontal, 32)
@@ -106,32 +73,11 @@ struct TemporaryThread: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var about: some View {
-        let provider = temporary.choice.flatMap { BTLive.providerName($0.provider) } ?? "The provider"
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("BT forgets this chat when you close it or quit.")
-                .mac11(.body, semibold: true)
-            Text("It isn't saved or remembered, and BT can't use your calendar, memories, other chats or tools here.")
-            Text("\(provider) still receives your messages and may keep its own copy, under your privacy settings with them.")
-        }
-        .mac11(.meta)
-        .foregroundStyle(.mac11(.muted))
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(16)
-        .frame(maxWidth: 620, alignment: .leading)
-        .overlay(
-            RoundedRectangle(cornerRadius: Mac11.Radius.decisionCard, style: .continuous)
-                .strokeBorder(.mac11(.edge), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-        )
-    }
-}
-
-private struct DashedLine: View {
-    var body: some View {
-        GeometryReader { space in
-            Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: space.size.width, y: 0)) }
-                .stroke(.mac11(.edge), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-        }
-        .frame(height: 1)
+    @ViewBuilder private var about: some View {
+        let provider = BTLive.providerName(temporary.answering) ?? temporary.answering
+        Text("Ask BT anything. It forgets this chat when you close it or quit.").mac11(.read).foregroundStyle(.mac11(.muted))
+        Text("BT can't use your calendar, memories, other chats or tools here. \(provider) still receives your messages and may keep its own copy, under your privacy settings with them.")
+            .mac11(.body).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 620, alignment: .leading)
     }
 }

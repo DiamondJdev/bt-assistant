@@ -46,7 +46,8 @@ def provider(monkeypatch, tmp_path):
 
 
 def staged(root, data, name, media_type):
-    path = root / 'attachments' / name
+    # The app starts the companion in `<profile>/companion` and stages files in `<profile>/attachments`.
+    path = root.parent / 'attachments' / name
     path.parent.mkdir(exist_ok=True)
     path.write_bytes(data)
     return {'name': name, 'media_type': media_type, 'path': str(path)}
@@ -108,7 +109,7 @@ async def test_fit_counts_files_and_refuses_images_it_has_no_figure_for(provider
 
 
 @pytest.mark.parametrize('broken', [
-    {'path': '/etc/hosts'}, {'path': 'attachments/../../secret'}, {'path': 3}, {'media_type': 'application/pdf'}, {'name': ''},
+    {'path': '/etc/hosts'}, {'path': '../attachments/../secret'}, {'path': 'attachments/b.txt'}, {'path': 3}, {'media_type': 'application/pdf'}, {'name': ''},
 ])
 @sync
 async def test_a_file_outside_the_profile_is_never_read(provider, root, broken):
@@ -124,7 +125,7 @@ async def test_a_file_outside_the_profile_is_never_read(provider, root, broken):
 async def test_a_staged_file_that_is_gone_has_its_own_code(provider, root):
     made = provider()
     file = staged(root, b'hi', 'b.txt', 'text/plain')
-    (root / 'attachments/b.txt').unlink()
+    (root.parent / 'attachments/b.txt').unlink()
     assert await direct.fit(asked([file])) == {'code': 'attachment_missing'}
     assert (await direct.start_turn(start(file), ignore))['code'] == 'attachment_missing'
     assert made.opened == []
