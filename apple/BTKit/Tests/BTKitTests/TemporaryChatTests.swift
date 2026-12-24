@@ -76,6 +76,26 @@ import Testing
         #expect(provider.interrupts == 1 && temporary.turns.isEmpty && temporary.notice == nil && !temporary.isSending)
     }
 
+    @Test func itKnowsHowFullItIsUntilItCloses() async throws {
+        let (chat, _) = try await opened()
+        #expect(chat.contextUse == nil)
+        provider.scripts = [[FakeRuntime.ended(["context": ["used": 10, "window": 40]])]]
+        await send("Hi", in: chat)
+        #expect(chat.contextUse == ContextUse(used: 10, window: 40))
+        chat.close()
+        #expect(chat.contextUse == nil)
+    }
+
+    /// Asking again takes messages away, so the old number is too high unless they come back.
+    @Test(arguments: [("interrupted", nil), ("failed", 10)] as [(JSONValue, Int?)])
+    func messagesThatGoTakeTheirReadingAlong(status: JSONValue, used: Int?) async throws {
+        let (chat, _) = try await opened()
+        provider.scripts = [[FakeRuntime.ended(["context": ["used": 10, "window": 40]])], [FakeRuntime.ended(["status": status])]]
+        await send("Hi", in: chat)
+        await chat.askAgain(chat.turns[0])
+        #expect(chat.contextUse?.used == used)
+    }
+
     @Test func stopEndsTheReply() async throws {
         let (temporary, _) = try await opened()
         provider.hold = true

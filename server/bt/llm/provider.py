@@ -58,11 +58,19 @@ class Compacted:
 	pass
 
 
+# How much of a model's window a conversation takes up, in tokens.
+@dataclass(frozen=True)
+class ContextUse:
+	used: int
+	window: int
+
+
 @dataclass(frozen=True)
 class TurnEnd:
 	status: Literal["completed", "interrupted", "failed"]
 	failure: Failure | None = None
 	native_ref: str | None = None  # set on a direct turn, which has nowhere else to keep it
+	context: ContextUse | None = None  # the same, once the turn completed and if the provider said
 
 
 ProviderEvent = TextDelta | ToolItem | Reasoning | Declined | Compacted | TurnEnd
@@ -130,6 +138,7 @@ class Session(Protocol):
 	def events(self) -> AsyncIterator[ProviderEvent]: ...
 	async def start_turn(self, turn: TurnInput, io: TurnIO) -> None: ...
 	async def interrupt(self) -> None: ...
+	async def context_used(self) -> ContextUse | None: ...  # after a turn completed
 	async def close(self) -> None: ...
 
 

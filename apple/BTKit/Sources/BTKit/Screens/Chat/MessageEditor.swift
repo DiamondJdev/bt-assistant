@@ -5,14 +5,12 @@ struct MessageEditor: View {
     @Binding var text: String
     /// Whose files it has. Nil where a message can't have any.
     var chat: ChatModel?
-    /// What sending does to the rest of the conversation: in short, and behind the info button.
+    /// What sending does to the rest of the conversation.
     let note: String
-    let details: String
     /// Why it can't be sent now. Nil when it can.
     let problem: String?
     let cancel: () -> Void
     let send: () -> Void
-    @State private var isExplaining = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -31,12 +29,6 @@ struct MessageEditor: View {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let chat { AttachButton(chat: chat) }
-                Button { isExplaining = true } label: { Image(systemName: "info.circle") }
-                    .buttonStyle(.mac11(.ghost))
-                    .accessibilityLabel("What sending this edit does")
-                    .popover(isPresented: $isExplaining, arrowEdge: .bottom) {
-                        Text(details).mac11(.body).fixedSize(horizontal: false, vertical: true).frame(width: 280).padding(16)
-                    }
                 Button("Cancel", action: cancel).buttonStyle(.mac11(.secondary)).keyboardShortcut(.cancelAction)
                 Button("Send", action: send).buttonStyle(.mac11(.primary)).disabled(problem != nil).help(problem ?? "Send this edit")
             }
@@ -62,9 +54,7 @@ struct ChatMessageEditor: View {
     var body: some View {
         MessageEditor(
             text: Bindable(chat).draft, chat: chat,
-            note: "Sending this edit starts a new version from here. The old one stays.",
-            details: "Your old message, its reply and everything after them stay in the old version. The arrows under the message switch between versions. "
-                + "Anything BT already did, such as a change you accepted, stays done.",
+            note: "Sending this edit starts a new version from here. The old one stays, and so does anything BT already did.",
             problem: chat.isSending ? "BT is still answering." : chat.filesProblem ?? (chat.canSendEdit ? nil : MessageEditor.unchanged),
             cancel: chat.cancelEdit, send: { Task { await chat.send() } }
         )

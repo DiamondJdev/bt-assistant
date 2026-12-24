@@ -1,0 +1,66 @@
+# Issues with MacOS Client
+
+## What's left
+
+As of December 24, 2026, 10 of the 20 items are done and 10 are open. The open ones, in the order they'll be done:
+
+1. Chat 8 and 14: delete chats, and let models propose deleting a skill.
+2. Chat 7: the permission mode under the message box.
+3. Settings 1, 2 and 3, which also finish Chat 1.
+4. Home 1, then the second review in Home 2.
+5. Inbox 1, starting with a short design for approval.
+
+## Inbox
+
+1. I think the intended purpose of Inbox is incorrect. Right now, inbox is just where requests from models land. Instead, it should mirror the funcitonality of Claude Duet and ChatGPT Dots, having a pro-active agent that runs without needing me to constantly prompt it. For example, Claude Duet runs each hour, checking my email, teams, calendar, etc. and reaches out when somethign changes, needs my attention, or I've asked it to inform/remind me about something. We need to rework Inbox to allow for this.
+
+The UI should feel like an informal text conversation between me and the model. I don't want to have to worry about context, threads, agents, etc. The inbox should manage all of that in the background.
+
+   - **Open.** It should use Gmail, Calendar and the internet, depending on the task.
+
+## Chat
+
+1. Use the Actual Claude and ChatGPT logos everywhere there's a placeholder orange or white box (eg. Usage, Model picker, settings, etc)
+   - **Open.** The logos are in Chat, the model picker and the usage bars. Settings still needs them.
+2. Fix the model picker to show newest models (Claude doesn't show Opus and Sonnet 5.6, and shouldn't show the `default` option)
+   - **Done.**
+3. Fix the model picker to show effort level to the right of the model list, don't close picker when a user just clicks on a model (to allow them to change effort too).
+   - **Done.**
+4. Remove the `Using Codex * Plus` in the bottom left of model picker.
+   - **Done.**
+5. Change the `send to firefly` button to be a dropdown from the send button, sending to firefly should be an alternate option to just sending normally.
+   - **Done.**
+6. Change the Temporary Chat UI to be more obvious that it's a temp chat, without changing the way the input box or model responses look. (Change user messages to have dotted lines, initial chat page can look different, etc)
+   - **Done.**
+7. UI says `context not reported` before a single message has ever been sent. Remove that and instead put the permissions mode there.
+   - **Open.** The text is gone. The modes will be the ones the CLIs have: Auto, Bypass Permissions, Auto-Accept Edits and read-only. BT's models have no file or shell access on the Mac yet, so what a mode controls has to be decided first.
+8. There's no option to delete chats, so add a right click interation and a trash icon that appears on hover to delete a chat.
+   - **Open.**
+9. Remove the `i` icon from the edit menu, the subtext already explains editing.
+   - **Done.**
+10. Bug: BT doesn't find the context window from Codex in my tests.
+   - **Done.** BT learned the window only after a turn and forgot it on a restart or model switch. Each reply now brings it, and the Mac keeps it.
+11. Change how we show Context. Instead of just showing raw numbers like `1k context`, show the context using a small circle or bar that fills with context and clicking on it can expand more details about context window.
+   - **Done.**
+12. Change the thinking subtext in model responses to be more grayed out and to change colors whenever something, like a tool call, doesn't pass (warns, errors out, etc).
+   - **Done.**
+13. Make the `edit`, `retry`, and `fork` icons only appear under messages on hover.
+   - **Done.**
+14. Bugs: models cannot suggest/propose deletion of skills, even upon request. They need this functionality.
+   - **Open.**
+
+## Home
+
+1. The home page looks completely different from the design mockups. Review `design/mac-11/home/` and use the mockups there as the source-of-truth for the home page. Drift is not allowed.
+   - **Open.** Keep the layout of the mockups. Short empty states are fine, sample data isn't.
+2. Another review will be needed after the drift is fixed.
+   - **Open.**
+
+## Settings
+
+1. Settings page uses too much of Swift's native UI, it doesn't fit in with the rest of BT's MacOS client
+   - **Open.**
+2. The providers page needs a refresh. Rework the usage to look closer to: ![Usage Design Mockup](usage_design.png) and make the `refresh provider status` a refresh icon on the top right of that element.
+   - **Open.**
+3. Remove the Codex-specific portion of the providers page and ensure you can see an equal amount of info for Claude and Codex interchangably.
+   - **Open.**

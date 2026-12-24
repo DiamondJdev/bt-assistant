@@ -46,11 +46,11 @@ Home in BT Dev shows no sample data. Each part comes from a real source or says 
 
 Chat in BT Dev shows no sample data. These parts wait for something else:
 
-- Both CLIs report a model's context window only after a turn on that model. BT keeps it in memory, so it starts unknown again when the runtime restarts.
-- BT can't compact a conversation or show reasoning summaries yet. The provider record says what each CLI supports, but no screen shows it.
+- The context ring appears after a reply says how full the conversation is. This Mac remembers the last 200 readings, so a chat answered on another Mac has none here. Codex reports a model's window only with a reply from that model.
+- Compact is offered only for Claude. Codex's hasn't been checked with a signed-in account.
 - The conversation list is one list, latest first. Conversations don't record a project, so there is nothing to group them by.
-- Attach and New project are shown but turned off.
-- Temporary chat works with Claude Code 2.1.352 only. Other versions and Codex show why they can't be used; see the [audit](research/mac-11/temporary-chat-audit.md).
+- New project is shown but turned off.
+- Temporary chat works with Claude Code 2.1.352 and 2.1.358 only. Other versions and Codex show why they can't be used; see the [audit](research/mac-11/temporary-chat-audit.md).
 - The list of tools BT used disappears once the reply is saved, because the server doesn't store it.
 
 ## Mac 11 Inbox

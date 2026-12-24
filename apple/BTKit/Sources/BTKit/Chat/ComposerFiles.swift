@@ -114,7 +114,9 @@ final class ComposerFiles {
     func forget(_ file: ChatFile, deletingCopy: Bool = false) {
         tasks.removeValue(forKey: file.id)?.cancel()
         uploads[file.id] = nil
-        if deletingCopy, let url = file.url(in: root) { try? FileManager.default.removeItem(at: url) }
+        guard deletingCopy, let url = file.url(in: root) else { return }
+        try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(at: previews(of: url))
     }
 
     /// Another server knows none of these.
@@ -144,6 +146,18 @@ final class ComposerFiles {
         guard let data = try? await makeAPI()?.download(file.id, as: profileID()), ChatFile.hash(data) == file.sha256 else { throw missing(file) }
         try PrivateFile.write(data, to: url)
         return url
+    }
+
+    /// Another copy under its own name, for Quick Look, which shows the file's name. `keepOnly` removes it at the next launch.
+    func preview(of file: ChatFile) async throws -> URL {
+        let copy = try await copy(of: file)
+        let url = previews(of: copy).appendingPathComponent(file.previewName)
+        if !FileManager.default.fileExists(atPath: url.path) { try PrivateFile.write(Data(contentsOf: copy), to: url) }
+        return url
+    }
+
+    private func previews(of copy: URL) -> URL {
+        ChatFile.folder(root).appendingPathComponent("shown/\(copy.deletingPathExtension().lastPathComponent)", isDirectory: true)
     }
 
     private func missing(_ file: ChatFile) -> ChatFile.Unusable {

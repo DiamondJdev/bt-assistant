@@ -368,6 +368,46 @@ async def test_start_streams_and_returns_text_and_reference(claude):
     assert 'Pilot: Earlier' in message and 'BT: Sure' in message and message.index('Sure') < message.index('Now')
 
 
+# The CLI compacts before the model is full, but gives the model's size until its next turn takes that up.
+@pytest.mark.parametrize('sizes', [
+    {'maxTokens': 400_000, 'autoWindow': 400_000}, {'maxTokens': 1_000_000, 'autoWindowAhead': 400_000}, {'maxTokens': 400_000, 'autoWindow': None},
+])
+@sync
+async def test_a_finished_turn_says_how_full_the_conversation_is(monkeypatch, claude, sizes):
+    async def usage(self):
+        return {'totalTokens': 12_830} | sizes
+    monkeypatch.setattr('bt.llm.claude.ClaudeSDKClient.get_context_usage', usage)
+    ended, _ = await start(model='opus')
+    assert ended['context'] == {'used': 12_830, 'window': 400_000}
+
+
+@sync
+async def test_stopping_after_the_reply_is_complete_keeps_it(monkeypatch, claude):
+    asked_it = asyncio.Event()
+
+    async def usage(self):
+        asked_it.set()
+        await asyncio.sleep(60)
+    monkeypatch.setattr('bt.llm.claude.ClaudeSDKClient.get_context_usage', usage)
+    task = asyncio.create_task(start(model='opus'))
+    await asyncio.wait_for(asked_it.wait(), 3)
+    task.cancel()
+    ended, _ = await asyncio.wait_for(task, 3)
+    assert (ended['status'], ended['text']) == ('completed', 'Olá')
+
+
+@pytest.mark.parametrize('answer', [{}, {'totalTokens': None}, RuntimeError('x')])
+@sync
+async def test_a_cli_that_cannot_say_how_full_it_is_still_finishes(monkeypatch, claude, answer):
+    async def usage(self):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr('bt.llm.claude.ClaudeSDKClient.get_context_usage', usage)
+    ended, _ = await start(model='opus')
+    assert ended['status'] == 'completed' and 'context' not in ended
+
+
 @pytest.mark.parametrize('seen, expected', [(2, ['Now']), (1, ['BT: Sure', 'Now'])])
 @sync
 async def test_a_resumed_session_gets_only_what_it_missed(claude, seen, expected):

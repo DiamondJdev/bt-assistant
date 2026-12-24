@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 
 /// A file on a message, as the server knows it.
 public struct ChatFile: Codable, Equatable, Identifiable, Sendable {
@@ -49,16 +50,30 @@ public struct ChatFile: Codable, Equatable, Identifiable, Sendable {
     /// The same file as a new upload, for when the server can't use the old one here.
     var renewed: ChatFile { ChatFile(id: UUID().uuidString.lowercased(), name: name, mediaType: mediaType, size: size, sha256: sha256) }
 
-    /// This Mac's copy. Its name comes from the id and the type, so nothing from outside ends up in a path.
-    func url(in root: URL) -> URL? {
-        guard let id = UUID(uuidString: id) else { return nil }
-        let ending = switch mediaType {
+    private var ending: String {
+        switch mediaType {
         case "image/png": "png"
         case "image/jpeg": "jpg"
         case "image/gif": "gif"
         case "image/webp": "webp"
         default: "txt"
         }
+    }
+
+    /// What Quick Look calls it: the owner's name for it. The name may come from anywhere, so it stays inside its folder, and
+    /// its ending never has text opened as more than text.
+    var previewName: String {
+        let plain = name.replacing(/[\/:\p{Cc}]/, with: "-").drop { $0 == "." }
+        let safe = plain.isEmpty || plain.utf8.count > 240 ? "File" : String(plain)
+        let type = UTType(filenameExtension: (safe as NSString).pathExtension)
+        let fits = isImage ? type?.preferredMIMEType == mediaType
+            : [UTType.plainText, .sourceCode, .json].contains { type?.conforms(to: $0) == true } && type?.conforms(to: .html) == false
+        return fits ? safe : "\(safe).\(ending)"
+    }
+
+    /// This Mac's copy. Its name comes from the id and the type, so nothing from outside ends up in a path.
+    func url(in root: URL) -> URL? {
+        guard let id = UUID(uuidString: id) else { return nil }
         return Self.folder(root).appendingPathComponent("\(id.uuidString.lowercased()).\(ending)")
     }
 

@@ -39,6 +39,7 @@ from bt.llm.claude_tools import PREFIX, bt_mcp_server
 from bt.llm.files import image_blocks, message_text
 from bt.llm.provider import (
 	Compacted,
+	ContextUse,
 	Conversation,
 	Declined,
 	EventStream,
@@ -65,7 +66,9 @@ AUTH_FAILED = "Claude rejected the sign-in."
 OTHER_ERROR = "Claude returned an error."
 # Models that read all four image kinds and sent reasoning summaries when BT tried them (docs/research/mac-11/
 # r5-capabilities.md). The CLI doesn't say, so the others get neither until they're tried.
-CHECKED = frozenset({"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"})
+CHECKED = frozenset({
+	"claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+})
 IMAGE_TOKENS = 4_784  # Anthropic's most for one image on these models
 IMAGE_BYTES = 7_500_000  # 10 MB once encoded, Anthropic's most
 # The CLI's own memory would keep facts from BT's chats outside BT.
@@ -192,6 +195,15 @@ def model_info(model: dict[str, Any]) -> Model:
 	)
 
 
+def listed(raw: list[dict[str, Any]]) -> list[Model]:
+	"""The CLI's models. Its "default" entry repeats one of the others, so that one is marked instead when it's known."""
+	models = [model_info(m) for m in raw]
+	default = next((m for m in models if m.default), None)
+	named = [m for m in models if not m.default]
+	same = next((m for m in named if default and default.native and m.native == default.native), None)
+	return [replace(m, default=m is same) for m in named] if same else models
+
+
 # Nothing it says at startup tells whether a turn will bring a reasoning summary.
 def controls_from(info: dict[str, Any]) -> Controls:
 	commands = info.get("commands")
@@ -276,6 +288,16 @@ class ClaudeSession:
 			return {}
 		# Without skip_behaviors the CLI first reads every local transcript.
 		return await self._client._query._send_control_request({"subtype": "get_usage", "skip_behaviors": True})
+
+	# What the CLI's own /context shows. It works this out itself, without asking a model.
+	async def context_used(self) -> ContextUse | None:
+		if self._client is None:
+			return None
+		said = await self._client.get_context_usage()
+		used = number(said.get("totalTokens"))
+		# The CLI may compact well before the model is full. It names that size apart until the next turn uses it.
+		sizes = [size for key in ("maxTokens", "autoWindow", "autoWindowAhead") if (size := number(said.get(key)))]
+		return ContextUse(int(used), int(min(sizes))) if used is not None and sizes else None
 
 	def events(self) -> EventStream:
 		return self._events
@@ -441,7 +463,7 @@ class ClaudeProvider:
 		try:
 			info = await session.server_info()
 			self.controls = controls_from(info)
-			return [model_info(m) for m in info["models"]]  # raises when it didn't say, which isn't "none"
+			return listed(info["models"])  # raises when it didn't say, which isn't "none"
 		finally:
 			await session.close()
 

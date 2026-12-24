@@ -1,15 +1,23 @@
 import SwiftUI
 
-/// A provider's mark. The colors are the providers' own, so they aren't Mac 11 tokens.
+/// A provider's logo. The colors are the providers' own, so they aren't Mac 11 tokens.
 struct ProviderMark: View {
     let provider: String
-    var size: CGFloat = 12
+    var size: CGFloat = 14
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size / 4, style: .continuous)
-            .fill(Color(hex: provider == "claude" ? 0xD97757 : 0xE8E6E1))
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        Group {
+            if let mark = Self.marks[provider] { Image(nsImage: mark).resizable() }
+        }
+        .foregroundStyle(Color(hex: provider == "claude" ? 0xD97757 : 0xE8E6E1))
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    @MainActor static let marks: [String: NSImage] = ["claude": "claude", "codex": "openai"].compactMapValues { name in
+        let image = Bundle.module.url(forResource: name, withExtension: "svg").flatMap(NSImage.init(contentsOf:))
+        image?.isTemplate = true
+        return image
     }
 }
 
@@ -30,7 +38,8 @@ struct ModelChip: View {
         .buttonStyle(.mac11(.ghost))
         .help("Choose a model")
         .accessibilityLabel("Model, \(name)")
-        .popover(isPresented: $router.pickerOwnsDigits, arrowEdge: .top) {
+        // At its start, so the picker stays put while the name in the chip changes.
+        .popover(isPresented: $router.pickerOwnsDigits, attachmentAnchor: .point(.topLeading), arrowEdge: .top) {
             ModelPicker(chat: chat, picks: picks, router: router)
         }
     }
@@ -63,11 +72,13 @@ private struct ModelPicker: View {
                     search
                     list
                 }
+                Rectangle().fill(.mac11(.line)).frame(width: 1)
+                EffortList(picks: picks, model: chat.model(for: picks.choice)).frame(width: 160)
             }
             Rectangle().fill(.mac11(.line)).frame(height: 1)
             footer
         }
-        .frame(width: 400, height: 420)
+        .frame(width: 560, height: 420)
         .background(.mac11(.raise))
         .foregroundStyle(.mac11(.ink))
         .mac11(.body)
@@ -81,7 +92,7 @@ private struct ModelPicker: View {
         VStack(spacing: 8) {
             tabButton(nil, label: "Favorites") { Image(systemName: "star") }
             ForEach(ChatModel.directProviders, id: \.self) { provider in
-                tabButton(provider, label: BTLive.providerName(provider) ?? provider) { ProviderMark(provider: provider, size: 16) }
+                tabButton(provider, label: BTLive.providerName(provider) ?? provider) { ProviderMark(provider: provider, size: 20) }
                     .overlay(alignment: .trailing) {
                         if provider == picks.answering {
                             Capsule().fill(.mac11(.ink)).frame(width: 3, height: 20).offset(x: 8)
@@ -116,7 +127,11 @@ private struct ModelPicker: View {
             TextField("Search models…", text: $query)
                 .textFieldStyle(.plain)
                 .focused($searching)
-                .onSubmit { if let first = rows.first { pick(first) } }
+                .onSubmit {
+                    guard let first = rows.first else { return }
+                    pick(first)
+                    router.pickerOwnsDigits = false
+                }
                 .accessibilityLabel("Search all models")
         }
         .padding(12)
@@ -161,7 +176,7 @@ private struct ModelPicker: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(row.model.name).mac11(.body, semibold: true).lineLimit(1)
                         HStack(spacing: 4) {
-                            ProviderMark(provider: row.provider, size: 10)
+                            ProviderMark(provider: row.provider, size: 12)
                             Text(row.providerName).mac11(.small).foregroundStyle(.mac11(.muted))
                         }
                     }
@@ -187,10 +202,7 @@ private struct ModelPicker: View {
     }
 
     private var footer: some View {
-        let plan = chat.runtimes[picks.answering]?.value?.status.accountLabel
-        return HStack(spacing: 8) {
-            ProviderMark(provider: picks.answering)
-            Text("Using \(BTLive.providerName(picks.answering) ?? picks.answering)" + (plan.map { " · \($0)" } ?? "")).lineLimit(1)
+        HStack {
             Spacer()
             Button("Manage usage") { router.open(.settings(.providers)) }
                 .buttonStyle(.mac11(.ghost))
@@ -202,8 +214,47 @@ private struct ModelPicker: View {
         .padding(.vertical, 4)
     }
 
-    private func pick(_ row: ModelRow) {
-        picks.pick(model: row.model.id, of: row.provider)
-        router.pickerOwnsDigits = false
+    /// Stays open, so the reasoning can be picked next.
+    private func pick(_ row: ModelRow) { picks.pick(model: row.model.id, of: row.provider) }
+}
+
+/// How hard the picked model thinks, beside the models.
+private struct EffortList: View {
+    let picks: any PicksModel
+    let model: RuntimeModel?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // The model may not be in the list beside this: another tab or a search is showing.
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Effort").mac11(.body, semibold: true).accessibilityAddTraits(.isHeader)
+                if let model { Text(model.name).mac11(.small).foregroundStyle(.mac11(.muted)).lineLimit(1) }
+            }
+            .padding(8)
+            if let model, !model.efforts.isEmpty {
+                line(ChatText.defaultEffort(of: model), nil)
+                ForEach(model.efforts, id: \.self) { line(ChatText.effort($0), $0) }
+            } else {
+                Text(model == nil ? "Pick a model first." : "This model has no effort levels.")
+                    .mac11(.meta).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func line(_ name: String, _ effort: String?) -> some View {
+        let selected = picks.choice?.effort == effort
+        return Button { picks.pick(effort: effort) } label: {
+            Text(name)
+                .lineLimit(1)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(selected ? .mac11(.bubble) : .clear, in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -39,7 +39,7 @@ struct ComposerFileRow: View {
 
     private func open(_ file: ChatFile) {
         Task {
-            do { shown = try await chat.files?.copy(of: file) } catch { chat.attachProblem = error.localizedDescription }
+            do { shown = try await chat.files?.preview(of: file) } catch { chat.attachProblem = error.localizedDescription }
         }
     }
 }
@@ -78,7 +78,7 @@ struct SentFileRow: View {
 
     private func open(_ file: ChatFile) {
         Task {
-            do { (shown, problem) = (try await chat.files?.copy(of: file), nil) } catch { problem = error.localizedDescription }
+            do { (shown, problem) = (try await chat.files?.preview(of: file), nil) } catch { problem = error.localizedDescription }
         }
     }
 }

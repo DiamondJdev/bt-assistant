@@ -45,6 +45,20 @@ import Testing
         #expect(try await connected().choice == selected)
     }
 
+    /// BT used to list the CLI's own "default" as a model.
+    @Test func aSavedDefaultBecomesTheModelItStoodFor() async throws {
+        let old = ModelChoice(provider: "claude", model: "default", effort: "high")
+        ModelSelection(provider: "claude", models: ["claude": old], favorites: ["claude/default"]).save(defaults)
+        let chat = try await connected()
+        #expect(chat.choice == ModelChoice(provider: "claude", model: "opus", effort: "high"))
+        #expect(chat.favorites == ["claude/opus"] && ModelRow.rows(in: chat, tab: nil, query: "").map(\.model.id) == ["opus"])
+        // Even when it's sent before the models are known.
+        chat.runtimes = [:]
+        #expect(chat.choice == old)
+        await send("Hi", in: chat)
+        #expect(provider.bodies.first?["model"] == "opus" && provider.bodies.first?["effort"] == "high")
+    }
+
     @Test func aNewChatStartsOnTheDefaultModel() async throws {
         let chat = try await connected()
         #expect(chat.choice == ModelChoice(provider: "claude", model: "opus"))
@@ -445,7 +459,7 @@ private final class SlowRuntime: DirectRuntime {
     }
 
     func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit { RuntimeFit(fits: true, needed: 1, window: 2) }
-    func compact(_ body: [String: JSONValue]) async throws {}
+    func compact(_ body: [String: JSONValue]) async throws -> [String: JSONValue] { [:] }
 
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, any Error> { throw CancellationError() }
     func interrupt(id: String) async {}

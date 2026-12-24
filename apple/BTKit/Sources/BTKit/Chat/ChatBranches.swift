@@ -37,11 +37,20 @@ extension ChatModel {
     var isEditUntouched: Bool { editing.map { currentDraft == ChatDraft(text: $0.text, files: $0.files) } == true }
 
     /// Ends an edit whose message leaves the screen. Its new words go to the box, before the draft.
-    func leaveEdit() {
-        guard editing != nil else { return }
+    /// The server ties a stored message's files to its conversation, so for another one they're uploaded anew.
+    func leaveEdit(forAnotherChat: Bool = false) {
+        guard let stored = editing?.files else { return }
         let edit = isEditUntouched ? ChatDraft() : currentDraft
         cancelEdit()
         currentDraft = edit.joined(with: currentDraft)
+        let moved = forAnotherChat ? edit.files.filter(stored.contains) : []
+        guard !moved.isEmpty, let files else { return }
+        moved.forEach { files.forget($0) }
+        Task {
+            // A new upload needs this Mac's copy, which may be gone. Without one, the chip says so.
+            for file in moved { _ = try? await files.copy(of: file) }
+            renewFiles(moved)
+        }
     }
 
     /// Sends a message again as it was, for another reply. `turn` is the message or its reply.

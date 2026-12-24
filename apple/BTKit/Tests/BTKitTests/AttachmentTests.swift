@@ -315,6 +315,33 @@ private struct UploadsAPI: AttachmentAPI {
         #expect(chat.branchID == "b-2" && chat.turns[0].files.map(\.name) == ["notes.txt"] && chat.draft == "Later")
     }
 
+    /// The server ties a stored file to its conversation, so another one needs its own upload.
+    @Test func anEditTakenToAnotherChatUploadsItsFilesAnew() async throws {
+        let chat = try await connected()
+        chat.draft = "Look"
+        await chat.attach([note()])
+        try await eventually { isReady(chat) }
+        await chat.send()
+        let old = try #require(chat.turns.first?.files.first)
+        chat.edit(chat.turns[0])
+        chat.draft = "Look closer"
+        chat.startNewConversation()
+        #expect(chat.draft == "Look closer" && !isReady(chat))
+        try await eventually { isReady(chat) }
+        #expect(chat.draftFiles.map(\.name) == ["notes.txt"] && chat.draftFiles.first?.id != old.id && uploads.sent.count == 2)
+    }
+
+    @Test func leavingInboxDuringAnEditKeepsTheDraftsApart() async throws {
+        let chat = try await connected()
+        hub.history["p"] = [("user", "Yes"), ("bt", "Done")]
+        chat.draft = "Half a thought"
+        let visit = InboxVisit(chat: chat, pitchID: "p")
+        await visit.begin()
+        chat.edit(chat.turns[0])
+        await visit.end()
+        #expect(chat.editing == nil && chat.draft == "Half a thought")
+    }
+
     @Test func anEditSavedBeforeARestartFetchesItsFileAgain() async throws {
         let first = try await connected()
         first.draft = "Look"
@@ -384,6 +411,33 @@ private struct UploadsAPI: AttachmentAPI {
         #expect(ChatFile(id: "../../x", name: "x", mediaType: "text/plain", size: 1, sha256: "").url(in: folder) == nil)
     }
 
+    /// Quick Look renders a web page by its name, so text keeps an ending only when it's shown as text.
+    @Test(arguments: [
+        ("notes.txt", "text/plain", "notes.txt"), ("list.md", "text/plain", "list.md"), ("main.py", "text/plain", "main.py"),
+        ("data.json", "text/plain", "data.json"), ("page.html", "text/plain", "page.html.txt"), ("logo.svg", "text/plain", "logo.svg.txt"),
+        ("link.webloc", "text/plain", "link.webloc.txt"), ("Makefile", "text/plain", "Makefile.txt"), ("photo.JPG", "image/jpeg", "photo.JPG"),
+        ("photo.png", "image/jpeg", "photo.png.jpg"), ("../../.zshrc", "text/plain", "-..-.zshrc.txt"), ("..", "text/plain", "File.txt"),
+    ])
+    func quickLookNamesTheFileAsItWasSent(name: String, type: String, shown: String) {
+        #expect(ChatFile(id: UUID().uuidString, name: name, mediaType: type, size: 1, sha256: "").previewName == shown)
+    }
+
+    @Test func aPreviewIsACopyThatTheNextLaunchRemoves() async throws {
+        let chat = try await connected()
+        await chat.attach([note()])
+        let (files, file) = (try #require(chat.files), try #require(chat.draftFiles.first))
+        let url = try await files.preview(of: file)
+        let text = try String(contentsOf: url, encoding: .utf8)
+        #expect(url.lastPathComponent == "notes.txt" && text == "inside")
+        #expect(try await files.preview(of: file) == url)
+        files.keepOnly([file])
+        #expect(!FileManager.default.fileExists(atPath: url.path) && copies == 1)
+        // Removing the file removes it too.
+        let again = try await files.preview(of: file)
+        chat.remove(file)
+        #expect(!FileManager.default.fileExists(atPath: again.path))
+    }
+
     @Test func imagesGoOnlyToModelsKnownToTakeThem() async throws {
         let chat = try await connected()
         func model(_ id: String, images: Bool) -> RuntimeModel {
@@ -427,6 +481,14 @@ private struct UploadsAPI: AttachmentAPI {
     }
 
     // MARK: Activity and compaction
+
+    @Test func whatWentWrongShowsWithoutOpeningTheSteps() {
+        let good = ActivityStep.tool(id: "a", name: "roadmap_get", worked: true), bad = ActivityStep.tool(id: "b", name: "roadmap_get", worked: false)
+        #expect(ChatText.activity([good, good], isThinking: false) == "Worked on this · 2 steps" && ![good, good].contains(where: \.isProblem))
+        #expect(ChatText.activity([good, bad], isThinking: false) == "Worked on this · 2 steps, 1 didn't work" && bad.isProblem)
+        #expect(ChatText.activity([bad, .declined("command"), good], isThinking: true) == "Read a project's roadmap · 3 steps, 2 didn't work")
+        #expect(ChatText.activity([bad], isThinking: false) == "Read a project's roadmap: didn't work")
+    }
 
     @Test func whatTheProviderReportsStaysWithTheReply() async throws {
         let chat = try await connected()

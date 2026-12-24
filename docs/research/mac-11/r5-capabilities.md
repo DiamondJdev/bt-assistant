@@ -46,10 +46,14 @@ Six turns on Claude Code 2.1.352 with the owner's Pro sign-in, a temporary state
 
 BT counts 4,784 tokens for each image, the most Anthropic publishes for these models. It refuses images over 8,000 pixels on a side. [Vision limits](https://platform.claude.com/docs/en/build-with-claude/vision)
 
+On December 24, on Claude Code 2.1.358, Opus 5.6 and Sonnet 5.6 each named the colors of a PNG, JPEG, GIF and WebP in one message, sent reasoning summaries (187 and 174 characters) and reported a 1,000,000-token window. Older CLI versions don't list them.
+
+Claude's `get_context_usage` gives the tokens in use without calling the model. On Haiku 5.5 its `maxTokens` was sometimes 1,000,000 and sometimes 400,000, the size at which the CLI compacts by itself. It names that size as `autoWindow` or `autoWindowAhead`, so BT uses the smallest of the three. Codex reports the last call's tokens and the model's window with each turn: 258,400 for GPT-6-Luna and GPT-6.3-Astra, and 475,000 for GPT-6.2-Sol.
+
 These are still unverified:
 
 - Other Claude models the CLI lists. They get text files, but no images or summaries.
-- Codex. BT has no Codex sign-in on this Mac. Its images and manual compaction are off. Text files go in as message text, and summaries show if Codex sends them. Only fakes cover both.
+- Codex. BT Dev was signed in on December 24, but only text turns, tools and context use have been tried. Its images and manual compaction are off. Text files go in as message text, and summaries show if Codex sends them. Only fakes cover images and compaction.
 - A compaction that fails, an attached text file on a live turn, and a session that holds more than 20 images, where Anthropic's size limit is stricter.
 
 ## Architecture and cost
