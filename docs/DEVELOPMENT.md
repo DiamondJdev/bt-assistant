@@ -110,7 +110,7 @@ You can't send anything new until that's settled. If the server refuses the repl
 
 `profile-id` in the same folder is this install's name on the server. Leave it alone: if it's deleted while a turn is open, that conversation stays locked.
 
-Messages sent from BT Dev can't change your roadmap, calendar or anything else yet, and Firefly's own tools (memory, skills) aren't offered to them.
+Messages sent from BT Dev can't change your roadmap, calendar or anything else yet, and Firefly's own tools (memory, loading a skill) aren't offered to them. BT can draft a skill there, because a draft does nothing until you accept it.
 
 To check the runtime in the app, open Developer → Diagnostics… in BT Dev and press **Test runtime**. It shows which CLIs it found and whether they're signed in. To run the Swift tests against the packaged copy too, run:
 

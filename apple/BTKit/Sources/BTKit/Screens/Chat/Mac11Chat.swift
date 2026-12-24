@@ -334,7 +334,13 @@ struct ChatMessages: View {
                 if shows { ChatBubble(text: text, isOwner: false, note: nil) }
             }
             ForEach(chat.serverRequests.filter { store.inbox?.holds($0.id) != true }) { ChatRequestCard(request: $0, chat: chat) }
-            if let inbox = store.inbox { ChatJobs(store: store, inbox: inbox, chat: chat) }
+            if let inbox = store.inbox {
+                ChatJobs(store: store, inbox: inbox, chat: chat)
+                // In Inbox's own window the card is under the messages.
+                if router != nil, let pitch = inbox.pitches.first(where: { $0.id == chat.selectedSessionID }) {
+                    InboxCard(pitch: pitch, inbox: inbox).frame(maxWidth: 620, alignment: .leading)
+                }
+            }
             problems
             Color.clear.frame(height: 1).id("bottom")
         }

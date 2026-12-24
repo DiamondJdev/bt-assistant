@@ -15,7 +15,7 @@ from typing import Any, Literal
 from bt.transcript import changes
 from bt.transcript.direct import DirectError, new_id
 from bt.transcript.pitches import row
-from bt.transcript.store import REQUEST_SETTLED, TranscriptStore, Turn
+from bt.transcript.store import REQUEST_SETTLED, TranscriptStore
 
 Verdict = Literal["approve", "decline"]
 
@@ -82,13 +82,13 @@ def _action(values: Sequence[Any]) -> Action:
 def propose(store: TranscriptStore, provider: str, title: str, text: str, proposals: Sequence[Proposal]) -> str:
 	"""Opens a conversation with BT's proposal and returns its id, which is also the pitch's."""
 	with store.transaction() as conn:
-		return insert_pitch(store, conn, provider, title, text, proposals, time.time())
+		return insert_pitch(conn, provider, title, text, proposals, time.time())
 
 
 def propose_call(store: TranscriptStore, provider: str, call: Proposal) -> None:
 	"""An outside agent's call, as a pitch of one action."""
 	with store.transaction() as conn:
-		_insert_call(store, conn, provider, call, time.time())
+		_insert_call(conn, provider, call, time.time())
 
 
 def adopt_queued(store: TranscriptStore, source_of: Callable[[str, dict[str, Any]], str | None]) -> None:
@@ -104,26 +104,27 @@ def adopt_queued(store: TranscriptStore, source_of: Callable[[str, dict[str, Any
 		for request_id, provider, kind, summary, arguments, made in queued:
 			args = json.loads(arguments)
 			call = Proposal(kind, args, summary, source_revision=source_of(kind, args), id=request_id)
-			_insert_call(store, conn, provider, call, made)
+			_insert_call(conn, provider, call, made)
 			conn.execute("UPDATE requests SET status = 'moved' WHERE id = ?", (request_id,))
 			changes.record(conn, "request", request_id, REQUEST_SETTLED)
 
 
-def _insert_call(store: TranscriptStore, conn: sqlite3.Connection, provider: str, call: Proposal, now: float) -> None:
+def _insert_call(conn: sqlite3.Connection, provider: str, call: Proposal, now: float) -> None:
 	title = f"An agent asks to run {call.kind}"
 	# The text is all a model sees of the call when the owner asks about it.
-	insert_pitch(store, conn, provider, title, f"{title}: {call.summary}", [call], now)
+	insert_pitch(conn, provider, title, f"{title}: {call.summary}", [call], now)
 
 
 def insert_pitch(
-	store: TranscriptStore, conn: sqlite3.Connection, provider: str, title: str, text: str,
-	proposals: Sequence[Proposal], now: float, job_id: str | None = None,
+	conn: sqlite3.Connection, provider: str, title: str, text: str, proposals: Sequence[Proposal], now: float,
+	job_id: str | None = None,
 ) -> str:
 	if not proposals:
 		raise ValueError("a pitch needs an action")
 	pitch_id = new_id()
 	conn.execute("INSERT INTO sessions (id, started_at, label) VALUES (?, ?, ?)", (pitch_id, now, title))
-	store.insert_turn(Turn(new_id(), pitch_id, now, "bt", text))
+	conn.execute("INSERT INTO turns (id, session_id, ts, role, text) VALUES (?, ?, ?, 'bt', ?)", (new_id(), pitch_id, now, text))
+	changes.record(conn, "branch", changes.branch_key(pitch_id), 1)
 	conn.execute(
 		"INSERT INTO pitches (id, revision, provider, title, created_at) VALUES (?, 1, ?, ?, ?)",
 		(pitch_id, provider, title, now),

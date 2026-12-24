@@ -141,6 +141,23 @@ import Testing
         #expect(module.callCount == 0)
     }
 
+    /// A draft waits for the owner on Firefly, so a turn may write one. Nothing else that isn't a read is offered.
+    @Test func aSkillMayBeDraftedUntilThatIsTakenBack() async throws {
+        let dispatcher = dispatcher()
+        let words = Data(#"{"name":"lab-report","description":"Formats lab reports.","body":"First, the title."}"#.utf8)
+        let own = SkillDrafting { "drafted \($0["name"] ?? "")" }
+        #expect(dispatcher.begin(turnID: "t1", with: [own]).map(\.name).contains(SkillDrafting.name))
+        #expect(try await dispatcher.call(turnID: "t1", callID: "c1", name: SkillDrafting.name, arguments: words) == "drafted lab-report")
+        await #expect(throws: ToolError.self) {
+            try await dispatcher.call(turnID: "t1", callID: "c2", name: SkillDrafting.name, arguments: Data(#"{"name":"lab-report"}"#.utf8))
+        }
+        dispatcher.granted.remove(SkillDrafting.name)
+        await #expect(throws: ToolError.self) {
+            try await dispatcher.call(turnID: "t1", callID: "c3", name: SkillDrafting.name, arguments: words)
+        }
+        #expect(LocalToolDispatcher.safeReads.contains(SkillDrafting.name) == false)
+    }
+
     /// Every name on the list is a real read, and the checks understand its schema.
     @Test func theRealModulesOfferExactlyTheSafeReads() async throws {
         let container = try ModelContainer(

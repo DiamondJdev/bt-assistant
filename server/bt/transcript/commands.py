@@ -16,6 +16,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from bt import skill_drafts
+from bt.config import get_config
+from bt.skill_library import SkillError
 from bt.transcript import actions, branches, changes, jobs, memory_edits
 from bt.transcript.direct import DirectError
 from bt.transcript.store import TranscriptStore
@@ -129,10 +132,29 @@ def _correct_memory(conn: sqlite3.Connection, profile_id: str, args: CorrectMemo
 	return memory_edits.plan(conn, args.memory_id, args.revision, (args.description, args.body))
 
 
+class DraftSkill(CommandArgs):
+	session_id: str  # the conversation BT drafts in
+	name: str
+	description: str
+	body: str
+
+
+def _draft_skill(conn: sqlite3.Connection, profile_id: str, args: DraftSkill) -> dict[str, Any]:
+	if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (args.session_id,)).fetchone() is None:
+		raise DirectError("not_found", "BT doesn't have that conversation.")
+	if not get_config().tools_enabled:
+		raise DirectError("invalid", "BT's tools are turned off.")
+	try:
+		return {"message": skill_drafts.draft(conn, args.session_id, args.name, args.description, args.body)}
+	except SkillError as exc:
+		raise DirectError("invalid", str(exc)) from exc
+
+
 COMMANDS: dict[str, Command] = {
 	"decide": Command(Decide, _decide),
 	"fork_conversation": Command(ForkConversation, _fork),
 	"delegate": Command(Delegate, _delegate),
+	"draft_skill": Command(DraftSkill, _draft_skill),
 	"cancel_job": Command(CancelJob, _cancel_job),
 	"correct_memory": Command(CorrectMemory, _correct_memory, memory_edits.settling, memory_edits.confirm),
 	"delete_memory": Command(DeleteMemory, _delete_memory, memory_edits.settling, memory_edits.confirm),

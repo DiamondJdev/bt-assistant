@@ -313,7 +313,7 @@ public final class DirectTurnCoordinator {
     ) async throws {
         var body: [String: JSONValue] = [
             "provider": .string(choice.provider), "model": .string(choice.model), "text": .string(text),
-            "tools": Self.tools(dispatcher.offer(with: reader(revision: revision + 1, turnID: ""))),
+            "tools": Self.tools(dispatcher.offer(with: ownTools(sessionID: "", revision: revision + 1, turnID: ""))),
         ]
         body["context"] = context.map(JSONValue.string)
         body["actions"] = actions.map(JSONValue.array)
@@ -336,10 +336,16 @@ public final class DirectTurnCoordinator {
         .array(offered.map { ["name": .string($0.name), "description": .string($0.description), "parameters": $0.parameters] })
     }
 
-    /// Only a turn with something before it can read back.
-    private func reader(revision: Int, turnID: String) -> [any ToolModule] {
-        guard revision > 1 else { return [] }
-        return [ConversationReader { [channel] at, count, textOffset in
+    /// The tools made for one turn, which work on its own conversation.
+    private func ownTools(sessionID: String, revision: Int, turnID: String) -> [any ToolModule] {
+        let drafting = SkillDrafting { [weak self] words in
+            guard let self else { throw DirectChannel.Lost() }
+            let result = try await command("draft_skill", words.mapValues(JSONValue.string).merging(["session_id": .string(sessionID)]) { $1 })
+            guard case .string(let message)? = result["message"] else { throw DirectChannel.Lost() }
+            return message
+        }
+        guard revision > 1 else { return [drafting] }  // nothing to read back
+        return [drafting, ConversationReader { [channel] at, count, textOffset in
             guard case .read(let text) = try await channel.request(.read(turnID: turnID, at: at, count: count, textOffset: textOffset)) else {
                 throw DirectChannel.Lost()
             }
@@ -545,7 +551,7 @@ public final class DirectTurnCoordinator {
         show(Active(sessionID: ticket.sessionID, branchID: ticket.branchID))
         guard !cancelRequested else { return End(status: "interrupted") }
         let turnID = ticket.turnID
-        let tools = dispatcher.begin(turnID: turnID, with: reader(revision: ticket.revision, turnID: turnID))
+        let tools = dispatcher.begin(turnID: turnID, with: ownTools(sessionID: ticket.sessionID, revision: ticket.revision, turnID: turnID))
         defer {
             dispatcher.end(turnID: turnID)
             runningID = nil

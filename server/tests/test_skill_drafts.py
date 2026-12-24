@@ -1,14 +1,19 @@
 import asyncio
+import json
+from pathlib import Path
 
 import pytest
 
 from bt import skill_library
 from bt.approvals import AGENT_SESSION, Approvals
+from bt.llm.handoff import actions_note
 from bt.skill_library import SkillLibrary
 from bt.tools import builtin
 from bt.tools.registry import ToolContext
 from bt.transcript import actions, changes
 from bt.transcript.commands import Commands
+from bt.transcript.direct import DirectError
+from bt.transcript.pitches import linked
 from bt.transcript.store import TranscriptStore
 
 DRAFT = {'name': 'lab-report', 'description': 'Formats lab reports: CHEM.', 'body': 'First, the title.\n\nThen the data.'}
@@ -152,3 +157,83 @@ def test_an_install_does_not_follow_a_link(store, skills, tmp_path):
 	_decide(store, 'approve')
 	_restarted(store)
 	assert list(outside.iterdir()) == [] and actions.get(store, _pitches(store)[1][0]['id']).state != 'succeeded'
+
+
+# -- new versions --
+
+
+def _reply(store, skills, pitch, by, **changed):
+	"""The owner answers in the draft's thread, and BT drafts again: on the Mac through a command, elsewhere with its tool."""
+	store.add_turn(pitch, 'user', 'Make it shorter.')
+	if by == 'tool':
+		return _draft(skills, session=pitch, **changed)
+	args = {'session_id': pitch, **DRAFT, **changed}
+	first = Commands(store).run('mac', 'c1', 'draft_skill', args).result
+	assert Commands(store).run('mac', 'c1', 'draft_skill', args).result == first  # the acknowledgement was lost
+	return first['message']
+
+
+@pytest.mark.parametrize('by', ['tool', 'command'])
+def test_asking_for_changes_puts_a_new_version_in_the_same_thread(store, skills, by):
+	_draft(skills)
+	[pitch], _ = _pitches(store)
+	assert 'this conversation' in _reply(store, skills, pitch['id'], by, body='Shorter.')
+	pitches, found = _pitches(store)
+	assert [p['id'] for p in pitches] == [pitch['id']]
+	assert [a['state']['state'] for a in found] == ['superseded', 'proposed']
+	# The pitch still has the old words, so the new ones are on the action.
+	assert 'Shorter.' in found[-1]['state']['detail'] and DRAFT['description'] in found[-1]['state']['detail']
+	_decide(store, 'approve')
+	_restarted(store)
+	assert skills.get('lab-report').body == 'Shorter.'
+
+
+def test_an_accepted_skill_can_be_changed_again_in_its_thread(store, skills):
+	_draft(skills)
+	[pitch], _ = _pitches(store)
+	for number, body in enumerate(['Second.', 'Third.']):
+		_decide(store, 'approve', f'd{number}')
+		_restarted(store)
+		_reply(store, skills, pitch['id'], 'tool', body=body)
+	_decide(store, 'approve', 'last')
+	_restarted(store)
+	assert skills.get('lab-report').body == 'Third.'
+	assert [a['state']['state'] for a in _pitches(store)[1]] == ['succeeded'] * 3
+
+
+def test_another_skill_in_the_same_thread_leaves_the_first_waiting(store, skills):
+	_draft(skills)
+	[pitch], _ = _pitches(store)
+	_reply(store, skills, pitch['id'], 'command', name='essay')
+	assert [a['state']['state'] for a in _pitches(store)[1]] == ['proposed', 'proposed'] and len(_pitches(store)[0]) == 1
+
+
+def test_a_new_version_from_another_chat_replaces_the_waiting_one(store, skills):
+	_draft(skills)
+	sid = store.new_session()
+	assert 'Inbox' in Commands(store).run('mac', 'c1', 'draft_skill', {'session_id': sid, **DRAFT, 'body': 'Newer.'}).result['message']
+	pitches, found = _pitches(store)
+	assert len(pitches) == 2 and [a['state']['state'] for a in found] == ['superseded', 'proposed']
+
+
+def test_the_next_model_reads_the_version_that_is_waiting(store, skills):
+	_draft(skills)
+	[pitch], _ = _pitches(store)
+	_reply(store, skills, pitch['id'], 'tool', body='Shorter.')
+	with store.transaction() as conn:
+		note = actions_note(linked(conn, pitch['id']))
+	assert 'Shorter.' in note and 'Then the data' not in note
+
+
+@pytest.mark.parametrize('change', [{'name': '../escape'}, {'body': ' '}, {'session_id': 'gone'}])
+def test_a_bad_draft_from_the_mac_is_refused_in_words(store, skills, change):
+	with pytest.raises(DirectError) as refused:
+		Commands(store).run('mac', 'c1', 'draft_skill', {'session_id': store.new_session(), **DRAFT, **change})
+	assert str(refused.value) and _pitches(store) == ([], [])
+
+
+def test_the_macs_command_matches_the_shared_fixture(store, skills):
+	draft = json.loads((Path(__file__).parent / 'fixtures/direct/inbox.json').read_text())['draft']
+	with store.transaction() as conn:
+		conn.execute("INSERT INTO sessions (id, started_at) VALUES ('s-1', 1.0)")
+	assert Commands(store).run('mac', 'cmd-1', 'draft_skill', draft['send']['args']).result == draft['receive']['result']

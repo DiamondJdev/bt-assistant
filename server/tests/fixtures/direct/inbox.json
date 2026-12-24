@@ -8,7 +8,8 @@
       "kind": "action", "id": "action-1", "revision": 1, "deleted": false,
       "state": {
         "id": "action-1", "pitch_id": "pitch-1", "branch_id": "main", "group": "", "position": 0, "kind": "memory_write",
-        "summary": "memory_write name=wire-fact", "state": "proposed", "outcome": null, "job_id": null, "created_at": 1000.0, "updated_at": 1000.0
+        "summary": "memory_write name=wire-fact", "state": "proposed", "outcome": null, "job_id": null, "created_at": 1000.0, "updated_at": 1000.0,
+        "detail": null
       }
     }
   ],
@@ -22,5 +23,15 @@
   "decide": {
     "send": {"v": 2, "type": "command", "request_id": "cmd-1", "name": "decide", "args": {"decision": "approve", "actions": [{"action_id": "action-1", "revision": 1}]}},
     "receive": {"v": 2, "type": "command_receipt", "request_id": "cmd-1", "name": "decide", "result": {"actions": [{"action_id": "action-1", "revision": 2, "state": "approved"}]}}
+  },
+  "draft": {
+    "send": {
+      "v": 2, "type": "command", "request_id": "cmd-1", "name": "draft_skill",
+      "args": {"session_id": "s-1", "name": "lab-report", "description": "Formats lab reports.", "body": "First, the title."}
+    },
+    "receive": {
+      "v": 2, "type": "command_receipt", "request_id": "cmd-1", "name": "draft_skill",
+      "result": {"message": "Drafted lab-report. It's in Inbox, and stays off until the owner accepts it there."}
+    }
   }
 }

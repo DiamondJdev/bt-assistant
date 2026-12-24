@@ -217,7 +217,7 @@ def propose(store: TranscriptStore, job_id: str, call: actions.Proposal) -> str:
 			if state in _ASKED:
 				return f"You already asked for this. It is {state}{f': {outcome}' if outcome else ''}."
 		title = f"A Firefly job asks to run {call.kind}"
-		actions.insert_pitch(store, conn, "job", title, f"{title}: {call.summary}", [call], time.time(), job_id)
+		actions.insert_pitch(conn, "job", title, f"{title}: {call.summary}", [call], time.time(), job_id)
 	return "Pilot has to approve this first. Finish what you can without it. BT starts you again with the outcome."
 
 

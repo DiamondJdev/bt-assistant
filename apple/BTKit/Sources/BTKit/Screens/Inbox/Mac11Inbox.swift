@@ -170,6 +170,8 @@ struct InboxCard: View {
         }
         ForEach(group.actions) { action in
             row(action)
+            // Open while it waits, because the owner accepts what they have read.
+            if let words = pitch.unread(action) { InboxDetail(words: words, isOpen: action.state == .proposed).id("\(action.id) \(action.state)") }
             if action.id != group.actions.last?.id { Rectangle().fill(.mac11(.line)).frame(height: 1).padding(.horizontal, 16) }
         }
     }
@@ -229,5 +231,21 @@ struct InboxCard: View {
 
     private func decide(_ decision: InboxModel.Decision, _ actions: [InboxAction]) {
         Task { await inbox.decide(decision, actions) }
+    }
+}
+
+/// Everything a change would add, under its row.
+private struct InboxDetail: View {
+    let words: String
+    @State var isOpen: Bool
+
+    var body: some View {
+        DisclosureGroup("What it says", isExpanded: $isOpen) {
+            Text(words).mac11(.body).lineSpacing(3).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+        }
+        .mac11(.small).foregroundStyle(.mac11(.muted))
+        .padding(.leading, 46).padding(.trailing, 16).padding(.bottom, 12)
     }
 }
