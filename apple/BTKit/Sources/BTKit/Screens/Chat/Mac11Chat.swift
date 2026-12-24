@@ -64,6 +64,10 @@ struct Mac11Chat: View {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
+            if let refusal = store.inbox?.problem, refusal.about == chat.selectedSessionID ?? "" {
+                Text(refusal.text).mac11(.meta).foregroundStyle(.mac11(.warn))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
+            }
             if chat.editing != nil {
                 HStack(spacing: 8) {
                     Text("Editing a message. Sending it starts a new version; the old one stays.")
@@ -78,7 +82,7 @@ struct Mac11Chat: View {
                 stop: chat.canStop ? { Task { await chat.stop() } } : nil,
                 send: { Task { await chat.send() } }
             )
-            ComposerTray(chat: chat, router: router)
+            ComposerTray(chat: chat, router: router, inbox: store.inbox)
         }
         .padding(.horizontal, 32)
         .padding(.bottom, 16)
@@ -261,7 +265,7 @@ struct ChatMessages: View {
             ScrollView { thread }
                 // Not a bottom scroll anchor, which would also push a short thread down.
                 .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: [chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last]) {
+                .onChange(of: [chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last, store.inbox?.jobs.last { $0.sessionID == chat.selectedSessionID }?.id]) {
                     BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
         }
@@ -274,6 +278,10 @@ struct ChatMessages: View {
             if turns.isEmpty, chat.streamingText == nil, chat.errorMessage == nil {
                 Text(chat.selectedSessionID == nil ? "Ask BT anything. It can read your calendar, focus and projects." : "Loading this conversation…")
                     .mac11(.read).foregroundStyle(.mac11(.muted))
+                if chat.selectedSessionID == nil, store.inbox != nil {
+                    Text("For longer work, write it below and choose Send to Firefly. It keeps going while this Mac sleeps, and the answer comes back here.")
+                        .mac11(.body).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
+                }
             }
             ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
                 if let time = ChatText.timeLabel(before: index, in: turns, now: store.now, calendar: store.calendar) {
@@ -290,6 +298,7 @@ struct ChatMessages: View {
                 if shows { ChatBubble(text: text, isOwner: false, note: nil) }
             }
             ForEach(chat.serverRequests.filter { store.inbox?.holds($0.id) != true }) { ChatRequestCard(request: $0, chat: chat) }
+            if let inbox = store.inbox { ChatJobs(store: store, inbox: inbox, chat: chat) }
             problems
             Color.clear.frame(height: 1).id("bottom")
         }

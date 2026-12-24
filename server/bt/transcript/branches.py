@@ -11,6 +11,8 @@ import sqlite3
 import time
 import uuid
 
+from bt.transcript import pitches
+
 MAIN_BRANCH = "main"  # every conversation's first branch; it has no row in `branches`
 
 SCHEMA = """
@@ -106,4 +108,10 @@ def copy(conn: sqlite3.Connection, session_id: str, branch_id: str, turn_id: str
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
 		[(str(uuid.uuid4()), target, *row) for row in rows],
 	)
+	# The copy has one branch, so what happened along the copied path belongs to that one.
+	inherited = {row[0] for row in conn.execute(f"{PATH} SELECT DISTINCT branch_id FROM path", {"session": session_id, "branch": branch_id})}
+	pitches.link(conn, target, [
+		{**each, "branch_id": MAIN_BRANCH if each["branch_id"] in inherited else each["branch_id"]}
+		for each in pitches.linked(conn, session_id)
+	])
 	return target

@@ -68,9 +68,11 @@ struct DirectTicket: Decodable, Equatable, Sendable {
     let history: [Message]
     let resumeRef: String?
     let seenRevision: Int
+    /// What BT did or asked to do from this conversation, for the runtime to pass on. Nil from an older server.
+    let actions: [JSONValue]?
 
     private enum CodingKeys: String, CodingKey {
-        case turnID = "turn_id", sessionID = "session_id", branchID = "branch_id", revision, history
+        case turnID = "turn_id", sessionID = "session_id", branchID = "branch_id", revision, history, actions
         case resumeRef = "resume_ref", seenRevision = "seen_revision"
     }
 }
@@ -91,8 +93,10 @@ struct DirectStatus: Decodable, Equatable, Sendable {
     let revision: Int
     let ticket: DirectTicket?
     let receipt: DirectReceipt?
+    /// As on a ticket, so a message can be measured before it's sent.
+    let actions: [JSONValue]?
 
-    private enum CodingKeys: String, CodingKey { case sessionID = "session_id", branchID = "branch_id", revision, ticket, receipt }
+    private enum CodingKeys: String, CodingKey { case sessionID = "session_id", branchID = "branch_id", revision, ticket, receipt, actions }
 }
 
 struct DirectCommandReceipt: Decodable, Equatable, Sendable {
@@ -107,6 +111,8 @@ struct DirectCommandReceipt: Decodable, Equatable, Sendable {
 struct DirectRefusal: Decodable, Error, Equatable, Sendable {
     let code: String
     let message: String
+    /// The object's current one, where that helps.
+    var revision: Int?
 }
 
 enum DirectReply: Decodable, Equatable, Sendable {

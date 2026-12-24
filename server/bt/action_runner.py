@@ -44,9 +44,13 @@ class Operation:
 
 # Database calls here are not moved to a thread: nothing may cancel BT between an outcome and saving it.
 class ActionRunner:
-	def __init__(self, store: Callable[[], TranscriptStore], find: Callable[[str], Operation | None]) -> None:
+	def __init__(
+		self, store: Callable[[], TranscriptStore], find: Callable[[str], Operation | None],
+		find_for_job: Callable[[str], Operation | None] | None = None,
+	) -> None:
 		self._store = store
 		self._find = find
+		self._find_for_job = find_for_job or find
 		self._task: asyncio.Task | None = None
 		self._again = False
 		# Uncertain actions still to be looked up. One whose lookup fails stays here for the next kick.
@@ -93,8 +97,11 @@ class ActionRunner:
 			log.warning("action left as it is id=%s error_type=%s", action.id, type(exc).__name__)
 			return False
 
+	def _operation(self, action: Action) -> Operation | None:
+		return (self._find_for_job if action.job_id else self._find)(action.kind)
+
 	async def _execute(self, action: Action) -> None:
-		operation = self._find(action.kind)
+		operation = self._operation(action)
 		if operation and operation.source and action.source_revision is not None:
 			async with asyncio.timeout(CALL_SECONDS):
 				now = await operation.source(action)
@@ -119,7 +126,7 @@ class ActionRunner:
 		self._move(action, "succeeded", said)
 
 	async def _settle(self, action: Action) -> None:
-		operation = self._find(action.kind)
+		operation = self._operation(action)
 		if operation is None or operation.lookup is None:
 			return
 		async with asyncio.timeout(CALL_SECONDS):
@@ -133,8 +140,8 @@ class ActionRunner:
 			actions.move(conn, action.id, state, outcome)
 
 
-def tool_operation(kind: str) -> Operation | None:
-	"""An outside agent's call to one of BT's tools."""
+def tool_operation(kind: str, by_agent: bool = True) -> Operation | None:
+	"""A call to one of BT's tools by an outside agent, or by a job the owner delegated."""
 	from bt.tools.registry import call_tool, check_required, default_context
 
 	spec = _spec(kind)
@@ -146,7 +153,7 @@ def tool_operation(kind: str) -> Operation | None:
 		config = get_config()
 		if not config.tools_enabled:
 			return "BT's tools are turned off."
-		return None if config.mcp_token else "Agents no longer have access to BT."
+		return None if config.mcp_token or not by_agent else "Agents no longer have access to BT."
 
 	async def run(action: Action) -> str:
 		context = default_context(AGENT_SESSION, "text")
@@ -158,7 +165,7 @@ def tool_operation(kind: str) -> Operation | None:
 		except ValueError as exc:
 			raise NotDone(str(exc)) from exc
 		except (TypeError, AttributeError) as exc:
-			raise NotDone(f"The agent sent something {kind} can't use.") from exc
+			raise NotDone(f"The {'agent' if by_agent else 'job'} sent something {kind} can't use.") from exc
 		return await call_tool(spec, context, action.arguments)
 
 	async def source(action: Action) -> str:

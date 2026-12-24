@@ -630,12 +630,12 @@ public final class ChatModel {
             let choice = try await direct.choice(for: asked, wanted: wanted)
             // Connecting may have settled the message before this one, which names their conversation.
             if sent?.view == view { (sessionID, branch) = (selectedSessionID ?? "", branchID) }
-            let place = sessionID.isEmpty ? (branchID: DirectRequest.mainBranch, revision: 0)
+            let place = sessionID.isEmpty ? (branchID: DirectRequest.mainBranch, revision: 0, actions: nil)
                 : try await direct.place(in: sessionID, branchID: branch)
             guard !stopRequested else { throw CancellationError() }
             let outcome = try await direct.send(
                 sessionID: sessionID, branchID: place.branchID, revision: place.revision - (sending.replaced?.rest.count ?? 0),
-                choice: choice, text: text, context: context, fork: sending.replaced.map { DirectFork(turnID: $0.after) }
+                choice: choice, text: text, context: context, fork: sending.replaced.map { DirectFork(turnID: $0.after) }, actions: place.actions
             )
             sent = nil
             await finish(outcome, provider: choice.provider, text: text)
@@ -766,7 +766,7 @@ public final class ChatModel {
 
     private func joined(_ text: String, _ draft: String) -> String { draft.isEmpty ? text : "\(text)\n\(draft)" }
 
-    private func reloadHistory(onlyWhileAnswering: Bool = false) async {
+    func reloadHistory(onlyWhileAnswering: Bool = false) async {
         let (shown, branch) = (view, branchID)
         guard let id = selectedSessionID, let endpoints,
               let history = try? await makeAPI(endpoints).history(sessionID: id, branchID: branch),

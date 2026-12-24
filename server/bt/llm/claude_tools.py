@@ -24,7 +24,9 @@ def _sdk_tool(entry: CatalogTool) -> SdkMcpTool[Any]:
 
 # BT's own chat: no tool asks for approval here.
 def bt_mcp_server(conv: Conversation, io: Callable[[], TurnIO]) -> tuple[McpSdkServerConfig, list[str]]:
-	if get_config().direct:
+	if conv.tools is not None:
+		entries = list(conv.tools)
+	elif get_config().direct:
 		entries = client_catalog(conv, io)
 	else:
 		entries = catalog(conv.ctx, conv.client_tools, io, conversation_tool=True)

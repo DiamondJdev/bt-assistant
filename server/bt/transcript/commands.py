@@ -11,11 +11,11 @@ import sqlite3
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from bt.transcript import actions, branches, changes
+from bt.transcript import actions, branches, changes, jobs
 from bt.transcript.direct import DirectError
 from bt.transcript.store import TranscriptStore
 
@@ -74,9 +74,36 @@ def _fork(conn: sqlite3.Connection, profile_id: str, args: ForkConversation) -> 
 	return {"session_id": target}
 
 
+class Delegate(CommandArgs):
+	session_id: str  # empty to open a conversation with the instruction as its first message
+	branch_id: str
+	turn_id: str  # the last message the job may read; empty with a new conversation
+	instruction: Annotated[str, Field(min_length=1, max_length=16_000, pattern=r"\S")]
+	provider: Literal["claude", "codex"]
+	needs_mac: bool = False  # the Mac that asks
+
+
+def _delegate(conn: sqlite3.Connection, profile_id: str, args: Delegate) -> dict[str, Any]:
+	return jobs.delegate(
+		conn, args.session_id, args.branch_id, args.turn_id, args.instruction, args.provider,
+		profile_id if args.needs_mac else None,
+	)
+
+
+class CancelJob(CommandArgs):
+	job_id: str
+	revision: Annotated[int, Field(ge=1)]
+
+
+def _cancel_job(conn: sqlite3.Connection, profile_id: str, args: CancelJob) -> dict[str, Any]:
+	return jobs.cancel(conn, args.job_id, args.revision)
+
+
 COMMANDS: dict[str, Command] = {
 	"decide": Command(Decide, _decide),
 	"fork_conversation": Command(ForkConversation, _fork),
+	"delegate": Command(Delegate, _delegate),
+	"cancel_job": Command(CancelJob, _cancel_job),
 }
 
 

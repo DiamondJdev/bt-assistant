@@ -13,7 +13,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS pitches (
 	id TEXT PRIMARY KEY REFERENCES sessions(id),
 	revision INTEGER NOT NULL,
-	provider TEXT NOT NULL,      -- who asks: 'bt', or 'mcp' for an outside agent
+	provider TEXT NOT NULL,      -- who asks: 'bt', 'mcp' for an outside agent, or 'job' for delegated work
 	title TEXT NOT NULL,
 	created_at REAL NOT NULL
 );
@@ -33,7 +33,16 @@ CREATE TABLE IF NOT EXISTS actions (
 	outcome TEXT,                -- why it's in this state, for the owner
 	revision INTEGER NOT NULL,
 	created_at REAL NOT NULL,
-	updated_at REAL NOT NULL
+	updated_at REAL NOT NULL,
+	job_id TEXT                  -- the delegated job that asked for it
+);
+
+-- Actions a copied conversation took over from its source.
+CREATE TABLE IF NOT EXISTS action_links (
+	session_id TEXT NOT NULL REFERENCES sessions(id),
+	action_id TEXT NOT NULL REFERENCES actions(id),
+	branch_id TEXT NOT NULL,
+	PRIMARY KEY (session_id, action_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_actions_pitch ON actions(pitch_id, position);
@@ -58,7 +67,27 @@ def load_action(conn: sqlite3.Connection, action_id: str) -> dict[str, Any] | No
 	return row(
 		conn,
 		"""SELECT id, pitch_id, branch_id, group_name AS "group", position, kind, summary, state, outcome,
-			created_at, updated_at FROM actions WHERE id = ?""", action_id,
+			job_id, created_at, updated_at FROM actions WHERE id = ?""", action_id,
+	)
+
+
+def linked(conn: sqlite3.Connection, session_id: str) -> list[dict[str, Any]]:
+	"""Every action a conversation is linked to: its own, its jobs' and those it was copied with. Oldest first."""
+	cursor = conn.execute(
+		"""SELECT a.id, a.kind, a.summary, a.state, a.outcome,
+			COALESCE(l.branch_id, CASE WHEN a.pitch_id = ?1 THEN a.branch_id ELSE j.branch_id END) AS branch_id
+			FROM actions a LEFT JOIN jobs j ON j.id = a.job_id
+			LEFT JOIN action_links l ON l.action_id = a.id AND l.session_id = ?1
+			WHERE a.pitch_id = ?1 OR j.session_id = ?1 OR l.session_id = ?1 ORDER BY a.created_at, a.rowid""", (session_id,),
+	)
+	names = [column[0] for column in cursor.description]
+	return [dict(zip(names, found)) for found in cursor.fetchall()]
+
+
+def link(conn: sqlite3.Connection, session_id: str, actions: list[dict[str, Any]]) -> None:
+	conn.executemany(
+		"INSERT INTO action_links (session_id, action_id, branch_id) VALUES (?, ?, ?)",
+		[(session_id, each["id"], each["branch_id"]) for each in actions],
 	)
 
 

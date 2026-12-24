@@ -257,10 +257,10 @@ public final class DirectTurnCoordinator {
     // MARK: Sending
 
     /// A branch and its length on Firefly, which a new turn must name. Without a branch, the active one.
-    func place(in sessionID: String, branchID: String? = nil) async throws -> (branchID: String, revision: Int) {
+    func place(in sessionID: String, branchID: String? = nil) async throws -> (branchID: String, revision: Int, actions: [JSONValue]?) {
         try await reconnect()
         let status = try await status(.sessionStatus(sessionID: sessionID, branchID: branchID))
-        return (status.branchID, status.revision)
+        return (status.branchID, status.revision, status.actions)
     }
 
     /// Changes something on Firefly once, and returns what it did. A lost answer is asked for, never sent again.
@@ -292,12 +292,13 @@ public final class DirectTurnCoordinator {
     }
 
     /// Asked before Firefly stores the message, so one that is too large stays a draft.
-    private func checkFit(_ text: String, choice: ModelChoice, context: String?, revision: Int) async throws {
+    private func checkFit(_ text: String, choice: ModelChoice, context: String?, revision: Int, actions: [JSONValue]?) async throws {
         var body: [String: JSONValue] = [
             "provider": .string(choice.provider), "model": .string(choice.model), "text": .string(text),
             "tools": Self.tools(dispatcher.offer(with: reader(revision: revision + 1, turnID: ""))),
         ]
         body["context"] = context.map(JSONValue.string)
+        body["actions"] = actions.map(JSONValue.array)
         let fit: RuntimeFit
         do { fit = try await runtime.fit(body) } catch { throw Failure.refused(error.localizedDescription) }
         guard !fit.fits else { return }
@@ -354,14 +355,14 @@ public final class DirectTurnCoordinator {
     @discardableResult
     func send(
         sessionID: String, branchID: String = DirectRequest.mainBranch, revision: Int, choice: ModelChoice, text: String,
-        context: String? = nil, fork: DirectFork? = nil
+        context: String? = nil, fork: DirectFork? = nil, actions: [JSONValue]? = nil
     ) async throws -> Outcome {
         guard !isSending else { throw Failure.busy }
         isSending = true
         cancelRequested = false
         defer { isSending = false }
         try await reconnect()
-        try await checkFit(text, choice: choice, context: context, revision: revision)
+        try await checkFit(text, choice: choice, context: context, revision: revision, actions: actions)
         guard !cancelRequested else { throw CancellationError() }
         guard let server else { throw Failure.offline }
         ownsRecord = true
@@ -507,6 +508,7 @@ public final class DirectTurnCoordinator {
         ]
         body["effort"] = choice.effort.map(JSONValue.string)
         body["context"] = context.map(JSONValue.string)
+        body["actions"] = ticket.actions.map(JSONValue.array)
         do {
             let frames = try await runtime.run(id: turnID, body: body)
             runningID = turnID

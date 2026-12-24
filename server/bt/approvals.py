@@ -13,6 +13,7 @@ import uuid
 from contextlib import suppress
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Literal
 
 from bt.action_runner import AGENT_SESSION, ActionRunner, Operation, source_of, tool_operation
@@ -44,10 +45,11 @@ def _call_row(action: Action, provider: str) -> RequestRow:
 
 class Approvals:
 	def __init__(
-		self, store: TranscriptStore | None = None, find: Callable[[str], Operation | None] = tool_operation
+		self, store: TranscriptStore | None = None, find: Callable[[str], Operation | None] = tool_operation,
+		find_for_job: Callable[[str], Operation | None] = partial(tool_operation, by_agent=False),
 	) -> None:
 		self._store = store
-		self.actions = ActionRunner(lambda: self.store, find)
+		self.actions = ActionRunner(lambda: self.store, find, find_for_job)
 		# The agent calls clients have been told about.
 		self._shown: dict[str, RequestRow] = {}
 		self._stop_watching: Callable[[], None] | None = None

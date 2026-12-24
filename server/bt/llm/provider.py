@@ -15,6 +15,8 @@ from bt.tools.registry import ToolContext
 if TYPE_CHECKING:
 	from pipecat.processors.aggregators.llm_context import LLMContextMessage
 
+	from bt.llm.tool_catalog import CatalogTool
+
 
 @dataclass(frozen=True)
 class Failure:
@@ -78,6 +80,8 @@ class Conversation:
 	session_id: str
 	ctx: ToolContext | None
 	client_tools: tuple[dict[str, Any], ...] = ()
+	# Exactly these tools and no live questions to the owner: a delegated job.
+	tools: tuple[CatalogTool, ...] | None = None
 	# Unset leaves the choice to the configuration, then the CLI.
 	model: str | None = None
 	effort: str | None = None

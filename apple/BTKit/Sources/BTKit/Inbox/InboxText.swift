@@ -24,8 +24,7 @@ enum InboxText {
     }
 
     static func age(_ date: Date?, now: Date, calendar: Calendar) -> String {
-        let read = date.map { "This is what it last said, \(ChatText.time($0, now: now, calendar: calendar))." } ?? "This may be out of date."
-        return "BT's server isn't answering. \(read) You can decide when it's back."
+        "\(jobAge(date, now: now, calendar: calendar)) You can decide when it's back."
     }
 
     /// Only a count Firefly stands behind now may say that nothing waits.

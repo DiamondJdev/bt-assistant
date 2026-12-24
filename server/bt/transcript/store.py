@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from bt.config import CONFIG
-from bt.transcript import branches, changes, pitches
+from bt.transcript import branches, changes, job_table, pitches
 from bt.transcript.branches import MAIN_BRANCH, PATH
 from bt.llm.streaming import CUT_OFF_NOTICE
 
@@ -172,8 +172,9 @@ class TranscriptStore:
 		self._listeners: tuple[Callable[[], None], ...] = ()
 		self._conn.execute("PRAGMA foreign_keys=ON")
 		self._conn.execute("PRAGMA journal_mode=WAL")
-		self._conn.executescript(SCHEMA + branches.SCHEMA + pitches.SCHEMA)
+		self._conn.executescript(SCHEMA + branches.SCHEMA + pitches.SCHEMA + job_table.SCHEMA)
 		self._add_columns("turns", context="TEXT")
+		self._add_columns("actions", job_id="TEXT")
 		self._migrate_providers()
 		self._migrate_branches()
 		changes.open_feed(self._conn)
@@ -226,8 +227,12 @@ class TranscriptStore:
 				yield self._conn
 			moved = changes.head(self._conn) != before
 		if moved:
-			for listener in self._listeners:
-				listener()
+			self.wake()
+
+	# Tells listeners to look again. A conversation can become free without anything in the feed moving.
+	def wake(self) -> None:
+		for listener in self._listeners:
+			listener()
 
 	# `fn` runs after each commit that moves the change feed, on the writer's thread. Returns the way to stop.
 	def listen(self, fn: Callable[[], None]) -> Callable[[], None]:
@@ -259,6 +264,7 @@ class TranscriptStore:
 		finally:
 			with self._lock:
 				self._busy.discard(session_id)
+			self.wake()
 
 	def _require_session(self, session_id: str) -> None:
 		if not self._conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone():
@@ -397,6 +403,10 @@ class TranscriptStore:
 	def turn_position(self, session_id: str, turn_id: str) -> int | None:
 		with self._lock:
 			return branches.position(self._conn, session_id, self._branch(session_id, None), turn_id)
+
+	def linked_actions(self, session_id: str) -> list[dict]:
+		with self._lock:
+			return pitches.linked(self._conn, session_id)
 
 	# The provider references below are the active branch's.
 
