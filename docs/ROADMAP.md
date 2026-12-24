@@ -1,7 +1,7 @@
 <!-- bt-project: bt -->
 # Roadmap
 
-Updated 2026-12-20. Mac 11 is the next milestone. The [product specification](superpowers/specs/2026-12-20-mac-11-design.md) sets its scope. The original phase names below keep earlier plans traceable.
+Updated 2026-12-24. Mac 11 is the next milestone. The [product specification](superpowers/specs/2026-12-20-mac-11-design.md) sets its scope. The original phase names below keep earlier plans traceable.
 
 - The Mac client plan: [2026-10-19-monorepo-and-mac-client.md](superpowers/plans/2026-10-19-monorepo-and-mac-client.md), called "Mac" below.
 - The provider spec: [2026-12-07-pi-and-subscription-providers-design.md](superpowers/specs/2026-12-07-pi-and-subscription-providers-design.md), called "Providers".
@@ -39,10 +39,10 @@ The phases share one release decision. Start technical validation with R1 to R5.
 | Phase | Work and dependencies | Evidence to move forward |
 | --- | --- | --- |
 | 1. Runtime and installation | Isolate BT Dev from production. Establish the Mac interactive runtime, Firefly connection, separate provider logins, local tools, permissions and backup inventory. Validate the tag-based release path early. | Launch at login, run a local turn, disconnect and reconnect safely. |
-| 2. Chat and durable work | Build on phase 1 for branches, attachments, provider controls, Inbox, approvals, isolated temporary chats, delegated jobs, skills and memory. | Resume a conversation, approve a subset and retry without duplicating work. |
+| 2. Chat and durable work | Build on phase 1 for branches, attachments, provider controls, Inbox, approvals, isolated temporary chats, delegated jobs, skills and memory. Add several chats at once, a queued follow-up, search across every chat and the rest of the [T3 Code list](superpowers/plans/2026-12-24-t3-code-adoption.md). | Resume a conversation, approve a subset and retry without duplicating work. |
 | 3. Projects and tasks | Bring Triage 3 and 6 into Mac 11. Build the index, `/projects`, `project_*` tools through chat and `/mcp`, nightly repo checks, status rules, consolidated Projects, semantic retrieval and native tasks. Extend the editor heartbeat with workspace identity. | Inspect a project from vault to app, verify activity and check a read-only roadmap mirror. |
 | 4. Calendar, Focus and sources | Connect native tasks and projects to EventKit and Pomodoro. Include Obsidian, GitHub, Gmail and weather. Verify university email, assignments and deadlines wherever access permits. | Prepare a study session, revise a tentative schedule and approve only selected events. Record R6 coverage. |
-| 5. Home and proactive work | Fold Mac 8 and Triage 4 into the new Home and Inbox. Connect event tagging, event-to-focus, scheduled briefings, significant changes, custom schedules, notification priority, quiet hours and usage-aware routing. Exercise weekly review and undo for a week. | Test live as capabilities land. Verify real briefing data, bounded retries and behavior on a sleeping Mac. |
+| 5. Home and proactive work | Fold Mac 8 and Triage 4 into the new Home and Inbox. Connect event tagging, event-to-focus, scheduled briefings, significant changes, custom schedules, notification priority, quiet hours and usage-aware routing. Exercise weekly review and undo for a week. The [scheduler](superpowers/plans/2026-12-24-t3-code-adoption.md#6-scheduler) comes first and is built early, because the briefing and Inbox's hourly checks both need it. | Test live as capabilities land. Verify real briefing data, bounded retries and behavior on a sleeping Mac. |
 | 6. Cutover and evaluation | Verify updates, portable exports and recovery. Back up before an authorized clean start. Evaluate the integrated candidate with both runtimes. | All functional checks and five adoption targets pass with no release blockers. |
 
 Phase 1 status, December 22, 2026: local turns with both providers and safe reconnection passed in the installed BT Dev and against an isolated Pi pod. Launch at login passed only with a simulated login event. A real restart, login item revocation and running beside the production app are still open. See the [evidence](research/mac-11/phase-1-evidence.md).
@@ -59,6 +59,7 @@ Later candidates include Slack, Teams, Google Drive, custom event automations, f
 
 ## Decisions
 
+- **T3 Code (2026-12-24).** BT takes T3 Code's ideas and writes its own code. The [plan](superpowers/plans/2026-12-24-t3-code-adoption.md) lists what comes over and in what order.
 - **Execution (2026-12-20).** The Mac runs interactive agents. Firefly owns shared state, background schedules and explicitly delegated work. Direct provider changes require consent. Background jobs can switch automatically.
 - **Distribution (2026-12-20).** Integrate on `development`, promote tested changes to `main` and publish Mac builds from manual version tags. Install updates after owner approval.
 - **Project roadmaps (2026-12-17, clarified 2026-12-20).** A marked repository `docs/ROADMAP.md` owns the plan. BT mirrors its open items into the hub note using read-only GitHub access (`BT_GITHUB_TOKEN`). Otherwise the plan lives in the hub note's `## Next`. Sparks, shipped and killed projects need no plan.
@@ -67,5 +68,6 @@ Later candidates include Slack, Teams, Google Drive, custom event automations, f
 
 ## Outstanding dependencies
 
+- Finish a reply on `/chat/ws` after its client drops, before Mac 12 ([plan](superpowers/plans/2026-12-24-t3-code-adoption.md#9-replies-that-outlive-a-dropped-connection)).
 - Refresh the iOS spec before Mac 12. Its model and escalation assumptions predate the subscription providers.
 - Verify independent Firefly backups before Mac 11 cutover. HDD 1 holds both the volume and nightly copies. Firefly's restic copy to HDD 2 needs separate verification.
