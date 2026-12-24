@@ -1,6 +1,6 @@
 # Adopting T3 Code's ideas
 
-**Status:** The owner approved the list on December 24, 2026. Nothing is built yet. The owner settled the scheduler's [open questions](#6-scheduler) the same day.
+**Status:** The owner approved the list on December 24, 2026. Steps 1 and 2 are built; the rest isn't started. The owner settled the scheduler's [open questions](#6-scheduler) the same day.
 
 **Goal:** Bring over the parts of [T3 Code](https://github.com/pingdotgg/t3code) that BT lacks. This plan comes from a review of T3 Code at `0401315` and BT at `7b112e0`.
 
@@ -30,20 +30,23 @@ Steps 2, 3, 7 and 8 change screens, so they need the UI check in `AGENTS.md`.
 
 A GitHub Actions workflow runs the existing commands on every pull request and on `main`: the server suite on Linux, and the Swift and companion packaging suites on macOS 27. No job uses a secret or signs in to a provider.
 
-- [ ] Write the workflow. Run the Linux commands in a container and the Mac commands on this Mac.
-- [ ] See all three jobs pass on GitHub.
+- [x] Write the workflow. Run the Linux commands in a container and the Mac commands on this Mac.
+- [x] See all three jobs pass on GitHub.
 - [ ] Require them before merging to `main`. This is a repository setting, so the owner turns it on.
 
 ## 2. Search and older chats
 
-The server lists the newest 50 chats and returns the newest 200 messages of one. Search in Chat looks only at the titles of the chats it has loaded, so anything older can't be found.
+Before this step, the server listed the newest 50 chats and returned the newest 200 messages of one. Search in Chat looked only at the titles of the chats it had loaded, so anything older couldn't be found.
 
-T3 Code keeps a full-text index. BT can scan instead: finding a phrase in 50,000 messages (52 MB) took 79 ms on the Mac. That needs no migration, and nothing can get out of step with the messages. Measure it on Firefly, and add an index if a search there takes longer than half a second.
+T3 Code keeps a full-text index. BT can scan instead: searching 50,000 messages in 1,000 chats took at most 78 ms on the Mac. That needs no migration, and nothing can get out of step with the messages.
 
-- [ ] Let `/sessions` take a search text and a position to continue from. Match titles and message text on the active branch, and return the matching line with each chat.
-- [ ] Let `/history` return the messages before a given one. Keep edits and forks right when only part of a conversation is loaded.
-- [ ] In Chat, search the server as the owner types, open a result at the matching message, and load older chats and messages on scroll. Offline, search what's loaded and say so.
-- [ ] Test `%` and `_` in a search, a match on another branch, Inbox threads that aren't in Chat, and a chat that moves up the list between two pages.
+Older chats and messages load by asking for a longer list, up to a `limit`, instead of a next page. A chat that moves up the list between two loads then can't be missed or shown twice, and edits and forks always see an unbroken end of the conversation.
+
+- [x] Let `/sessions` take a search text and a `limit`. Match titles and message text on the active branch, and return the matching line with each chat.
+- [x] Let `/history` take a `limit`. Keep edits and forks right when only part of a conversation is loaded.
+- [x] In Chat, search the server as the owner types, open a result at the matching message, load older chats on scroll and older messages with a button. Offline, search what's loaded and say so.
+- [x] Test `%` and `_` in a search, letters in either case in any alphabet, a match on another branch, Inbox threads that aren't in Chat, and lists that grow.
+- [ ] Measure a search on Firefly. Add an index if it takes longer than half a second.
 
 ## 3. Saved steps
 

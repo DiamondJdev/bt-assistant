@@ -247,10 +247,10 @@ enum ChatText {
     /// False until a streaming reply has more than an opening code fence.
     static func hasSomethingToShow(_ text: String) -> Bool { !MarkdownPart.split(text).allSatisfy(\.text.isEmpty) }
 
-    /// Nil without messages. The server sends at most the last 200.
-    static func count(_ turns: [ChatTurn]) -> String? {
+    /// Nil without messages.
+    static func count(_ turns: [ChatTurn], hasEarlier: Bool = false) -> String? {
         if turns.isEmpty { return nil }
-        return turns.count == 1 ? "1 message" : "\(turns.count)\(turns.count >= 200 ? "+" : "") messages"
+        return turns.count == 1 ? "1 message" : "\(turns.count)\(hasEarlier ? "+" : "") messages"
     }
 
     /// Shown above a message only when it came half an hour or more after the one before.

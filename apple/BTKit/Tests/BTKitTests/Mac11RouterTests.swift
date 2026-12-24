@@ -178,12 +178,12 @@ private final class FlakyAPI: ChatAPI, @unchecked Sendable {
     var isUp = true
     var beforeAnswer: (@Sendable () async -> Void)?
 
-    func sessions() async throws -> [ChatSessionSummary] {
+    func sessions(matching query: String, limit: Int) async throws -> [ChatSessionSummary] {
         await beforeAnswer?()
         guard isUp else { throw URLError(.cannotConnectToHost) }
         return []
     }
-    func history(sessionID: String, branchID: String?) async throws -> [ChatTurn] { [] }
+    func history(sessionID: String, branchID: String?, limit: Int) async throws -> [ChatTurn] { [] }
     func memories() async throws -> [ServerMemory] {
         [ServerMemory(name: "tea", description: "Likes tea", type: "user", updated: "2026-10-01T00:00:00Z")]
     }

@@ -107,10 +107,17 @@ private struct ChatSideList: View {
     let chat: ChatModel
     let router: Mac11Router
     @State private var query = ""
+    @State private var limit = ChatModel.chatPage
+    @State private var result: ChatSearchResult?
+    @FocusState private var isSearching: Bool
 
-    private var shown: [ChatSessionSummary] {
-        query.isEmpty ? chat.sessions : chat.sessions.filter { $0.label.localizedCaseInsensitiveContains(query) }
-    }
+    private struct Search: Equatable { let words: String, limit: Int, isReachable: Bool? }
+
+    private var words: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Nil until the answer for these words is here.
+    private var answer: ChatSearchResult? { result?.query == words ? result : nil }
+    private var shown: [ChatSessionSummary] { words.isEmpty ? chat.sessions : answer?.chats ?? chat.titled(words) }
+    private var hasMore: Bool { words.isEmpty ? chat.hasMoreChats : answer?.hasMore == true }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -127,7 +134,15 @@ private struct ChatSideList: View {
                 }
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.mac11(.muted))
-                    TextField("Search chats", text: $query).textFieldStyle(.plain).accessibilityLabel("Search chats by title")
+                    TextField("Search chats", text: $query).textFieldStyle(.plain)
+                        .focused($isSearching)
+                        .onExitCommand { query = "" }
+                        .accessibilityLabel("Search chats by title and message")
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).foregroundStyle(.mac11(.muted))
+                            .help("Clear search").accessibilityLabel("Clear search")
+                    }
                 }
                 .padding(.horizontal, 8)
                 .frame(minHeight: 30)
@@ -138,6 +153,18 @@ private struct ChatSideList: View {
             ChatUsage(chat: chat, router: router)
         }
         .background(.mac11(.bar))
+        .onChange(of: words) { limit = ChatModel.chatPage }
+        .task(id: Search(words: words, limit: limit, isReachable: chat.isReachable)) {
+            guard !words.isEmpty else { return result = nil }
+            // Not for every letter.
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled, let found = await chat.search(words, limit: limit) else { return }
+            result = found
+        }
+        .task(id: router.searchesChats) {
+            guard router.searchesChats else { return }
+            (isSearching, router.searchesChats) = (true, false)
+        }
     }
 
     private func unavailable(_ name: String, icon: String) -> some View {
@@ -157,17 +184,30 @@ private struct ChatSideList: View {
                 }
                 if let temporary = store.temporary, temporary.isOpen { temporaryRow(temporary) }
                 ForEach(shown) { row($0) }
+                if hasMore {
+                    // Loads by itself on scroll. The button is for when that failed.
+                    Button("Show more chats") { showMore() }
+                        .buttonStyle(.mac11(.ghost))
+                        .task(id: shown.count) { showMore() }
+                }
             }
             .padding(.horizontal, 8)
         }
     }
 
+    private func showMore() {
+        if words.isEmpty { Task { await chat.loadMoreChats() } } else { limit = shown.count + ChatModel.chatPage }
+    }
+
     /// Only a list the server sent may be called empty, and an old one says it's old.
     private func note(isEmpty: Bool) -> String? {
+        if !words.isEmpty {
+            guard let answer else { return "Searching…" }
+            return answer.problem ?? (isEmpty ? "No chats match." : nil)
+        }
         if chat.isReachable == false { return "BT's server isn't answering, so this list may be out of date." }
         if !chat.hasLoadedSessions { return "Loading conversations…" }
-        guard isEmpty else { return nil }
-        return query.isEmpty ? "No conversations yet." : "No titles match."
+        return isEmpty ? "No conversations yet." : nil
     }
 
     private func temporaryRow(_ temporary: TemporaryChat) -> some View {
@@ -184,9 +224,12 @@ private struct ChatSideList: View {
 
     private func row(_ session: ChatSessionSummary) -> some View {
         let selected = session.id == chat.selectedSessionID && store.temporary?.isShown != true
-        return Button { router.open(.chat(sessionID: session.id)) } label: {
+        return Button { router.open(session) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(session.label.isEmpty ? "Untitled" : session.label).lineLimit(1)
+                if let match = session.match {
+                    Text(ChatText.marked(match.text, words)).lineLimit(2).mac11(.small).foregroundStyle(.mac11(.muted))
+                }
                 Text(ChatText.time(Date(timeIntervalSince1970: session.updatedAt), now: store.now, calendar: store.calendar))
                     .mac11(.small).foregroundStyle(.mac11(.muted))
             }
@@ -266,8 +309,7 @@ private struct ChatHeader: View {
     let chat: ChatModel
 
     var body: some View {
-        let session = chat.sessions.first { $0.id == chat.selectedSessionID }
-        ChatTitleBar(title: session?.label ?? (chat.selectedSessionID == nil ? "New chat" : "Chat"), note: ChatText.count(chat.turns)) {}
+        ChatTitleBar(title: chat.currentSummary?.label ?? (chat.selectedSessionID == nil ? "New chat" : "Chat"), note: ChatText.count(chat.turns, hasEarlier: chat.hasEarlier)) {}
     }
 }
 
@@ -314,14 +356,20 @@ struct ChatMessages: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView { thread }
-                // Not a bottom scroll anchor, which would also push a short thread down.
-                .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+                // Not a bottom scroll anchor, which would also push a short thread down. One handler, because a chat
+                // and the message to show in it can arrive together.
                 .onChange(of: [
+                    chat.target,
                     chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last.map(ChatText.step),
                     store.inbox?.jobs.last { $0.sessionID == chat.selectedSessionID }?.id, pitch?.actions.last?.id,
                     chat.asks.last?.id,
-                ]) {
-                    BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
+                ], initial: true) { old, new in
+                    if let target = chat.target {
+                        proxy.scrollTo(target, anchor: .top)
+                        chat.target = nil
+                    } else if old == new || old.dropFirst() != new.dropFirst() {
+                        BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    }
                 }
                 .onChange(of: chat.editing?.id) { if let id = chat.editing?.id { proxy.scrollTo(id) } }
         }
@@ -338,6 +386,12 @@ struct ChatMessages: View {
                     Text("For longer work, write it below and choose Send to Firefly from the arrow beside Send. It keeps going while this Mac sleeps, and the answer comes back here.")
                         .mac11(.body).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            if chat.hasEarlier {
+                Button(chat.isLoadingEarlier ? "Loading…" : "Show earlier messages") { Task { await chat.loadEarlier() } }
+                    .buttonStyle(.mac11(.ghost))
+                    .disabled(chat.isLoadingEarlier || chat.isSending)
+                    .frame(maxWidth: .infinity)
             }
             ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
                 if let time = ChatText.timeLabel(before: index, in: turns, now: store.now, calendar: store.calendar) {

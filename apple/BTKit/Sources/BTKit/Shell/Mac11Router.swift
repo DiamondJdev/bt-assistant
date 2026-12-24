@@ -58,6 +58,8 @@ public final class Mac11Router {
     public var showsPermissions = false
     /// ⌃⌘S.
     public var showsSideList = true
+    /// ⌘F in Chat. The search field clears it once it has the keyboard.
+    var searchesChats = false
 
     private(set) var loadsProvidersOnChatEntry = true
     @ObservationIgnored var showSettings: (() -> Void)?
@@ -109,6 +111,19 @@ public final class Mac11Router {
     private func selectFromStore(_ tab: Mac11Tab) {
         selected = tab
         if tab != .chat { pendingChatID = nil }
+    }
+
+    /// A chat from the list, which may have been searched for.
+    func open(_ chat: ChatSessionSummary) {
+        open(.chat())
+        store.temporary?.hide()
+        pendingChatID = nil
+        Task { await store.chat?.select(chat) }
+    }
+
+    func searchChats() {
+        guard selected == .chat else { return }
+        (showsSideList, searchesChats) = (true, true)
     }
 
     func openPendingChat() {

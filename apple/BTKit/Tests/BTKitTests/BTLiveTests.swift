@@ -115,8 +115,8 @@ struct BTLiveTests {
 }
 
 private struct EmptyChatAPI: ChatAPI {
-    func sessions() async throws -> [ChatSessionSummary] { [] }
-    func history(sessionID: String, branchID: String?) async throws -> [ChatTurn] { [] }
+    func sessions(matching query: String, limit: Int) async throws -> [ChatSessionSummary] { [] }
+    func history(sessionID: String, branchID: String?, limit: Int) async throws -> [ChatTurn] { [] }
     func memories() async throws -> [ServerMemory] { [] }
     func requests() async throws -> [ServerRequest] { [] }
     func answer(requestID: String, decision: String, feedback: String?) async throws {}

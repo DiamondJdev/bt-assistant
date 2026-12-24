@@ -2,16 +2,13 @@ import Foundation
 
 /// Other versions of a conversation. Only turns that run on this Mac can start one.
 extension ChatModel {
-    /// The server sends at most this many turns, so the first of them may have others before it.
-    static let historyLimit = 200
-
     /// The message an action on `turn` is about: itself, or the one a reply answers.
     func question(for turn: ChatTurn) -> ChatTurn? { ChatText.question(for: turn, in: turns) }
 
     /// Whether the server knows `turn` and the one before it, which a new version starts after.
     func canReplace(_ turn: ChatTurn) -> Bool {
         guard direct != nil, turn.role == "user", let index = turns.firstIndex(where: { $0.id == turn.id }) else { return false }
-        if index == 0, turns.count >= Self.historyLimit { return false }
+        if index == 0, hasEarlier { return false }
         return turns[max(0, index - 1)...].allSatisfy { $0.branchID != nil }
     }
 

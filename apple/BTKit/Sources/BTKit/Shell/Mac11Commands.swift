@@ -39,9 +39,9 @@ public struct Mac11Commands: Commands {
                 Button("Go to Today") { router.goToToday() }
                     .keyboardShortcut("t")
                     .disabled(router.selected != .calendar)
-                Button("Search This Screen (Not Available Yet)") {}
+                Button(router.selected == .chat ? "Search Chats" : "Search This Screen (Not Available Yet)") { router.searchChats() }
                     .keyboardShortcut("f")
-                    .disabled(true)
+                    .disabled(router.selected != .chat)
                 Button(router.showsSideList ? "Hide Side List" : "Show Side List") { router.showsSideList.toggle() }
                     .keyboardShortcut("s", modifiers: [.command, .control])
                     .disabled(router.selected != .chat)

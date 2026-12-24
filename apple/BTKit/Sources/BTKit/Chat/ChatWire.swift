@@ -274,6 +274,8 @@ public struct ChatSessionSummary: Decodable, Identifiable, Equatable, Sendable {
     /// Nil until the conversation has a stored provider (older servers send neither).
     public var provider: String? = nil
     public var fallbackFrom: String? = nil
+    /// Only from a search, and nil there when it's the title that matches.
+    public var match: ChatMatch? = nil
 }
 
 /// One entry of the server's memory index (`GET /memories`).
@@ -329,6 +331,11 @@ public struct ChatEndpoints: Equatable, Sendable {
     }
 
     public var sessionsURL: URL { url(path: "/sessions") }
+    func sessionsURL(matching query: String = "", limit: Int) -> URL {
+        let words = query.isEmpty ? [] : [URLQueryItem(name: "q", value: query)]
+        return url(path: "/sessions", query: [URLQueryItem(name: "limit", value: String(limit))] + words)
+    }
+
     public var memoriesURL: URL { url(path: "/memories") }
     public var libraryURL: URL { url(path: "/library") }
     public var requestsURL: URL { url(path: "/requests") }
@@ -344,9 +351,10 @@ public struct ChatEndpoints: Equatable, Sendable {
 
     func attachmentURL(id: String) -> URL { url(path: "/runtime/v1/attachments/\(id)") }
 
-    public func historyURL(sessionID: String, branchID: String? = nil) -> URL {
+    public func historyURL(sessionID: String, branchID: String? = nil, limit: Int? = nil) -> URL {
         let branch = branchID.map { [URLQueryItem(name: "branch_id", value: $0)] } ?? []
-        return url(path: "/history", query: [URLQueryItem(name: "session_id", value: sessionID)] + branch)
+        let length = limit.map { [URLQueryItem(name: "limit", value: String($0))] } ?? []
+        return url(path: "/history", query: [URLQueryItem(name: "session_id", value: sessionID)] + branch + length)
     }
 
     public func socketURL(sessionID: String?) -> URL {
@@ -358,6 +366,8 @@ public struct ChatEndpoints: Equatable, Sendable {
         var parts = base
         parts.path += path
         parts.queryItems = query.isEmpty ? nil : query
+        // The server would read a plus sign as a space.
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         if let scheme { parts.scheme = scheme }
         // The init validated scheme and host, so this always builds.
         return parts.url!

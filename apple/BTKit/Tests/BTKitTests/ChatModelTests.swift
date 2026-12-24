@@ -738,11 +738,11 @@ private final class FakeChatAPI: ChatAPI, @unchecked Sendable {
     var statuses: [ProviderStatus] = []
     func providers() async throws -> [ProviderStatus] { statuses }
 
-    func sessions() async throws -> [ChatSessionSummary] {
+    func sessions(matching query: String, limit: Int) async throws -> [ChatSessionSummary] {
         try await beforeSessions?()
         return summaries
     }
-    func history(sessionID: String, branchID: String?) async throws -> [ChatTurn] {
+    func history(sessionID: String, branchID: String?, limit: Int) async throws -> [ChatTurn] {
         if historyFails { throw SendFailed() }
         return turns
     }
