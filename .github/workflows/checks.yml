@@ -27,7 +27,7 @@ jobs:
         working-directory: server
       - run: make test SUITE=server
       - run: node --test editors/vscode/*.test.mjs
-      - run: python3 -B -m unittest scripts.test_dev scripts.test_mac_release
+      - run: python3 -B -m unittest scripts/test_*.py
 
   swift:
     runs-on: xcode-27
