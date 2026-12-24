@@ -873,3 +873,43 @@ async def test_a_memory_the_owner_edits_leaves_conversations_that_recalled_it(mo
     await _ask(db, sid, 'c')
     assert provider.opened == [None, None]
     await manager.close_all()
+
+
+@pytest.mark.parametrize('then', ['live', 'closed', 'disk is back'])
+@sync
+async def test_a_session_from_before_an_edit_reached_its_file_is_not_used_again(monkeypatch, db, tmp_path, then):
+    from bt import library
+    from bt.transcript import memory_edits
+    from bt.transcript.commands import Commands
+    from bt.transcript.direct import DirectError
+
+    def full(*args):
+        raise OSError('disk full')
+
+    memory = library.MemoryStore(tmp_path)
+    monkeypatch.setattr(library, '_MEMORY', memory)
+    memory.write('coffee', 'How they drink it.', 'Black.')
+    provider, manager = _install(monkeypatch, *[_reply(str(n)) for n in range(3)])
+    sid = db.new_session()
+    args = {'memory_id': 'coffee', 'revision': memory.index()[0].revision, 'description': 'How they drink it.', 'body': 'White.'}
+    with monkeypatch.context() as broken:
+        broken.setattr(library, 'write_atomic', full)
+        with pytest.raises(DirectError):
+            Commands(db).run('mac', 'r1', 'correct_memory', args)
+        if then != 'disk is back':
+            await _ask(db, sid, 'how do I take my coffee')
+    if then == 'disk is back':
+        await _ask(db, sid, 'how do I take my coffee')
+        assert memory.read('coffee').body == 'White.'  # the turn tried the write again
+    else:
+        memory_edits.recover(db)
+    assert 'Black.' in provider.turns[0].note  # recalled while the file had the old words
+    assert db.native_ref(sid, 'claude') is None
+    if then == 'closed':
+        await manager.close_all()
+    await _ask(db, sid, 'and now?')
+    assert provider.opened == [None, None]
+    await _ask(db, sid, 'and again?')
+    assert provider.opened == [None, None]  # opened after the write, so it stays
+    assert db.native_ref(sid, 'claude') == 'ref-2'
+    await manager.close_all()

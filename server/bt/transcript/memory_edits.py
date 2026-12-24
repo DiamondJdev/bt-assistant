@@ -74,9 +74,14 @@ def confirm(store: TranscriptStore, result: dict[str, Any]) -> None:
 			raise DirectError("failed", NOT_WRITTEN)
 
 
-def count(store: TranscriptStore) -> int:
-	"""How many edits the owner has made. A provider session from before the last one may still hold old words."""
+def count(store: TranscriptStore) -> int | None:
+	"""How many edits the owner has made. A provider session from before the last one may still hold old words.
+
+	None while an edit isn't in its file yet: a session opened now reads the old words, so it serves one turn only.
+	"""
 	with store.transaction() as conn:
+		if conn.execute("SELECT 1 FROM memory_edits").fetchone():
+			return None
 		return conn.execute("SELECT COUNT(*) FROM command_receipts WHERE name IN ('correct_memory', 'delete_memory')").fetchone()[0]
 
 
@@ -85,7 +90,7 @@ def _is_waiting(conn: sqlite3.Connection, memory_id: str) -> bool:
 
 
 def recover(store: TranscriptStore) -> None:
-	"""Once, when BT starts."""
+	"""When BT starts, and when a turn finds an edit still waiting."""
 	with get_memory().lock:
 		_settle(store)
 
