@@ -10,13 +10,14 @@ import secrets
 import socket
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager, suppress
+from dataclasses import asdict
 from typing import Any
 
 import uvicorn
 from mcp.server.transport_security import TransportSecuritySettings
 
 from bt.gateway.mcp import McpEndpoint
-from bt.llm.provider import Conversation, TurnIO
+from bt.llm.provider import Ask, Conversation, Reply, TurnIO
 from bt.llm.tokens import Caller
 from bt.llm.tool_catalog import client_catalog
 
@@ -27,7 +28,7 @@ _NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 Body = dict[str, Any]
 Send = Callable[..., Awaitable[None]]
 
-# Calls the app hasn't answered yet, by call id, with the turn each belongs to.
+# Calls and questions the app hasn't answered yet, by id, with the turn each belongs to.
 _waiting: dict[str, tuple[str, asyncio.Future[Body]]] = {}
 
 
@@ -78,6 +79,21 @@ class TurnTools:
 		if not isinstance(content, str):
 			return f"{name} failed: the app's answer was not readable."
 		return content if body.get("ok") is True else f"{name} failed: {content}"
+
+	async def ask(self, question: Ask) -> Reply:
+		"""Wait for the owner, however long that takes. Anything but a clear yes is a no."""
+		if not self._open:
+			return Reply(False)
+		ask_id = secrets.token_hex(16)
+		waiting: asyncio.Future[Body] = asyncio.get_running_loop().create_future()
+		_waiting[ask_id] = (self.turn, waiting)
+		try:
+			await self._send("permission_request", ask_id, turn=self.turn, **asdict(question))
+			body = await waiting
+		finally:
+			_waiting.pop(ask_id, None)
+		reason = body.get("reason")
+		return Reply(body.get("allow") is True, reason if isinstance(reason, str) and reason else None)
 
 	def resolve(self, token: str) -> Caller | None:
 		valid = self._open and self.server and secrets.compare_digest(token.encode(), self.server[1].encode())

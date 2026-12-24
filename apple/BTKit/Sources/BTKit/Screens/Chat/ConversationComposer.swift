@@ -68,7 +68,7 @@ extension View {
     }
 }
 
-/// Under Chat's box: who answers, how hard it thinks, and how full the conversation is.
+/// Under Chat's box: who answers, how hard it thinks, what it may do with files, and how full the conversation is.
 struct ComposerTray: View {
     let chat: ChatModel
     let router: Mac11Router
@@ -85,6 +85,10 @@ struct ComposerTray: View {
             if let model, !model.efforts.isEmpty {
                 Rectangle().fill(.mac11(.line)).frame(width: 1, height: 16).padding(.horizontal, 4)
                 EffortChip(picks: picks, model: model)
+            }
+            if temporary == nil {
+                Rectangle().fill(.mac11(.line)).frame(width: 1, height: 16).padding(.horizontal, 4)
+                PermissionChip(chat: chat, router: router)
             }
             Spacer(minLength: 8)
             if temporary == nil, chat.offersCompaction {

@@ -464,4 +464,5 @@ private final class SlowRuntime: DirectRuntime {
     func run(id: String, body: [String: JSONValue]) async throws -> AsyncThrowingStream<RuntimeFrame, any Error> { throw CancellationError() }
     func interrupt(id: String) async {}
     func answerTool(id: String, ok: Bool, content: String) async {}
+    func answerPermission(id: String, allow: Bool, reason: String?) async {}
 }

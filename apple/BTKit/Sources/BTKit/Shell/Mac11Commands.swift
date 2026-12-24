@@ -22,6 +22,9 @@ public struct Mac11Commands: Commands {
                         .keyboardShortcut(.return, modifiers: [.command, .shift])
                         .disabled(router.selected != .chat || router.store.temporary?.isShown == true || chat.delegationProblem(inbox) != nil)
                 }
+                Button("Files and Permissions…") { router.showsPermissions = true }
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
+                    .disabled(router.selected != .chat || router.store.temporary?.isShown == true || router.store.chat == nil)
                 Button("New Project (Not Available Yet)") {}
                     .keyboardShortcut("n", modifiers: [.command, .option])
                     .disabled(true)

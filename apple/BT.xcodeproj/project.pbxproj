@@ -258,6 +258,9 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSAppleEventsUsageDescription = "BT shows and controls the song playing in Music during focus sessions.";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "BT shows and edits your calendar events so you can plan study time and see what's next.";
+				INFOPLIST_KEY_NSDesktopFolderUsageDescription = "BT reads files and runs commands in the folder you choose for a chat. Your terminal setup may use this folder too.";
+				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "BT reads files and runs commands in the folder you choose for a chat. Your terminal setup may use this folder too.";
+				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "BT reads files and runs commands in the folder you choose for a chat. Your terminal setup may use this folder too.";
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(BT_BUNDLE_ID)";
 				PRODUCT_NAME = "$(BT_PRODUCT_NAME)";
@@ -285,6 +288,9 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSAppleEventsUsageDescription = "BT shows and controls the song playing in Music during focus sessions.";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "BT shows and edits your calendar events so you can plan study time and see what's next.";
+				INFOPLIST_KEY_NSDesktopFolderUsageDescription = "BT reads files and runs commands in the folder you choose for a chat. Your terminal setup may use this folder too.";
+				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "BT reads files and runs commands in the folder you choose for a chat. Your terminal setup may use this folder too.";
+				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "BT reads files and runs commands in the folder you choose for a chat. Your terminal setup may use this folder too.";
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(BT_BUNDLE_ID)";
 				PRODUCT_NAME = "$(BT_PRODUCT_NAME)";

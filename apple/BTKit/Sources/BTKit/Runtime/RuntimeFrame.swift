@@ -5,8 +5,10 @@ public struct RuntimeFrame: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case start, status, auth, fit, compact, interrupt, shutdown
         case toolResult = "tool_result"
+        case permissionResult = "permission_result"
         case ready, delta, activity, ended, error
         case toolRequest = "tool_request"
+        case permissionRequest = "permission_request"
     }
 
     public static let version = 1

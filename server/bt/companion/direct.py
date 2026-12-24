@@ -21,6 +21,7 @@ from bt.llm.claude import ClaudeProvider
 from bt.llm.codex import CodexProvider
 from bt.llm.codex_login import CODEX_LOGIN
 from bt.llm.codex_rpc import AppServerGone, RpcError
+from bt.llm.file_access import files_note, parse_files
 from bt.llm.files import message_text
 from bt.llm.handoff import HANDOFF_BYTES, READ_TOOL, Budget, actions_note, budget, handoff_preamble
 from bt.llm.provider import (
@@ -30,6 +31,8 @@ from bt.llm.provider import (
 	Declined,
 	Failure,
 	File,
+	FileAccess,
+	FileStep,
 	Provider,
 	ProviderEvent,
 	Reasoning,
@@ -169,6 +172,7 @@ class _Start:
 	actions: str  # the outcomes on the ticket, as the model reads them
 	files: tuple[_Staged, ...]
 	temporary: bool
+	access: FileAccess | None  # the folder it may work in
 
 	def preamble(self, limit_bytes: int | None) -> str | None:
 		return handoff_preamble(
@@ -220,7 +224,7 @@ def _parse(body: Body) -> _Start:
 	is_temporary = body.get("temporary", False)
 	if type(is_temporary) is not bool:
 		raise ValueError("temporary")
-	outside = any(body.get(name) for name in ("tools", "resume_ref", "context", "library", "actions", "attachments"))
+	outside = any(body.get(name) for name in ("tools", "resume_ref", "context", "library", "actions", "attachments", "files"))
 	if is_temporary and (outside or seen or revision != len(history)):
 		raise ValueError("temporary")  # it has only what was said in it
 	# `revision` is the new message's position; the session has already read up to `seen`.
@@ -233,6 +237,7 @@ def _parse(body: Body) -> _Start:
 		_optional(body, "resume_ref"), _optional(body, "model"), _optional(body, "effort"), _optional(body, "context"),
 		_optional(body, "library"),
 		parse_tools(body.get("tools", [])), _actions(body), _staged(body.get("attachments", [])), is_temporary,
+		parse_files(body.get("files")),
 	)
 
 
@@ -312,6 +317,7 @@ def _input(start: _Start, model: Body, files: tuple[File, ...]) -> TurnInput | N
 		return turn if _budget(model, turn, start.tools).fits else None
 	note = turn_note(start.text, session_id=start.session_id, context=start.context)
 	note = _with_actions(f"{note} {start.library}" if start.library else note, start.actions)
+	note = f"{note} {files_note(start.access)}" if start.access else note
 	turn = TurnInput(start.text, note, [], files=files)
 	return replace(turn, preamble=start.preamble(_budget(model, turn, start.tools).history_bytes))
 
@@ -343,8 +349,9 @@ async def start_turn(asked: Body, send: Send) -> Body:
 		conv = Conversation(
 			start.session_id, None, tools.declared, model=start.model, effort=start.effort, tool_server=tools.server,
 			summaries=model.get("summaries", False) and not start.temporary, private_dir=str(folder) if folder else None,
+			files=start.access,
 		)
-		async with aclosing(stream_direct(provider, conv, turn, TurnIO(tools.call), start.resume_ref)) as events:
+		async with aclosing(stream_direct(provider, conv, turn, TurnIO(tools.call, ask=tools.ask if start.access else None), start.resume_ref)) as events:
 			try:
 				async for event in events:
 					if isinstance(event, TextDelta):
@@ -376,6 +383,8 @@ def _activity(event: ProviderEvent) -> Body | None:
 			return {"step": "reasoning", "item": item, "text": chunk}
 		case Declined(name):
 			return {"step": "declined", "name": name}
+		case FileStep(kind, worked, call):
+			return {"step": "file", "kind": kind, "worked": worked, "call": call}
 		case Compacted():
 			return {"step": "compacted"}
 	return None
@@ -409,6 +418,7 @@ async def compact(body: Body) -> Body:
 		session_id, ref, model = (_optional(body, name) for name in ("session_id", "resume_ref", "model"))
 		if session_id is None or ref is None or body.get("provider") not in PROVIDERS:
 			raise ValueError("session_id, resume_ref or provider")
+		access = parse_files(body.get("files"))  # Claude keeps its sessions by folder
 	except ValueError:
 		return {"code": "invalid"}
 	provider = provider_for(body["provider"])
@@ -421,7 +431,7 @@ async def compact(body: Body) -> Body:
 	turn = TurnInput(COMPACT, "", [])
 	try:
 		async with asyncio.timeout(COMPACT_SECONDS):
-			async with aclosing(stream_direct(provider, Conversation(session_id, None, model=model), turn, TurnIO(), ref)) as events:
+			async with aclosing(stream_direct(provider, Conversation(session_id, None, model=model, files=access), turn, TurnIO(), ref)) as events:
 				async for event in events:
 					done = done or isinstance(event, Compacted)
 					end = event

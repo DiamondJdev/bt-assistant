@@ -29,6 +29,8 @@ The same composer is used for Chat and the Inbox pitch reply. The input box hold
 
 Reasoning effort is its own chip, right of the model chip in the tray, with a gauge icon and the current level (**owner**). It opens a dropdown headed Reasoning: Low, Medium, High (marked Default), Extra High, Max, Ultra. The list shows only the levels the selected model supports.
 
+After another divider comes the permission chip: the mode's icon and name, then the chat's folder ("Read-only · bt-assistant"), or "No folder". It opens a menu, also on ⇧⌘A, with each mode and a line about it, then the folder (**owner**, 2026-12-24). Temporary chats don't have it. A command or change that needs approval shows as a card in the conversation, like Inbox's permission card; a message typed while it waits denies it and is passed on as the reason. See the [design](../../docs/superpowers/specs/2026-12-24-chat-permission-modes-design.md).
+
 Edit, Ask again and Copy appear under a message only while the pointer or the keyboard is on it. The steps BT took are in a quieter gray than other secondary text and turn amber when one fails or is refused (**owner**, 2026-12-24).
 
 A temporary chat uses the same box and replies. Dashed lines mark it: around the owner's messages, under the title and around the timer on its empty page (**owner**, 2026-12-24).

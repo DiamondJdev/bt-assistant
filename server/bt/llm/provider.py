@@ -52,6 +52,14 @@ class Declined:
 	name: str
 
 
+# A file read or changed, or a command run, by the CLI's own tools. Which one isn't carried.
+@dataclass(frozen=True)
+class FileStep:
+	kind: str  # read, edit or command
+	worked: bool
+	call: str = ""  # the CLI's id for it, as in Ask
+
+
 # The provider replaced its session's older messages with a summary.
 @dataclass(frozen=True)
 class Compacted:
@@ -73,7 +81,7 @@ class TurnEnd:
 	context: ContextUse | None = None  # the same, once the turn completed and if the provider said
 
 
-ProviderEvent = TextDelta | ToolItem | Reasoning | Declined | Compacted | TurnEnd
+ProviderEvent = TextDelta | ToolItem | Reasoning | Declined | FileStep | Compacted | TurnEnd
 
 
 @dataclass(frozen=True)
@@ -106,12 +114,36 @@ class Fallback:
 	failure: Failure
 
 
+# A folder on this Mac that a chat may work in, and how much it may do without asking.
+@dataclass(frozen=True)
+class FileAccess:
+	folder: str
+	mode: str
+
+
+# Something a CLI may do only if the owner says so.
+@dataclass(frozen=True)
+class Ask:
+	kind: str  # command, edit, read or other
+	title: str  # the command, or what happens to which file
+	text: str  # the change, or the CLI's reason
+	folder: str = ""  # where a command runs, if not in the chat's folder
+	call: str = ""
+
+
+@dataclass(frozen=True)
+class Reply:
+	allow: bool
+	reason: str | None = None
+
+
 # Per-turn hooks. A session outlives a socket, so these come with each turn.
 @dataclass(frozen=True)
 class TurnIO:
 	call_client: Callable[[str, str, str], Awaitable[str]] | None = None
 	telemetry: TurnMetrics | None = None
 	on_fallback: Callable[[Fallback], Awaitable[None]] | None = None  # before the other provider starts
+	ask: Callable[[Ask], Awaitable[Reply]] | None = None  # only on a turn with files
 
 
 @dataclass(frozen=True)
@@ -129,6 +161,7 @@ class Conversation:
 	tool_server: tuple[str, str] | None = field(default=None, repr=False)
 	# Set for a temporary chat: the only folder its CLI may keep files in, removed after the turn.
 	private_dir: str | None = None
+	files: FileAccess | None = None  # unset leaves the CLI without file or command tools
 
 
 class Session(Protocol):

@@ -54,6 +54,8 @@ public final class Mac11Router {
     public private(set) var settingsRequests = 0
     /// True while the model picker is open: ⌘1–9 pick models then, not tabs.
     public var pickerOwnsDigits = false
+    /// ⇧⌘A: the menu under the message box with the chat's folder and what it may do there.
+    public var showsPermissions = false
     /// ⌃⌘S.
     public var showsSideList = true
 
@@ -76,7 +78,7 @@ public final class Mac11Router {
     }
 
     private func route(_ target: Mac11Target, checksProviders: Bool) {
-        pickerOwnsDigits = false  // whatever opens next covers or leaves the picker
+        (pickerOwnsDigits, showsPermissions) = (false, false)  // whatever opens next covers or leaves the picker
         switch target {
         case .home:
             store.open(.today)

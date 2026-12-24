@@ -64,8 +64,8 @@ struct InboxThread: View {
             }
             VStack(spacing: 0) {
                 ConversationComposer(
-                    text: Bindable(chat).draft, chat: chat, placeholder: "Reply to BT…",
-                    problem: chat.isSending ? "BT is still answering." : chat.selectedSessionID == pitchID ? chat.filesProblem : "Loading this conversation…",
+                    text: Bindable(chat).draft, chat: chat, placeholder: chat.asks.isEmpty ? "Reply to BT…" : ChatText.answerWithWords,
+                    problem: !chat.asks.isEmpty ? chat.answerProblem : chat.isSending ? "BT is still answering." : chat.selectedSessionID == pitchID ? chat.filesProblem : "Loading this conversation…",
                     focusID: pitchID, stop: chat.canStop ? { Task { await chat.stop() } } : nil, send: send
                 )
                 ComposerTray(chat: chat, router: router)

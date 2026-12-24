@@ -35,10 +35,10 @@ def use_profile() -> None:
 
 
 async def _close_providers() -> None:
-	from bt.llm.codex_rpc import APP_SERVER
+	from bt.llm.codex_rpc import APP_SERVER, FILES_SERVER
 
 	with suppress(TimeoutError):
-		await asyncio.wait_for(APP_SERVER.close(), wire.SHUTDOWN_SECONDS / 2)
+		await asyncio.wait_for(asyncio.gather(APP_SERVER.close(), FILES_SERVER.close()), wire.SHUTDOWN_SECONDS / 2)
 
 
 def probe() -> None:

@@ -28,14 +28,17 @@ from claude_agent_sdk import (
 	ResultMessage,
 	StreamEvent,
 	SystemMessage,
+	ToolResultBlock,
 	ToolUseBlock,
 	Transport,
+	UserMessage,
 )
 
 from bt.approvals import APPROVALS
 from bt.config import get_config
 from bt.llm.capabilities import Controls, Model, Observed, Reading, number
 from bt.llm.claude_tools import PREFIX, bt_mcp_server
+from bt.llm.file_access import CLAUDE_MODES, CLAUDE_TOOLS, claude_ask, claude_kind
 from bt.llm.files import image_blocks, message_text
 from bt.llm.provider import (
 	Compacted,
@@ -44,6 +47,7 @@ from bt.llm.provider import (
 	Declined,
 	EventStream,
 	Failure,
+	FileStep,
 	Reasoning,
 	TextDelta,
 	ToolItem,
@@ -55,6 +59,7 @@ from bt.llm.status import STATUS, ProviderStatus
 from bt.llm.tool_catalog import summarize
 from bt.llm.telemetry import CallMetrics
 from bt.personality.system_prompt import render_system_prompt
+from bt.skill_library import get_skills
 
 log = logging.getLogger("bt.llm")
 
@@ -73,6 +78,8 @@ IMAGE_TOKENS = 4_784  # Anthropic's most for one image on these models
 IMAGE_BYTES = 7_500_000  # 10 MB once encoded, Anthropic's most
 # The CLI's own memory would keep facts from BT's chats outside BT.
 NO_AUTO_MEMORY_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+# Back to the folder after each command, so that is where the next one runs, as its card says.
+FILES_ENV = {"CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR": "1"}
 NO_AUTO_MEMORY_SETTINGS = json.dumps({"autoMemoryEnabled": False})
 
 TEMPORARY_FACTS = (
@@ -90,22 +97,22 @@ def claude_options(
 	cfg = get_config()
 	return ClaudeAgentOptions(
 		system_prompt=render_system_prompt(surface="text"),
-		tools=[],
+		tools=CLAUDE_TOOLS if conv.files else [],
 		allowed_tools=allowed,
 		setting_sources=[],
 		strict_mcp_config=True,
 		plugins=[],
 		mcp_servers={"bt": server},
-		permission_mode="default",
+		permission_mode=CLAUDE_MODES[conv.files.mode] if conv.files else "default",
 		can_use_tool=can_use_tool,
 		include_partial_messages=True,
 		resume=resume_ref,
 		cli_path=cfg.claude_bin,
-		cwd=cfg.claude_cwd,
+		cwd=conv.files.folder if conv.files else cfg.claude_cwd,
 		model=conv.model or cfg.claude_model,
 		effort=conv.effort,
 		thinking={"type": "adaptive", "display": "summarized"} if conv.summaries else None,
-		env=NO_AUTO_MEMORY_ENV,
+		env=NO_AUTO_MEMORY_ENV | (FILES_ENV if conv.files else {}),
 		settings=NO_AUTO_MEMORY_SETTINGS,
 		stderr=_drop_stderr,
 	)
@@ -163,6 +170,28 @@ def ask_owner(conversation_id: str | None, declined: Callable[[str], None] | Non
 		if answer.decision == "cancel":
 			return PermissionResultDeny(message=CANCELLED, interrupt=True)
 		return PermissionResultDeny(message=answer.feedback or DECLINED)
+
+	return can_use_tool
+
+
+# A chat with files asks in the app, which may take as long as the owner does.
+def ask_app(session: ClaudeSession, folder: str) -> CanUseTool:
+	async def can_use_tool(tool_name: str, input: dict[str, Any], context: Any) -> PermissionResultAllow | PermissionResultDeny:
+		if tool_name.startswith(PREFIX):
+			return PermissionResultAllow()
+		question = replace(claude_ask(tool_name, input, folder), call=context.tool_use_id or "")
+		# No sandbox is proven for a skill's scripts, so the owner isn't even asked.
+		is_script = question.kind == "command" and get_skills().is_reached_by(question.title, folder)
+		if is_script or not question.title or session.io.ask is None:
+			session.refused(context.tool_use_id)
+			session.declined("command" if question.kind == "command" else tool_name)
+			return PermissionResultDeny(message=DECLINED)
+		answer = await session.io.ask(question)
+		if answer.allow:
+			return PermissionResultAllow()
+		session.refused(context.tool_use_id)
+		# Bare, the words would look like the tool's own output, and Claude doesn't take orders from that.
+		return PermissionResultDeny(message=f"The owner declined and said: {answer.reason}" if answer.reason else DECLINED)
 
 	return can_use_tool
 
@@ -271,6 +300,7 @@ class ClaudeSession:
 		self._message_id = ""
 		self._offsets: dict[str, int] = {}
 		self._tool_ids: set[str] = set()
+		self._file_calls: dict[str, str] = {}  # the CLI's own calls that haven't finished, with their kind
 		self._call: CallMetrics | None = None
 
 	async def connect(self, client: ClaudeSDKClient) -> None:
@@ -323,6 +353,9 @@ class ClaudeSession:
 			log.warning("claude send failed error_type=%s", type(exc).__name__)
 			await self._end(TurnEnd("failed", Failure("crashed", type(exc).__name__, True)), "error")
 
+	def refused(self, call_id: str | None) -> None:
+		self._file_calls.pop(call_id or "", None)  # the app already shows the answer
+
 	def declined(self, name: str) -> None:
 		self._events.put(Declined(name))
 
@@ -368,7 +401,14 @@ class ClaudeSession:
 			for block in message.content:
 				if isinstance(block, ToolUseBlock) and block.id not in self._tool_ids:
 					self._tool_ids.add(block.id)
-					self._events.put(ToolItem(block.name.removeprefix(PREFIX)))
+					if kind := claude_kind(block.name):
+						self._file_calls[block.id] = kind
+					else:
+						self._events.put(ToolItem(block.name.removeprefix(PREFIX)))
+		elif isinstance(message, UserMessage) and isinstance(message.content, list):
+			for block in message.content:
+				if isinstance(block, ToolResultBlock) and (kind := self._file_calls.pop(block.tool_use_id, None)):
+					self._events.put(FileStep(kind, not block.is_error, block.tool_use_id))
 		elif isinstance(message, RateLimitEvent):
 			info = message.rate_limit_info
 			if reading := usage_reading(info, time.time()):
@@ -445,7 +485,10 @@ class ClaudeProvider:
 		Path(get_config().claude_cwd).mkdir(parents=True, exist_ok=True)
 		session = ClaudeSession(conv.model or self.model, self.observed)
 		server, allowed = bt_mcp_server(conv, lambda: session.io)
-		asks = ask_owner(None if conv.tools is not None else conv.session_id, session.declined)
+		asks = (
+			ask_app(session, conv.files.folder) if conv.files
+			else ask_owner(None if conv.tools is not None else conv.session_id, session.declined)
+		)
 		options = claude_options(conv, resume_ref, server, allowed, asks)
 		if conv.private_dir:
 			options = private_options(options, conv.private_dir)
