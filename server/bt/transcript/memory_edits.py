@@ -1,4 +1,4 @@
-"""The owner's corrections and deletions of memories, which are files, under a command's receipt.
+"""Changes to memories, which are files, under a command's receipt: the owner's edits, and what BT saves in a Mac chat.
 
 The new text is saved with the receipt and written to the file right after the commit. If BT stops in between,
 the next start finishes it. Nobody is given the receipt while the file still has its old words.
@@ -35,6 +35,21 @@ def plan(conn: sqlite3.Connection, memory_id: str, revision: str, words: tuple[s
 	conn.execute("INSERT INTO memory_edits (memory_id, base, content) VALUES (?, ?, ?)", (memory_id, revision, content))
 	# Every provider's own session may hold the old words from an earlier turn, so none is resumed.
 	conn.execute("DELETE FROM provider_refs")
+	return {"memory_id": memory_id}
+
+
+def save(conn: sqlite3.Connection, name: str, description: str, body: str, type: str) -> dict[str, Any]:
+	"""What `memory_write` does, for a turn on the Mac. Call inside the command's transaction."""
+	memory = get_memory()
+	try:
+		memory_id, content = memory.drafted(name, description, body, type)
+	except ValueError as exc:
+		raise DirectError("invalid", str(exc)) from exc
+	if _is_waiting(conn, memory_id):
+		raise DirectError("failed", NOT_WRITTEN)
+	conn.execute(
+		"INSERT INTO memory_edits (memory_id, base, content) VALUES (?, ?, ?)", (memory_id, memory.revision(name), content)
+	)
 	return {"memory_id": memory_id}
 
 

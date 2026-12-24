@@ -32,6 +32,9 @@ final class FakeHub {
     var version = 2
     /// On every ticket and status.
     var actions: [JSONValue]?
+    /// Every `library` request, and what a ticket says of the library.
+    var opened: [[String: JSONValue]] = []
+    var library: JSONValue?
     /// Answers to `sync`, in order. Once they run out, there is nothing new.
     var pages: [JSONValue] = []
     var syncs: [JSONValue] = []
@@ -181,6 +184,10 @@ final class FakeHub {
         case "read":
             guard let row = rows[string("turn_id")], row.state == "running" else { return error("conflict") }
             return ["type": "read", "turn_id": asked["turn_id"]!, "text": .string("read \(branch(row.key))")]
+        case "library":
+            guard let row = rows[string("turn_id")], row.state == "running" else { return error("conflict") }
+            opened.append(asked)
+            return ["type": "read", "turn_id": asked["turn_id"]!, "text": .string("opened \(string("tool"))")]
         case "command":
             if let onCommand { return onCommand(asked) }
             guard case .object(let args)? = asked["args"], case .string(let session)? = args["session_id"], case .string(let branch)? = args["branch_id"],
@@ -204,7 +211,7 @@ final class FakeHub {
     }
 
     private func ticket(_ row: Row) -> [String: JSONValue] {
-        row.ticket.merging(["type": "ticket", "state": .string(row.state), "actions": actions.map(JSONValue.array) ?? .null]) { $1 }
+        row.ticket.merging(["type": "ticket", "state": .string(row.state), "actions": actions.map(JSONValue.array) ?? .null, "library": library ?? .null]) { $1 }
     }
 
     private func receipt(_ id: String) -> [String: JSONValue] {
@@ -406,6 +413,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
             "cancel": .cancel(turnID: "turn-2"), "status of a request": .requestStatus(requestID: "req-1"),
             "status of a conversation": .sessionStatus(sessionID: "session-1"),
             "first sync": .sync(epoch: "", after: 0), "status of a command": .commandStatus(requestID: "cmd-1"),
+            "library": .library(turnID: "turn-3", tool: "memory_read", args: ["name": "nothing"]),
             "command": .command(requestID: "cmd-1", name: "example", args: ["note": "Hi"]),
         ]
         var checked = 0
@@ -416,12 +424,13 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
             case "hello": #expect(reply == .ready(profileID: "mac-dev-1"))
             case "begin again, resuming":
                 guard case .ticket(let ticket) = reply else { Issue.record("not a ticket"); break }
-                #expect(ticket.branchID == "main" && ticket.resumeRef == "native-1" && ticket.seenRevision == 2 && ticket.history.count == 3)
+                #expect(ticket.branchID == "main" && ticket.resumeRef == "native-1" && ticket.seenRevision == 2 && ticket.history.count == 3 && ticket.library == "About: Hello And now?")
             case "finish", "cancel": if case .receipt = reply {} else { Issue.record("not a receipt") }
             case "begin a branch":
                 guard case .ticket(let ticket) = reply else { Issue.record("not a ticket"); break }
                 #expect(ticket.branchID == "branch-2" && ticket.revision == 1 && ticket.resumeRef == nil)
             case "read": #expect(reply == .read("[message 1] Pilot: Hello again\n(This is the start of the conversation.)"))
+            case "library": #expect(reply == .read("There is no memory named nothing."))
             case "status of a request", "status of a conversation", "status of a branch": if case .status = reply {} else { Issue.record("not a status") }
             case "first sync":
                 guard case .changes(let page) = reply else { Issue.record("not changes"); break }
@@ -458,7 +467,9 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         // The Python tests read the same frame.
         #expect(try Set(body.keys) == Set(CompanionServiceTests.fixture("start").keys).union(["context"]))
         guard case .array(let offered)? = body["tools"] else { Issue.record("no tools"); return }
-        #expect(offered.dropLast() == [["name": "calendar_list_events", "description": "List.", "parameters": ToolDefinition.noParameters]])
+        #expect(offered.first == ["name": "calendar_list_events", "description": "List.", "parameters": ToolDefinition.noParameters])
+        let names = offered.compactMap { tool -> JSONValue? in if case .object(let fields) = tool { fields["name"] } else { nil } }
+        #expect(names == ["calendar_list_events", "draft_skill", "memory_search", "memory_read", "load_skill", "memory_write"])
 
         _ = try await turns.send(sessionID: "s-1", revision: 2, choice: setup.claude, text: "Again")
         #expect(provider.bodies[1]["resume_ref"] == "native-1" && provider.bodies[1]["seen_revision"] == 2)
@@ -678,6 +689,47 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         let sending = Task { try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi") }
         try await eventually { provider.answers.count == 2 }
         #expect(provider.answers["c1"] == "true Events: none." && provider.answers["c2"]?.hasPrefix("false") == true && setup.module.calls == 1)
+        provider.finish(FakeRuntime.ended())
+        _ = try await sending.value
+    }
+
+    @Test func theModelHearsAndUsesFireflysMemoriesAndSkills() async throws {
+        let turns = try await setup.connected()
+        func call(_ id: String, _ name: String, _ arguments: JSONValue) -> RuntimeFrame {
+            RuntimeFrame(.toolRequest, id: id, body: ["turn": "t", "name": .string(name), "arguments": arguments])
+        }
+        let fact: JSONValue = ["name": "tea", "description": "Drinks tea.", "body": "Green.", "type": "user"]
+        var saved: [[String: JSONValue]] = []
+        hub.library = "coffee: black"
+        hub.onCommand = { saved.append($0); return ["type": "command_receipt", "request_id": $0["request_id"]!, "name": "save_memory", "result": ["memory_id": "tea"]] }
+        provider.scripts = [[
+            call("c1", "memory_search", ["query": "coffee"]), call("c2", "load_skill", [:]), call("c3", "memory_write", fact),
+            call("c4", "memory_write", ["name": "tea", "description": "Drinks tea.", "body": "", "type": "secret"]),
+        ]]
+        provider.hold = true
+        let sending = Task { try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi") }
+        try await eventually { provider.answers.count == 4 }
+        #expect(provider.bodies.first?["library"] == "coffee: black")
+        #expect(provider.answers["c1"] == "true opened memory_search" && provider.answers["c2"] == "true opened load_skill")
+        #expect(hub.opened.first?["args"] == ["query": "coffee"] && hub.opened.first?["turn_id"] == "turn-1")
+        #expect(provider.answers["c3"] == "true Saved as tea." && provider.answers["c4"]?.hasPrefix("false") == true)
+        #expect(saved.count == 1 && saved.first?["name"] == "save_memory" && saved.first?["args"] == fact)
+        provider.finish(FakeRuntime.ended())
+        _ = try await sending.value
+    }
+
+    /// A save is never sent twice: a lost answer is asked for.
+    @Test func aSaveWhoseAnswerWasLostIsAskedAbout() async throws {
+        let turns = try await setup.connected()
+        hub.onCommand = { ["type": "command_receipt", "request_id": $0["request_id"]!, "name": "save_memory", "result": ["memory_id": "tea"]] }
+        hub.dropReplyTo = "command"
+        provider.scripts = [[RuntimeFrame(.toolRequest, id: "c1", body: [
+            "turn": "t", "name": "memory_write", "arguments": ["name": "tea", "description": "Drinks tea.", "body": ""],
+        ])]]
+        provider.hold = true
+        let sending = Task { try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi") }
+        try await eventually { !provider.answers.isEmpty }
+        #expect(provider.answers["c1"] == "true Saved as tea." && hub.count("command") == 1 && hub.count("command_status") == 1)
         provider.finish(FakeRuntime.ended())
         _ = try await sending.value
     }

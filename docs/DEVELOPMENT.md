@@ -82,7 +82,7 @@ The runtime runs the CLIs installed on this Mac. It finds them on your login she
 - Claude uses your existing sign-in. If it's signed out, run `claude auth login` in Terminal. Its session files go in `~/.claude/projects`. BT doesn't load your Claude Code settings, skills or MCP servers.
 - Codex has its own home in BT Dev's data folder, so your `~/.codex` instructions and MCP servers stay out. Sign in under Settings → Providers → Codex sign-in on this Mac. "Codex sign-in on the server" signs in the BT server instead.
 
-These turns can only read, and only through the app. `LocalToolDispatcher` in BTKit offers six tools (`safeReads`): your calendar, focus status and stats, coding stats and sessions, and a project's roadmap. It checks the turn, the grant and the arguments again each time a tool runs, and the calendar tool checks macOS's Calendar permission. A CLI that skips its own prompt still can't get past those checks.
+These turns use tools only through the app. `LocalToolDispatcher` in BTKit has three lists. `safeReads` covers your calendar, focus status and stats, coding stats and sessions, a project's roadmap, earlier messages, and Firefly's memories and skills. `proposals` has skill drafts, and `saves` has saving a memory. Nothing else runs. It checks the turn, the grant and the arguments again each time a tool runs, and the calendar tool checks macOS's Calendar permission. A CLI that skips its own prompt still can't get past those checks.
 
 The runtime itself holds no permissions. It sends each call to the app as a `tool_request` and waits up to 30 seconds for the `tool_result`. Claude calls the tools inside the runtime's process. Codex needs HTTP, so each Codex turn with tools gets a listener on `127.0.0.1` with its own port and token, and both stop working when the turn ends.
 
@@ -110,7 +110,7 @@ You can't send anything new until that's settled. If the server refuses the repl
 
 `profile-id` in the same folder is this install's name on the server. Leave it alone: if it's deleted while a turn is open, that conversation stays locked.
 
-Messages sent from BT Dev can't change your roadmap, calendar or anything else yet, and Firefly's own tools (memory, loading a skill) aren't offered to them. BT can draft a skill there, because a draft does nothing until you accept it.
+Messages sent from BT Dev can't change your roadmap or calendar yet. BT can save and look up memories there and open skills. Firefly keeps them, so they are the same ones every other chat uses. You can correct or delete a saved memory in Settings. BT can also draft a skill, which does nothing until you accept it. Temporary chats get none of this.
 
 To check the runtime in the app, open Developer → Diagnostics… in BT Dev and press **Test runtime**. It shows which CLIs it found and whether they're signed in. To run the Swift tests against the packaged copy too, run:
 

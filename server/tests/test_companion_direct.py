@@ -21,6 +21,7 @@ from bt.llm.codex import CodexProvider
 from bt.llm.codex_rpc import AppServer, default_argv
 from bt.llm.provider import Conversation, TextDelta, TurnEnd, TurnInput, TurnIO
 from bt.llm.status import STATUS
+from bt.personality import system_prompt
 from fakes.claude_replay import ReplayTransport
 from fakes.codex_replay import FIXTURES as CODEX, read_log, sent, until, use_fixture
 
@@ -641,3 +642,19 @@ async def test_a_small_window_trims_history_and_never_the_message(monkeypatch):
     assert ended['status'] == 'completed'
     assert asked[0].text == texts[-1]
     assert '9 hhh' in asked[0].preamble and '5 hhh' not in asked[0].preamble and 'left out' in asked[0].preamble
+
+
+# -- Firefly's memories and skills --
+
+@sync
+async def test_what_firefly_says_of_its_library_reaches_the_model(monkeypatch):
+    monkeypatch.setattr(system_prompt, 'CONFIG', config.get_config())  # it's read once, before these tests' environment
+    body = {'provider': 'claude', 'session_id': 's1', 'revision': 1, 'seen_revision': 0, 'history': [{'role': 'user', 'text': 'Hi'}]}
+    start = direct._parse(body | {'library': 'Stored memories matching this request. coffee: black'})
+    assert 'coffee: black' in direct._input(start, {'context': None}, ()).note
+    assert direct._input(direct._parse(body), {'context': None}, ()).note
+    with pytest.raises(ValueError):
+        direct._parse(body | {'library': 'coffee: black', 'temporary': True})
+    prompt = system_prompt.render_system_prompt(surface='text')
+    assert 'No tools are available.' not in prompt and 'no stored memories' not in prompt
+    assert 'memory_write' in prompt and 'load_skill' in prompt and 'environment_report' not in prompt

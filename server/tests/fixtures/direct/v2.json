@@ -13,7 +13,7 @@
       "receive": {
         "v": 2, "type": "ticket", "request_id": "req-1", "turn_id": "turn-1", "session_id": "session-1", "branch_id": "main",
         "revision": 1, "provider": "claude", "profile_id": "mac-dev-1", "state": "running",
-        "history": [{"role": "user", "text": "Hello"}], "resume_ref": null, "seen_revision": 0, "actions": []
+        "history": [{"role": "user", "text": "Hello"}], "resume_ref": null, "seen_revision": 0, "actions": [], "library": "About: Hello"
       }
     },
     {
@@ -38,7 +38,7 @@
         "v": 2, "type": "ticket", "request_id": "req-4", "turn_id": "turn-2", "session_id": "session-1", "branch_id": "main",
         "revision": 3, "provider": "claude", "profile_id": "mac-dev-1", "state": "running",
         "history": [{"role": "user", "text": "Hello"}, {"role": "bt", "text": "Hi there"}, {"role": "user", "text": "And now?"}],
-        "resume_ref": "native-1", "seen_revision": 2, "actions": []
+        "resume_ref": "native-1", "seen_revision": 2, "actions": [], "library": "About: Hello And now?"
       }
     },
     {
@@ -54,7 +54,7 @@
         "ticket": {
           "request_id": "req-1", "turn_id": "turn-1", "session_id": "session-1", "branch_id": "main",
           "revision": 1, "provider": "claude", "profile_id": "mac-dev-1", "state": "completed",
-          "history": [{"role": "user", "text": "Hello"}], "resume_ref": null, "seen_revision": 0, "actions": []
+          "history": [{"role": "user", "text": "Hello"}], "resume_ref": null, "seen_revision": 0, "actions": [], "library": null
         },
         "receipt": {"turn_id": "turn-1", "session_id": "session-1", "branch_id": "main", "status": "completed", "revision": 2, "reply_id": "reply-1"},
         "actions": [], "resume_refs": {"claude": "native-1"}
@@ -86,13 +86,18 @@
       "receive": {
         "v": 2, "type": "ticket", "request_id": "req-6", "turn_id": "turn-3", "session_id": "session-1", "branch_id": "branch-2",
         "revision": 1, "provider": "claude", "profile_id": "mac-dev-1", "state": "running",
-        "history": [{"role": "user", "text": "Hello again"}], "resume_ref": null, "seen_revision": 0, "actions": []
+        "history": [{"role": "user", "text": "Hello again"}], "resume_ref": null, "seen_revision": 0, "actions": [], "library": "About: Hello again"
       }
     },
     {
       "name": "read",
       "send": {"v": 2, "type": "read", "turn_id": "turn-3", "at": 1, "count": 1, "text_offset": 0},
       "receive": {"v": 2, "type": "read", "turn_id": "turn-3", "text": "[message 1] Pilot: Hello again\n(This is the start of the conversation.)"}
+    },
+    {
+      "name": "library",
+      "send": {"v": 2, "type": "library", "turn_id": "turn-3", "tool": "memory_read", "args": {"name": "nothing"}},
+      "receive": {"v": 2, "type": "read", "turn_id": "turn-3", "text": "There is no memory named nothing."}
     },
     {
       "name": "status of a branch",
@@ -102,7 +107,7 @@
         "ticket": {
           "request_id": "req-6", "turn_id": "turn-3", "session_id": "session-1", "branch_id": "branch-2",
           "revision": 1, "provider": "claude", "profile_id": "mac-dev-1", "state": "running",
-          "history": [{"role": "user", "text": "Hello again"}], "resume_ref": null, "seen_revision": 0, "actions": []
+          "history": [{"role": "user", "text": "Hello again"}], "resume_ref": null, "seen_revision": 0, "actions": [], "library": "About: Hello again"
         },
         "receipt": null, "actions": [], "resume_refs": {"claude": "native-1"}
       }

@@ -150,6 +150,7 @@ class _Start:
 	model: str | None
 	effort: str | None
 	context: str | None
+	library: str | None  # Firefly's memories and skills for this message, as it words them
 	tools: tuple[Body, ...]
 	actions: str  # the outcomes on the ticket, as the model reads them
 	files: tuple[_Staged, ...]
@@ -205,7 +206,7 @@ def _parse(body: Body) -> _Start:
 	is_temporary = body.get("temporary", False)
 	if type(is_temporary) is not bool:
 		raise ValueError("temporary")
-	outside = any(body.get(name) for name in ("tools", "resume_ref", "context", "actions", "attachments"))
+	outside = any(body.get(name) for name in ("tools", "resume_ref", "context", "library", "actions", "attachments"))
 	if is_temporary and (outside or seen or revision != len(history)):
 		raise ValueError("temporary")  # it has only what was said in it
 	# `revision` is the new message's position; the session has already read up to `seen`.
@@ -216,6 +217,7 @@ def _parse(body: Body) -> _Start:
 	return _Start(
 		provider, session_id, history[-1]["text"], unseen, revision, seen,
 		_optional(body, "resume_ref"), _optional(body, "model"), _optional(body, "effort"), _optional(body, "context"),
+		_optional(body, "library"),
 		parse_tools(body.get("tools", [])), _actions(body), _staged(body.get("attachments", [])), is_temporary,
 	)
 
@@ -294,7 +296,8 @@ def _input(start: _Start, model: Body, files: tuple[File, ...]) -> TurnInput | N
 	if start.temporary:
 		turn = TurnInput(start.text, turn_note(start.text, memories=False), [], start.preamble(sys.maxsize))
 		return turn if _budget(model, turn, start.tools).fits else None
-	note = _with_actions(turn_note(start.text, session_id=start.session_id, context=start.context), start.actions)
+	note = turn_note(start.text, session_id=start.session_id, context=start.context)
+	note = _with_actions(f"{note} {start.library}" if start.library else note, start.actions)
 	turn = TurnInput(start.text, note, [], files=files)
 	return replace(turn, preamble=start.preamble(_budget(model, turn, start.tools).history_bytes))
 

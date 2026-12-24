@@ -278,6 +278,7 @@ def test_channel_matches_the_shared_fixture(client, monkeypatch):
     with gateway.store.transaction() as conn:
         conn.execute("UPDATE feed SET epoch = 'epoch-1'")
     monkeypatch.setattr(direct_mod, 'new_id', lambda: next(ids))
+    monkeypatch.setattr('bt.gateway.direct.library_note', lambda text, titles: f'About: {text}')
     with client.websocket_connect('/runtime/v1/ws') as ws:
         for exchange in FIXTURE['exchanges']:
             ws.send_json(exchange['send'])

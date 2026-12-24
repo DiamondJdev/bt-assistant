@@ -12,7 +12,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -223,6 +223,6 @@ def _function_schema(spec: ToolSpec) -> FunctionSchema:
 
 # One sentence per tool for SOUL.md's capability section.
 # the model imitates prompt formatting and its output
-def manifest_lines() -> list[str]:
+def manifest_lines(names: Collection[str] | None = None) -> list[str]:
 	load_builtins()
-	return [spec.manifest for spec in specs() if spec.manifest]
+	return [spec.manifest for spec in specs() if spec.manifest and (names is None or spec.name in names)]

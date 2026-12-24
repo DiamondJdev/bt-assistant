@@ -14,6 +14,8 @@ enum DirectRequest: Equatable, Sendable {
     case sessionStatus(sessionID: String, branchID: String? = nil)
     /// Earlier messages on a running turn's own branch.
     case read(turnID: String, at: Int, count: Int, textOffset: Int)
+    /// A memory or skill, for a running turn. `tool` is one of `LibraryTools.reads`. Answered with a `read` too.
+    case library(turnID: String, tool: String, args: [String: JSONValue])
     /// Changes Firefly's state once, however often it's sent with the same id and arguments.
     case command(requestID: String, name: String, args: [String: JSONValue])
     case commandStatus(requestID: String)
@@ -51,6 +53,8 @@ enum DirectRequest: Equatable, Sendable {
             frame("read", [
                 "turn_id": .string(turnID), "at": .number(Double(at)), "count": .number(Double(count)), "text_offset": .number(Double(textOffset)),
             ])
+        case .library(let turnID, let tool, let args):
+            frame("library", ["turn_id": .string(turnID), "tool": .string(tool), "args": .object(args)])
         case .command(let requestID, let name, let args):
             frame("command", ["request_id": .string(requestID), "name": .string(name), "args": .object(args)])
         case .commandStatus(let requestID): frame("command_status", ["request_id": .string(requestID)])
@@ -76,9 +80,11 @@ struct DirectTicket: Decodable, Equatable, Sendable {
     let seenRevision: Int
     /// What BT did or asked to do from this conversation, for the runtime to pass on. Nil from an older server.
     let actions: [JSONValue]?
+    /// Memories and skills for this message, for the runtime to pass on. Nil from an older server.
+    let library: String?
 
     private enum CodingKeys: String, CodingKey {
-        case turnID = "turn_id", sessionID = "session_id", branchID = "branch_id", revision, history, actions
+        case turnID = "turn_id", sessionID = "session_id", branchID = "branch_id", revision, history, actions, library
         case resumeRef = "resume_ref", seenRevision = "seen_revision"
     }
 }

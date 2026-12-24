@@ -240,12 +240,15 @@ def _check_fork(
 
 
 # Kept apart from provider_refs: Firefly must never resume a session that lives on the Mac.
+# One from before the owner's last edit of a memory may hold the old words, so it isn't used again.
 def _resume(
 	conn: sqlite3.Connection, session_id: str, branch_id: str, profile_id: str, provider: str
 ) -> tuple[str | None, int]:
 	row = conn.execute(
-		"""SELECT native_ref, final_revision FROM direct_turns WHERE session_id = ? AND branch_id = ? AND profile_id = ?
-			AND provider = ? AND native_ref IS NOT NULL ORDER BY final_revision DESC, rowid DESC LIMIT 1""",
+		"""SELECT d.native_ref, d.final_revision FROM direct_turns d JOIN turns u ON u.id = d.turn_id
+			WHERE d.session_id = ? AND d.branch_id = ? AND d.profile_id = ? AND d.provider = ? AND d.native_ref IS NOT NULL
+			AND u.ts > (SELECT COALESCE(MAX(created_at), 0) FROM command_receipts WHERE name IN ('correct_memory', 'delete_memory'))
+			ORDER BY d.final_revision DESC, d.rowid DESC LIMIT 1""",
 		(session_id, branch_id, profile_id, provider),
 	).fetchone()
 	return row or (None, 0)

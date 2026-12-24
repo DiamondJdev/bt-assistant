@@ -344,13 +344,23 @@ public final class DirectTurnCoordinator {
             guard case .string(let message)? = result["message"] else { throw DirectChannel.Lost() }
             return message
         }
-        guard revision > 1 else { return [drafting] }  // nothing to read back
-        return [drafting, ConversationReader { [channel] at, count, textOffset in
-            guard case .read(let text) = try await channel.request(.read(turnID: turnID, at: at, count: count, textOffset: textOffset)) else {
-                throw DirectChannel.Lost()
+        let library = LibraryTools(
+            read: { [weak self] tool, args in try await self?.read(.library(turnID: turnID, tool: tool, args: args)) ?? "" },
+            save: { [weak self] words in
+                guard case .string(let name)? = try await self?.command("save_memory", words)["memory_id"] else { throw DirectChannel.Lost() }
+                return name
             }
-            return text
+        )
+        guard revision > 1 else { return [drafting, library] }  // nothing to read back
+        return [drafting, library, ConversationReader { [weak self] at, count, textOffset in
+            try await self?.read(.read(turnID: turnID, at: at, count: count, textOffset: textOffset)) ?? ""
         }]
+    }
+
+    /// Text for the model, on the open connection only.
+    private func read(_ request: DirectRequest) async throws -> String {
+        guard case .read(let text) = try await channel.request(request) else { throw DirectChannel.Lost() }
+        return text
     }
 
     /// What `provider` can do on this Mac, or why that isn't known.
@@ -568,6 +578,7 @@ public final class DirectTurnCoordinator {
         ]
         body["effort"] = choice.effort.map(JSONValue.string)
         body["context"] = context.map(JSONValue.string)
+        body["library"] = ticket.library.flatMap { $0.isEmpty ? nil : .string($0) }
         body["actions"] = ticket.actions.map(JSONValue.array)
         body["attachments"] = attachments(files)
         do {

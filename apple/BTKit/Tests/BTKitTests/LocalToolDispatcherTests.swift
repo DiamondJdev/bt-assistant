@@ -67,7 +67,7 @@ import Testing
         #expect(module.callCount == 0)
     }
 
-    @Test(arguments: ["calendar_delete_event", "calendar_new_tool", "memory_write", ""])
+    @Test(arguments: ["calendar_delete_event", "calendar_new_tool", "memory_delete", ""])
     func devRejectsWrites(_ name: String) async {
         let dispatcher = dispatcher()
         _ = dispatcher.begin(turnID: "t1")
@@ -158,6 +158,17 @@ import Testing
         #expect(LocalToolDispatcher.safeReads.contains(SkillDrafting.name) == false)
     }
 
+    @Test func everyLibraryToolIsOfferedAndSavingCanBeTakenBack() async throws {
+        let dispatcher = dispatcher()
+        let own = LibraryTools(read: { tool, _ in tool }, save: { _ in "tea" })
+        #expect(Set(dispatcher.begin(turnID: "t1", with: [own]).map(\.name)) == LibraryTools.reads.union([LibraryTools.save, Self.read]))
+        #expect(!LocalToolDispatcher.safeReads.contains(LibraryTools.save))
+        dispatcher.granted.remove(LibraryTools.save)
+        await #expect(throws: ToolError.self) {
+            try await dispatcher.call(turnID: "t1", callID: "c1", name: LibraryTools.save, arguments: Data(#"{"name":"tea","description":"Tea.","body":""}"#.utf8))
+        }
+    }
+
     /// Every name on the list is a real read, and the checks understand its schema.
     @Test func theRealModulesOfferExactlyTheSafeReads() async throws {
         let container = try ModelContainer(
@@ -172,7 +183,7 @@ import Testing
             CodingModule(modelContext: container.mainContext, inboxDirectory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
             RoadmapModule(store: store),
         ])
-        #expect(Set(dispatcher.begin(turnID: "t1").map(\.name)) == LocalToolDispatcher.safeReads.subtracting([ConversationReader.name]))
+        #expect(Set(dispatcher.begin(turnID: "t1").map(\.name)) == LocalToolDispatcher.safeReads.subtracting([ConversationReader.name]).subtracting(LibraryTools.reads))
         for (name, json) in [
             ("focus_get_status", "{}"), ("focus_get_stats", "{}"), ("coding_get_stats", #"{"days":7}"#),
             ("coding_list_sessions", #"{"date":"2026-12-22"}"#), ("roadmap_get", #"{"project_id":"notes"}"#),

@@ -256,20 +256,27 @@ class MemoryStore:
 			raise ValueError("that memory is gone")
 		return _reworded(path.read_text(encoding="utf-8"), description, body)
 
-	# Replaces a file that is still at `base`, or removes it when `content` is None. Doing it again is harmless.
+	# The id and file `write` would leave. Refuses whatever `write` would refuse.
+	def drafted(self, name: str, description: str, body: str, type: str = "user") -> tuple[str, str]:
+		stem = self._path(name).stem
+		return stem, _render(_new_memory(stem, description, body, type))
+
+	# Replaces a file that is still at `base` ("absent" for a new one), or removes it when `content` is None.
+	# Doing it again is harmless.
 	# False if the file has become something else, which then stays.
 	def swap(self, memory_id: str, base: str, content: str | None) -> bool:
 		with self.lock:
 			path = self._listed(memory_id)
 			now = _revision(path.read_bytes()) if path else "absent"
 			if now != (_revision(content.encode()) if content is not None else "absent"):
-				if path is None or now != base:
+				if now != base:
 					return False
 				if content is None:
 					path.unlink()
 					_sync_folder(self._root)
 				else:
-					write_atomic(path, content)
+					self._root.mkdir(parents=True, exist_ok=True)
+					write_atomic(path or self._path(memory_id), content)
 			self.write_index()
 			return True
 
@@ -278,9 +285,9 @@ class MemoryStore:
 		path = self._path(name)
 		return _revision(path.read_bytes()) if path.is_file() else "absent"
 
-	# The revision `write` would leave. Refuses whatever `write` would refuse.
+	# The revision `write` would leave.
 	def expected_revision(self, name: str, description: str, body: str, type: str = "user") -> str:
-		return _revision(_render(_new_memory(self._path(name).stem, description, body, type)).encode())
+		return _revision(self.drafted(name, description, body, type)[1].encode())
 
 	def search(self, query: str, limit: int = 5) -> list[Memory]:
 		words = content_words(query)
