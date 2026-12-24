@@ -16,7 +16,7 @@ As of December 24, 2026, 10 of the 20 items are done and 10 are open. The open o
 
 The UI should feel like an informal text conversation between me and the model. I don't want to have to worry about context, threads, agents, etc. The inbox should manage all of that in the background.
 
-   - **Open.** It should use Gmail, Calendar and the internet, depending on the task.
+- **Open.** It should use Gmail, Calendar and the internet, depending on the task.
 
 ## Chat
 
@@ -39,15 +39,15 @@ The UI should feel like an informal text conversation between me and the model. 
 9. Remove the `i` icon from the edit menu, the subtext already explains editing.
    - **Done.**
 10. Bug: BT doesn't find the context window from Codex in my tests.
-   - **Done.** BT learned the window only after a turn and forgot it on a restart or model switch. Each reply now brings it, and the Mac keeps it.
+    - **Done.** BT learned the window only after a turn and forgot it on a restart or model switch. Each reply now brings it, and the Mac keeps it.
 11. Change how we show Context. Instead of just showing raw numbers like `1k context`, show the context using a small circle or bar that fills with context and clicking on it can expand more details about context window.
-   - **Done.**
+    - **Done.**
 12. Change the thinking subtext in model responses to be more grayed out and to change colors whenever something, like a tool call, doesn't pass (warns, errors out, etc).
-   - **Done.**
+    - **Done.**
 13. Make the `edit`, `retry`, and `fork` icons only appear under messages on hover.
-   - **Done.**
+    - **Done.**
 14. Bugs: models cannot suggest/propose deletion of skills, even upon request. They need this functionality.
-   - **Open.**
+    - **Open.**
 
 ## Home
 
