@@ -42,4 +42,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv run --no-project --python 3.14 python -B -m unittest scripts.test_package_companion
+      # Python and some packages were built on GitHub's runners and contain /Users/runner. With that as home,
+      # the test would take them for leaked build paths.
+      - run: HOME="$(mktemp -d)" uv run --no-project --python 3.14 python -B -m unittest scripts.test_package_companion
