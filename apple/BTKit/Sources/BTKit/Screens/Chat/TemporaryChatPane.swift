@@ -98,8 +98,8 @@ struct TemporaryThread: View {
     /// As in a saved chat, without versions and copies.
     private func actions(_ turn: ChatTurn) -> some View {
         HStack(spacing: 0) {
-            if turn.role == "user" { TurnAction("Edit", icon: "pencil", isOff: temporary.isSending) { temporary.edit(turn) } }
-            TurnAction("Ask again", icon: "arrow.clockwise", isOff: temporary.isSending) { Task { await temporary.askAgain(turn) } }
+            if turn.role == "user" { TurnAction("Edit", icon: "pencil", isOff: !temporary.canAct) { temporary.edit(turn) } }
+            TurnAction("Ask again", icon: "arrow.clockwise", isOff: !temporary.canAct) { Task { await temporary.askAgain(turn) } }
         }
         .frame(maxWidth: .infinity, alignment: turn.role == "user" ? .trailing : .leading)
     }

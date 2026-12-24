@@ -33,9 +33,21 @@ extension ChatModel {
         draftBeforeEdit = ChatDraft()
     }
 
+    /// Whether the message being edited is still as it was sent.
+    var isEditUntouched: Bool { editing.map { currentDraft == ChatDraft(text: $0.text, files: $0.files) } == true }
+
+    /// Ends an edit whose message leaves the screen. Its new words go to the box, before the draft.
+    func leaveEdit() {
+        guard editing != nil else { return }
+        let edit = isEditUntouched ? ChatDraft() : currentDraft
+        cancelEdit()
+        currentDraft = edit.joined(with: currentDraft)
+    }
+
     /// Sends a message again as it was, for another reply. `turn` is the message or its reply.
+    /// Not during an edit: the reply couldn't be stopped, and might take the edited message away.
     public func askAgain(_ turn: ChatTurn) async {
-        guard !isSending, let question = question(for: turn) else { return }
+        guard !isSending, editing == nil, let question = question(for: turn) else { return }
         await replace(question, with: question.text, files: question.files, isEdit: false)
     }
 

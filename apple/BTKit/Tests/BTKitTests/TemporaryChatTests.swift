@@ -115,6 +115,8 @@ import Testing
         temporary.edit(temporary.turns[0])
         #expect(temporary.edited == "Hi" && !temporary.canSendEdit)
         temporary.edited = "Better"
+        await temporary.askAgain(temporary.turns[1])  // would take the message being edited away
+        #expect(temporary.turns.count == 4 && temporary.editing != nil && provider.starts == 2)
         await temporary.sendEdit()
         #expect(temporary.turns.map(\.text) == ["Better", "Hello!"] && temporary.editing == nil && temporary.draft == "half a thought")
         #expect(provider.bodies.last?["revision"] == 1)

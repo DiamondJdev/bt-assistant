@@ -211,15 +211,33 @@ import Testing
         #expect(chat.editing == nil && chat.draft == "Better\nhalf a thought")
     }
 
-    @Test func openingInboxLeavesTheEditForTheDraft() async throws {
+    @Test func anUnchangedEditLeavesNothingInTheBox() async throws {
         let chat = try await talking()
         chat.draft = "half a thought"
         chat.edit(chat.turns[0])
+        hub.history["s-1"] = []
+        await chat.reloadHistory()
+        #expect(chat.editing == nil && chat.draft == "half a thought")
+    }
+
+    /// Its reply would have no Stop button, and could take the message being edited away.
+    @Test func nothingIsAskedAgainDuringAnEdit() async throws {
+        let chat = try await talking()
+        chat.edit(chat.turns[0])
+        await chat.askAgain(chat.turns[1])
+        #expect(hub.count("begin") == 1 && chat.editing != nil)
+    }
+
+    @Test func openingInboxKeepsTheEditsWords() async throws {
+        let chat = try await talking()
+        chat.draft = "half a thought"
+        chat.edit(chat.turns[0])
+        chat.draft = "Better"
         let visit = InboxVisit(chat: chat, pitchID: "p")
         await visit.begin()
         #expect(chat.selectedSessionID == "p" && chat.draft.isEmpty && chat.editing == nil)
         await visit.end()
-        #expect(chat.selectedSessionID == "s-1" && chat.draft == "half a thought")
+        #expect(chat.selectedSessionID == "s-1" && chat.draft == "Better\nhalf a thought")
     }
 
     // MARK: Found in review

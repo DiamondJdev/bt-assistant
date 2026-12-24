@@ -23,7 +23,7 @@ struct ChatTurnActions: View {
         }
     }
 
-    private var canReplace: Bool { !chat.isSending && chat.question(for: turn).map(chat.canReplace) == true }
+    private var canReplace: Bool { !chat.isSending && chat.editing == nil && chat.question(for: turn).map(chat.canReplace) == true }
 
     private func pager(_ pages: VersionPages) -> some View {
         HStack(spacing: 0) {

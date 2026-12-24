@@ -792,11 +792,7 @@ public final class ChatModel {
     private func put(_ history: [ChatTurn]) {
         turns = history
         branchID = history.last?.branchID ?? branchID
-        guard let editing, !history.contains(where: { $0.id == editing.id }) else { return }
-        // The message it was typed in is gone, so its words go to the box.
-        let edit = currentDraft
-        cancelEdit()
-        currentDraft = edit.joined(with: currentDraft)
+        if let editing, !history.contains(where: { $0.id == editing.id }) { leaveEdit() }
     }
 
     #if BT_DIAGNOSTICS

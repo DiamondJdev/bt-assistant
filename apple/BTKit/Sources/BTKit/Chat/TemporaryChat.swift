@@ -100,6 +100,8 @@ public final class TemporaryChat: PicksModel {
     // MARK: Turns
 
     private var canSend: Bool { isOpen && !isSending && choice != nil }
+    /// Whether the buttons under a message work.
+    var canAct: Bool { canSend && editing == nil }
 
     func send() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -124,8 +126,9 @@ public final class TemporaryChat: PicksModel {
     }
 
     /// Sends a message again as it was, for another reply. `turn` is the message or its reply.
+    /// Not during an edit, which has nowhere to be once its message is gone.
     func askAgain(_ turn: ChatTurn) async {
-        guard canSend, let question = ChatText.question(for: turn, in: turns) else { return }
+        guard canAct, let question = ChatText.question(for: turn, in: turns) else { return }
         _ = await replace(question, with: question.text)
     }
 
