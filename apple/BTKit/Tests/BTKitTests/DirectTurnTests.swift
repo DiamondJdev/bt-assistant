@@ -260,6 +260,9 @@ final class FakeRuntime: DirectRuntime {
     var signedOut: Set<String> = []
     var refreshes: [Bool] = []
     var capabilities: ProviderCapabilities?
+    /// What the runtime says against a temporary chat, by provider.
+    var temporaryProblems: [String: String] = [:]
+    var listsNoModels: Set<String> = []
     var onReport: (() async -> Void)?
     var fit = RuntimeFit(fits: true, needed: 1, window: 2)
     var interrupts = 0
@@ -279,10 +282,10 @@ final class FakeRuntime: DirectRuntime {
         return RuntimeReport(status: ProviderStatus(
             key: provider, installed: true, version: "1", signedIn: ready, accountLabel: nil, status: !ready ? "error" : limited ? "limited" : "ready",
             resetAt: nil, message: ready ? nil : "Claude is signed out."
-        ), models: ready ? [
+        ), models: ready && !listsNoModels.contains(provider) ? [
             RuntimeModel(id: "opus", name: "Opus", isDefault: true, efforts: ["low", "high", "max"], context: nil),
             RuntimeModel(id: "sonnet", name: "Sonnet", isDefault: false, efforts: ["low", "high"], context: nil),
-        ] : nil, capabilities: capabilities)
+        ] : nil, capabilities: capabilities, temporaryProblem: temporaryProblems[provider])
     }
 
     var fitted: [[String: JSONValue]] = [], compacted: [[String: JSONValue]] = []

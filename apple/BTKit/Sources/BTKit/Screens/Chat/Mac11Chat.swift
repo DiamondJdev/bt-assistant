@@ -18,9 +18,13 @@ struct Mac11Chat: View {
                 divider
             }
             VStack(spacing: 0) {
-                ChatHeader(chat: chat)
-                ChatMessages(store: store, chat: chat, router: router)
-                composer
+                if let temporary = store.temporary, temporary.isShown {
+                    TemporaryChatPane(temporary: temporary, store: store, chat: chat, router: router)
+                } else {
+                    ChatHeader(chat: chat)
+                    ChatMessages(store: store, chat: chat, router: router)
+                    composer
+                }
             }
             .frame(maxWidth: .infinity)
         }
@@ -110,7 +114,11 @@ private struct ChatSideList: View {
                 HStack(spacing: 8) {
                     Button { router.newChat() } label: { Label("New chat", systemImage: "square.and.pencil").frame(maxWidth: .infinity) }
                         .buttonStyle(.mac11(.secondary))
-                    unavailable("Temporary chat", icon: "timer")
+                    Button { router.newTemporaryChat() } label: { Image(systemName: "timer") }
+                        .buttonStyle(.mac11(.ghost))
+                        .disabled(store.temporary == nil)
+                        .help("Temporary chat (⇧⌘N)")
+                        .accessibilityLabel("Temporary chat")
                     unavailable("New project", icon: "folder.badge.plus")
                 }
                 HStack(spacing: 8) {
@@ -143,6 +151,7 @@ private struct ChatSideList: View {
                 if let note = note(isEmpty: shown.isEmpty) {
                     Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).padding(8)
                 }
+                if let temporary = store.temporary, temporary.isOpen { temporaryRow(temporary) }
                 ForEach(shown) { row($0) }
             }
             .padding(.horizontal, 8)
@@ -157,8 +166,20 @@ private struct ChatSideList: View {
         return query.isEmpty ? "No conversations yet." : "No titles match."
     }
 
+    private func temporaryRow(_ temporary: TemporaryChat) -> some View {
+        Button { router.newTemporaryChat() } label: {
+            Label("Temporary chat", systemImage: "timer")
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(temporary.isShown ? .mac11(.raise) : .clear, in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(temporary.isShown ? .isSelected : [])
+    }
+
     private func row(_ session: ChatSessionSummary) -> some View {
-        let selected = session.id == chat.selectedSessionID
+        let selected = session.id == chat.selectedSessionID && store.temporary?.isShown != true
         return Button { router.open(.chat(sessionID: session.id)) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(session.label.isEmpty ? "Untitled" : session.label).lineLimit(1)
@@ -242,15 +263,22 @@ private struct ChatHeader: View {
 
     var body: some View {
         let session = chat.sessions.first { $0.id == chat.selectedSessionID }
+        ChatTitleBar(title: session?.label ?? (chat.selectedSessionID == nil ? "New chat" : "Chat"), note: ChatText.count(chat.turns)) {}
+    }
+}
+
+/// Over a conversation, temporary or not.
+struct ChatTitleBar<Actions: View>: View {
+    let title: String
+    let note: String?
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(session?.label ?? (chat.selectedSessionID == nil ? "New chat" : "Chat"))
-                .mac11(.title).lineLimit(1).accessibilityAddTraits(.isHeader)
-            if !chat.turns.isEmpty {
-                // The server sends at most the last 200.
-                Text(chat.turns.count == 1 ? "1 message" : "\(chat.turns.count)\(chat.turns.count >= 200 ? "+" : "") messages")
-                    .mac11(.meta).foregroundStyle(.mac11(.muted)).fixedSize()
-            }
+            Text(title).mac11(.title).lineLimit(1).accessibilityAddTraits(.isHeader)
+            if let note { Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).fixedSize() }
             Spacer(minLength: 0)
+            actions
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 16)
@@ -376,7 +404,7 @@ struct ChatBubble: View {
     }
 }
 
-private struct ChatProblem<Actions: View>: View {
+struct ChatProblem<Actions: View>: View {
     let text: String
     @ViewBuilder let actions: Actions
 

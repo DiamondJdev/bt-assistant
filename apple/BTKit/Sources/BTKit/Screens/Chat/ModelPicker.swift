@@ -16,13 +16,14 @@ struct ProviderMark: View {
 /// The current model. Opens the picker, which owns ⌘1 to ⌘9 while it's open.
 struct ModelChip: View {
     let chat: ChatModel
+    let picks: any PicksModel
     @Bindable var router: Mac11Router
 
     var body: some View {
-        let name = chat.chosenModel?.name ?? chat.choice?.model ?? BTLive.providerName(chat.answering) ?? chat.answering
+        let name = chat.model(for: picks.choice)?.name ?? picks.choice?.model ?? BTLive.providerName(picks.answering) ?? picks.answering
         Button { router.pickerOwnsDigits.toggle() } label: {
             HStack(spacing: 8) {
-                ProviderMark(provider: chat.answering)
+                ProviderMark(provider: picks.answering)
                 Text(name).lineLimit(1).foregroundStyle(.mac11(.ink))
             }
         }
@@ -30,26 +31,28 @@ struct ModelChip: View {
         .help("Choose a model")
         .accessibilityLabel("Model, \(name)")
         .popover(isPresented: $router.pickerOwnsDigits, arrowEdge: .top) {
-            ModelPicker(chat: chat, router: router)
+            ModelPicker(chat: chat, picks: picks, router: router)
         }
     }
 }
 
 private struct ModelPicker: View {
     let chat: ChatModel
+    let picks: any PicksModel
     let router: Mac11Router
     @State private var query = ""
     /// A provider, or nil for the favorites.
     @State private var tab: String?
     @FocusState private var searching: Bool
 
-    init(chat: ChatModel, router: Mac11Router) {
+    init(chat: ChatModel, picks: any PicksModel, router: Mac11Router) {
         self.chat = chat
+        self.picks = picks
         self.router = router
-        _tab = State(initialValue: chat.favorites.isEmpty ? chat.answering : nil)
+        _tab = State(initialValue: chat.favorites.isEmpty ? picks.answering : nil)
     }
 
-    private var rows: [ModelRow] { ModelRow.rows(in: chat, tab: tab, query: query) }
+    private var rows: [ModelRow] { ModelRow.rows(in: chat, tab: tab, query: query).filter { picks.problem(of: $0.provider) == nil } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -80,7 +83,7 @@ private struct ModelPicker: View {
             ForEach(ChatModel.directProviders, id: \.self) { provider in
                 tabButton(provider, label: BTLive.providerName(provider) ?? provider) { ProviderMark(provider: provider, size: 16) }
                     .overlay(alignment: .trailing) {
-                        if provider == chat.answering {
+                        if provider == picks.answering {
                             Capsule().fill(.mac11(.ink)).frame(width: 3, height: 20).offset(x: 8)
                         }
                     }
@@ -103,7 +106,7 @@ private struct ModelPicker: View {
         }
         .buttonStyle(.plain)
         .help(label)
-        .accessibilityLabel(value == chat.answering ? "\(label), in use" : label)
+        .accessibilityLabel(value == picks.answering ? "\(label), in use" : label)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -138,7 +141,8 @@ private struct ModelPicker: View {
     private func notes(isEmpty: Bool) -> [String] {
         let shown = query.isEmpty ? tab.map { [$0] } ?? [] : ChatModel.directProviders
         let gaps: [String] = shown.compactMap {
-            switch chat.models(of: $0) {
+            if let problem = picks.problem(of: $0) { return problem }
+            return switch chat.models(of: $0) {
             case .loading: "Loading \(BTLive.providerName($0) ?? $0)'s models…"
             case .unavailable(let why): why
             default: nil
@@ -149,7 +153,7 @@ private struct ModelPicker: View {
     }
 
     private func line(_ row: ModelRow, number: Int) -> some View {
-        let selected = chat.choice?.provider == row.provider && chat.choice?.model == row.model.id
+        let selected = picks.choice?.provider == row.provider && picks.choice?.model == row.model.id
         let starred = chat.favorites.contains(row.id)
         return HStack(spacing: 4) {
             Button { pick(row) } label: {
@@ -183,10 +187,10 @@ private struct ModelPicker: View {
     }
 
     private var footer: some View {
-        let plan = chat.runtimes[chat.answering]?.value?.status.accountLabel
+        let plan = chat.runtimes[picks.answering]?.value?.status.accountLabel
         return HStack(spacing: 8) {
-            ProviderMark(provider: chat.answering)
-            Text("Using \(BTLive.providerName(chat.answering) ?? chat.answering)" + (plan.map { " · \($0)" } ?? "")).lineLimit(1)
+            ProviderMark(provider: picks.answering)
+            Text("Using \(BTLive.providerName(picks.answering) ?? picks.answering)" + (plan.map { " · \($0)" } ?? "")).lineLimit(1)
             Spacer()
             Button("Manage usage") { router.open(.settings(.providers)) }
                 .buttonStyle(.mac11(.ghost))
@@ -199,7 +203,7 @@ private struct ModelPicker: View {
     }
 
     private func pick(_ row: ModelRow) {
-        chat.pick(model: row.model.id, of: row.provider)
+        picks.pick(model: row.model.id, of: row.provider)
         router.pickerOwnsDigits = false
     }
 }

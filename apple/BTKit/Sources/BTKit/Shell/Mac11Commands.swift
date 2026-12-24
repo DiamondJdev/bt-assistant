@@ -14,13 +14,13 @@ public struct Mac11Commands: Commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Chat") { router.newChat() }
                     .keyboardShortcut("n")
-                Button("New Temporary Chat (Not Available Yet)") {}
+                Button("New Temporary Chat") { router.newTemporaryChat() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
-                    .disabled(true)
+                    .disabled(router.store.temporary == nil)
                 if let chat = router.store.chat, let inbox = router.store.inbox {
                     Button("Send to Firefly") { Task { await chat.delegate(to: inbox) } }
                         .keyboardShortcut(.return, modifiers: [.command, .shift])
-                        .disabled(router.selected != .chat || chat.delegationProblem(inbox) != nil)
+                        .disabled(router.selected != .chat || router.store.temporary?.isShown == true || chat.delegationProblem(inbox) != nil)
                 }
                 Button("New Project (Not Available Yet)") {}
                     .keyboardShortcut("n", modifiers: [.command, .option])

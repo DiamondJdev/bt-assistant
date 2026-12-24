@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from bt.companion import direct as companion
+from bt.llm.provider import TurnInput
 from bt.llm.handoff import actions_note
 from bt.llm.provider import TurnInput
 from bt.llm.turns import prepare_turn

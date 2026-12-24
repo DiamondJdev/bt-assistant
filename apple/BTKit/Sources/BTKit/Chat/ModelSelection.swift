@@ -55,6 +55,18 @@ struct ModelSelection: Codable, Equatable {
     }
 }
 
+/// Whose next message a model is for: the regular chat's or the temporary one's.
+@MainActor
+protocol PicksModel: AnyObject {
+    var answering: String { get }
+    var choice: ModelChoice? { get }
+    func pick(_ choice: ModelChoice)
+    /// Switches model, keeping the reasoning level when the new one has it too.
+    func pick(model id: String, of provider: String)
+    /// Why `provider` can't be picked here, beyond what its list of models says. Nil when it can.
+    func problem(of provider: String) -> String?
+}
+
 /// The other provider, offered after a usage limit stopped a reply. Only the owner accepts it.
 struct SwitchOffer: Equatable {
     let from: String
@@ -66,7 +78,7 @@ struct SwitchOffer: Equatable {
     let problem: String?
 }
 
-extension ChatModel {
+extension ChatModel: PicksModel {
     static let directProviders = ["claude", "codex"]
 
     /// Switches the conversation's provider from the next message on.
@@ -137,10 +149,13 @@ extension ChatModel {
     }
 
     /// The model behind `choice`, once the runtime has listed it.
-    var chosenModel: RuntimeModel? {
-        guard let choice else { return nil }
-        return models(of: choice.provider).value?.first { $0.id == choice.model }
+    var chosenModel: RuntimeModel? { model(for: choice) }
+
+    func model(for choice: ModelChoice?) -> RuntimeModel? {
+        choice.flatMap { choice in models(of: choice.provider).value?.first { $0.id == choice.model } }
     }
+
+    func problem(of provider: String) -> String? { nil }
 
     var favorites: [String] { selection.favorites }
 
@@ -157,10 +172,11 @@ extension ChatModel {
 
     func capabilities(of provider: String) -> ProviderCapabilities? { runtimes[provider]?.value?.capabilities }
 
-    /// Switches model, keeping the reasoning level when the new one has it too.
-    func pick(model id: String, of provider: String) {
+    func pick(model id: String, of provider: String) { pick(chosen(id, of: provider, effort: choice?.effort)) }
+
+    func chosen(_ id: String, of provider: String, effort: String?) -> ModelChoice {
         let efforts = models(of: provider).value?.first { $0.id == id }?.efforts ?? []
-        pick(ModelChoice(provider: provider, model: id, effort: choice?.effort.flatMap { efforts.contains($0) ? $0 : nil }))
+        return ModelChoice(provider: provider, model: id, effort: effort.flatMap { efforts.contains($0) ? $0 : nil })
     }
 
     /// Offered only after a usage limit, with the reason when the other provider isn't ready either.
@@ -208,6 +224,12 @@ struct ModelRow: Identifiable, Equatable {
 enum ChatText {
     /// False until a streaming reply has more than an opening code fence.
     static func hasSomethingToShow(_ text: String) -> Bool { !MarkdownPart.split(text).allSatisfy(\.text.isEmpty) }
+
+    /// Nil without messages. The server sends at most the last 200.
+    static func count(_ turns: [ChatTurn]) -> String? {
+        if turns.isEmpty { return nil }
+        return turns.count == 1 ? "1 message" : "\(turns.count)\(turns.count >= 200 ? "+" : "") messages"
+    }
 
     /// Shown above a message only when it came half an hour or more after the one before.
     static func timeLabel(before index: Int, in turns: [ChatTurn], now: Date, calendar: Calendar) -> String? {

@@ -9,6 +9,7 @@ import time
 import warnings
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -71,6 +72,11 @@ IMAGE_BYTES = 7_500_000  # 10 MB once encoded, Anthropic's most
 NO_AUTO_MEMORY_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 NO_AUTO_MEMORY_SETTINGS = json.dumps({"autoMemoryEnabled": False})
 
+TEMPORARY_FACTS = (
+	"This turn is delivered as text, not spoken.",
+	"This is a temporary chat. BT does not save or remember it, and you have no tools, memories or other conversations in it.",
+)
+
 # Intended: BT's own tools are pre-approved; can_use_tool only sees everything else.
 warnings.filterwarnings("ignore", category=CanUseToolShadowedWarning)
 
@@ -99,6 +105,32 @@ def claude_options(
 		env=NO_AUTO_MEMORY_ENV,
 		settings=NO_AUTO_MEMORY_SETTINGS,
 		stderr=_drop_stderr,
+	)
+
+
+def private_options(options: ClaudeAgentOptions, folder: str) -> ClaudeAgentOptions:
+	"""The same CLI for a temporary chat: no saved session, nothing of BT's or the owner's, and files only in `folder`."""
+	config, work, scratch = (Path(folder, name) for name in ("config", "work", "tmp"))
+	for path in (config, work, scratch):
+		path.mkdir(mode=0o700, exist_ok=True)
+	return replace(
+		options,
+		system_prompt=render_system_prompt(surface="text", tools=[], context=TEMPORARY_FACTS),
+		mcp_servers={},
+		allowed_tools=[],
+		resume=None,
+		cwd=str(work),
+		extra_args={"no-session-persistence": None},
+		env=options.env | {
+			"CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1",
+			"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+			"CLAUDE_CONFIG_DIR": str(config),
+			# Empty means the owner's own sign-in, whatever the config folder. Undocumented: if a version drops it,
+			# Claude says it's signed out and the turn fails.
+			"CLAUDE_SECURESTORAGE_CONFIG_DIR": "",
+			"TMPDIR": str(scratch),
+			"CLAUDE_CODE_TMPDIR": str(scratch),
+		},
 	)
 
 
@@ -393,6 +425,8 @@ class ClaudeProvider:
 		server, allowed = bt_mcp_server(conv, lambda: session.io)
 		asks = ask_owner(None if conv.tools is not None else conv.session_id, session.declined)
 		options = claude_options(conv, resume_ref, server, allowed, asks)
+		if conv.private_dir:
+			options = private_options(options, conv.private_dir)
 		transport = self._transport_factory() if self._transport_factory else None
 		try:
 			await session.connect(ClaudeSDKClient(options, transport=transport))

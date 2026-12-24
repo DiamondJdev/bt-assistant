@@ -29,6 +29,7 @@ import Testing
 
     private func fixtureBody(_ name: String) throws -> String {
         String(decoding: try JSONEncoder().encode(Self.fixture(name)), as: UTF8.self)
+            .replacingOccurrences(of: "'", with: #"'\''"#)  // it goes in single quotes in the script
     }
 
     static func fixture(_ name: String) throws -> [String: JSONValue] {
@@ -101,6 +102,7 @@ import Testing
         #expect(report.status.status == "ready" && report.defaultModel == "gpt-x")
         #expect(report.models?.map(\.id) == ["gpt-x", "gpt-y"] && report.models == report.capabilities?.models)
         #expect(report.capabilities?.profile == "mac-dev" && report.capabilities?.session?.usedPercent == 61)
+        #expect(report.temporaryProblem == "Codex isn't available for temporary chats.")
         await service.stop()
     }
 

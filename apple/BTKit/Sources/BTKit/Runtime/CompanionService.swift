@@ -46,7 +46,15 @@ public actor CompanionService: CodexSignInAPI, DirectRuntime {
     public func report(on provider: String, refresh: Bool) async throws -> RuntimeReport {
         let body = try await request(.status, ["provider": .string(provider), "refresh": .bool(refresh)])
         let known: ProviderCapabilities? = try decode(body["capabilities"] ?? .null)
-        return RuntimeReport(status: try decode(body["provider"] ?? .null), models: known?.models, capabilities: known)
+        var report = RuntimeReport(status: try decode(body["provider"] ?? .null), models: known?.models, capabilities: known)
+        if case .object(let temporary)? = body["temporary"] {
+            switch temporary["problem"] {
+            case .null?: report.temporaryProblem = nil
+            case .string(let why)?: report.temporaryProblem = why
+            default: break
+            }
+        }
+        return report
     }
 
     public func fit(_ body: [String: JSONValue]) async throws -> RuntimeFit {
