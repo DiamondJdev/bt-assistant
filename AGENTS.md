@@ -51,14 +51,28 @@ Paths below are relative to `server/`.
 
 Use the change in BT Dev as the owner would, with a test server and real provider turns, before you propose a pull request. Find the feature without being told where it is, follow up in the same thread, restart in the middle, and compare screenshots with `design/mac-11/` and the plan. Passing tests, a review and a clean build don't count as this. List what you tried, and what you didn't, in the test plan.
 
+### UI changes
+
+A pull request is a UI change if it alters anything the owner sees or interacts with: layout, styling, wording, controls, navigation, keyboard behavior, or loading, empty and error states. This covers the Mac app, the browser client, the developer dashboard and the VS Code extension. A server change that alters what a screen shows counts too. If you're unsure, treat it as one.
+
+The agent that implements a UI change does all of this before opening the pull request:
+
+1. Run a build of the branch's latest code and click through the whole flow in the actual app: BT Dev for Mac changes, otherwise the client you changed. Reach the screen through normal navigation. Previews, `ImageRenderer` output, mockups and unit tests don't count.
+2. Try every control and state you changed, then open the neighboring screens and any others that use a component you touched.
+3. Compare screenshots with the matching mockup in `design/mac-11/` and with those neighboring screens. Check spacing, type, color, components, wording and placement. Fix any drift, or list it in the pull request with the reason. For a client with no mockup, compare with its existing pages.
+4. If you change the UI after this, repeat the steps for what changed.
+5. Add the `ui` label and a "UI check" section to the pull request: the commit you ran, the flows you clicked through, the screens and mockups you compared, and any drift or untested states.
+
+If you can't run or click through the app, open the pull request as a draft with the `ui` label and say what still needs testing. Don't mark it ready until someone has done it. If you hand a UI change to another agent, include these steps in its brief and check its "UI check" section before you accept the work.
+
+If a pull request has no UI change, write "UI change: no" in its test plan.
+
 ## Learned mistakes/behaviors
 
 Keep this section updated with mistakes you've made or behaviors that future agents will find useful when working in this proejct
 
 - Text and voice use separate model paths. Check both when changing routing; editing direct STT/TTS helpers does not change the Pipecat voice pipeline.
 - Configuration is cached. Load environment variables before first access and restart after changing settings.
-- The local Qwen3 model (no_think) rarely chains a second tool call; it announces the next step and stops. Make one tool call return everything the answer needs (memory_search returns bodies for this reason).
-- Keep the system prompt stable. Per-turn facts (time, turn, recalled memories) go on the latest user message via `turn_note`; a changing system prompt makes Ollama re-read the tools and whole history every turn.
 - `ModuleNotFoundError: No module named 'bt'` from `uv run pytest` or `bt-dev`: macOS keeps marking the venv `.pth` files hidden and Python 3.14 skips them. `make server` and `make test SUITE=server|all` clear the flag before running `uv`; outside them, run `chflags nohidden .venv/lib/python*/site-packages/*.pth` from `server/`, and run tests with `uv run python -m pytest -q`.
 - `swift test --package-path apple/BTKit` failing in CodeSign with "resource fork, Finder information, or similar detritus not allowed": macOS keeps adding a FinderInfo xattr under `~/Documents`. Build outside it: add `--scratch-path /tmp/btkit-build`.
 - BT Dev loses Calendar access after every rebuild that changes its signature, and macOS asks the owner again. Batch edits before relaunching.
@@ -107,11 +121,8 @@ Keep this section updated with mistakes you've made or behaviors that future age
 - A running `codex app-server` keeps the account it started with, even after `codex logout`. `codex_status` asks `codex login status` first; never restart the app-server to find out, a turn may be running on it.
 - Codex's app-server runs with `CODEX_HOME=<state dir>/codex-home`; sign in there through BT, never with the owner's `~/.codex`. Tests block the real `codex` through `BT_CODEX_BIN` and replay `tests/fixtures/codex/` through `tests/fakes/codex`.
 - Tests block the real `claude` binary through `BT_CLAUDE_BIN`; record new fixtures with `scripts/record_claude_fixture.py` and scrub them before committing.
-- `/mcp` is a Route, not a Mount (a mount redirects `/mcp` to `/mcp/`), and its session manager runs from BT's lifespan because a mounted app's own lifespan never runs. A manager's `run()` works once, so each lifespan builds a new one.
-- Claude Code agent worktrees branch from `main`, not the current branch. Reset a fresh worktree onto the intended base before building on it.
 - Checking SwiftUI screens offscreen with `ImageRenderer` leaves `ScrollView`s blank and draws `TextField`s as yellow boxes. Check those in the running app.
 - In tests, closing a bare `NSWindow` keeps its SwiftUI view mounted and its `.task`s running. Set `contentView = nil` to act like closing the Settings scene.
-- `claude auth status --json` exits 1 when signed out but still prints the JSON; `bt/llm/status.py` accepts exit 1 for that call.
 - On `firefly-pi`, BT uses `hostNetwork` and binds 127.0.0.1, so its probes need `host: 127.0.0.1`. `ship.sh` tags the image with the build folder's commit: ship from a clean tree. The Pi has no `openssl`; make secrets on the Mac and pipe them over `ssh` on stdin.
 - `ship.sh` can exit with an error while the rollout is fine: pulling a changed BT image on the Pi can outlast its two-minute wait. Check the pod's events before rolling back.
 - `syncthing cli` in BT's pod needs `env -u STGUIADDRESS`, or it asks for an API key.
