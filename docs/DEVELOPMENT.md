@@ -14,6 +14,8 @@ Run these from the repository root. The wrappers in `scripts/dev.py` use only Py
 
 Unknown modes and suites fail before anything builds or runs.
 
+GitHub runs the server, Swift and companion packaging suites on every pull request and on `main` (`.github/workflows/checks.yml`). It has no provider sign-in and doesn't open BT Dev, so the checks by hand in `AGENTS.md` still apply.
+
 ## Prerequisites
 
 - `make` and `python3` on `PATH`. `make companion` needs Python 3.12 or later, `uv` and `git`; macOS's own `python3` is too old, so pass another with `PYTHON=/path/to/python3`.
