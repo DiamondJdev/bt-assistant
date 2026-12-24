@@ -75,16 +75,15 @@ struct Mac11Chat: View {
                 Text(refusal.text).mac11(.meta).foregroundStyle(.mac11(.warn))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
-            // An edit is written in its message, and what was in the box waits there.
-            let isEditing = chat.editing != nil
-            ConversationComposer(
-                text: isEditing ? .constant(chat.draftBeforeEdit.text) : Bindable(chat).draft, chat: isEditing ? nil : chat,
-                placeholder: isEditing ? "Send or cancel your edit first" : "Message BT…",
-                problem: problem ?? chat.filesProblem, focusID: isEditing ? nil : chat.selectedSessionID ?? "new",
-                stop: chat.canStop ? { Task { await chat.stop() } } : nil,
-                send: { Task { await chat.send() } }
-            )
-            .disabled(isEditing)
+            if chat.editing != nil {
+                WaitingDraft(text: chat.draftBeforeEdit.text)
+            } else {
+                ConversationComposer(
+                    text: Bindable(chat).draft, chat: chat, problem: problem ?? chat.filesProblem, focusID: chat.selectedSessionID ?? "new",
+                    stop: chat.canStop ? { Task { await chat.stop() } } : nil,
+                    send: { Task { await chat.send() } }
+                )
+            }
             ComposerTray(chat: chat, router: router, inbox: store.inbox)
         }
         .padding(.horizontal, 32)

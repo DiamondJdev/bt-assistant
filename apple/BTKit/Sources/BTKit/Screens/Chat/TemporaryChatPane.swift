@@ -33,14 +33,16 @@ struct TemporaryChatPane: View {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
-            let isEditing = temporary.editing != nil
-            ConversationComposer(
-                text: $temporary.draft, placeholder: isEditing ? "Send or cancel your edit first" : "Message BT, without saving…",
-                problem: temporary.problem ?? (temporary.isSending ? "BT is still answering." : nil), focusID: isEditing ? nil : "temporary",
-                stop: temporary.isSending ? { Task { await temporary.stop() } } : nil,
-                send: { Task { await temporary.send() } }
-            )
-            .disabled(isEditing)
+            if temporary.editing != nil {
+                WaitingDraft(text: temporary.draft)
+            } else {
+                ConversationComposer(
+                    text: $temporary.draft, placeholder: "Message BT, without saving…",
+                    problem: temporary.problem ?? (temporary.isSending ? "BT is still answering." : nil), focusID: "temporary",
+                    stop: temporary.isSending ? { Task { await temporary.stop() } } : nil,
+                    send: { Task { await temporary.send() } }
+                )
+            }
             ComposerTray(chat: chat, router: router, temporary: temporary)
         }
         .padding(.horizontal, 32)

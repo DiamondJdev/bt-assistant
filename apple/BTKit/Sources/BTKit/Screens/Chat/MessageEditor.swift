@@ -49,7 +49,7 @@ struct MessageEditor: View {
         .accessibilityElement(children: .contain)
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .task { focused = true }
+        .takesKeyboard($focused, id: "edit")
     }
 
     static let unchanged = "Change the message first."
@@ -68,5 +68,22 @@ struct ChatMessageEditor: View {
             problem: chat.isSending ? "BT is still answering." : chat.filesProblem ?? (chat.canSendEdit ? nil : MessageEditor.unchanged),
             cancel: chat.cancelEdit, send: { Task { await chat.send() } }
         )
+    }
+}
+
+/// In place of the main box during an edit: what was typed there, until it's needed again.
+struct WaitingDraft: View {
+    let text: String
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        Text(text.isEmpty ? "Send or cancel your edit first" : text)
+            .mac11(.read).foregroundStyle(.mac11(.muted)).lineLimit(8)
+            .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+            .padding(12)
+            .background(.mac11(.panel), in: shape)
+            .overlay(shape.strokeBorder(.mac11(.edge)))
+            .accessibilityElement()
+            .accessibilityLabel(text.isEmpty ? "Send or cancel your edit first" : "Your draft, waiting for the edit: \(text)")
     }
 }
