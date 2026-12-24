@@ -648,7 +648,7 @@ public final class ChatModel {
             let outcome = try await direct.send(
                 sessionID: sessionID, branchID: place.branchID, revision: place.revision - (sending.replaced?.rest.count ?? 0),
                 choice: choice, text: text, files: files, context: context, fork: sending.replaced.map { DirectFork(turnID: $0.after) }, actions: place.actions,
-                access: access
+                access: access.map { FileAccess(folder: $0.folder, mode: $0.mode, rules: permissions.rules.applying(to: choice.provider, in: $0.folder)) }
             )
             sent = nil
             await finish(outcome, choice: choice, text: text, files: files)

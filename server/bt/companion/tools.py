@@ -93,7 +93,7 @@ class TurnTools:
 		finally:
 			_waiting.pop(ask_id, None)
 		reason = body.get("reason")
-		return Reply(body.get("allow") is True, reason if isinstance(reason, str) and reason else None)
+		return Reply(body.get("allow") is True, reason if isinstance(reason, str) and reason else None, body.get("always") is True)
 
 	def resolve(self, token: str) -> Caller | None:
 		valid = self._open and self.server and secrets.compare_digest(token.encode(), self.server[1].encode())

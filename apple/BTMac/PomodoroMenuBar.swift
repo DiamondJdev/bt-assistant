@@ -88,6 +88,7 @@ struct PomodoroMenu: View {
 struct DevMenuBarLabel: View {
     let entry: Mac11Entry
     let delegate: AppDelegate
+    let chat: ChatModel?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
@@ -102,7 +103,7 @@ struct DevMenuBarLabel: View {
                     NSApp.activate()
                     openSettings()
                 })
-                delegate.connectEntry(entry)
+                delegate.connectEntry(entry, chat: chat)
             }
     }
 }

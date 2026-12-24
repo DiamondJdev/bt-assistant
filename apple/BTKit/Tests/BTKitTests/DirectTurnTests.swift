@@ -327,7 +327,9 @@ final class FakeRuntime: DirectRuntime {
     func answerTool(id: String, ok: Bool, content: String) async { answers[id] = "\(ok) \(content)" }
     /// Answers to permission questions, in order.
     var permissions: [String] = []
-    func answerPermission(id: String, allow: Bool, reason: String?) async { permissions.append("\(id) \(allow) \(reason ?? "-")") }
+    func answerPermission(id: String, allow: Bool, reason: String?, always: Bool) async {
+        permissions.append("\(id) \(allow) \(reason ?? "-")\(always ? " always" : "")")
+    }
     func finish(_ frame: RuntimeFrame) { open?.yield(frame); open?.finish(); open = nil }
 }
 

@@ -82,7 +82,7 @@ The two CLIs differ in ways the owner will notice:
 
 1. **Calendar changes through BT's tools need approval in every mode.** A command in Bypass permissions doesn't use BT's tools, so BT can't stop one that changes Calendar another way. macOS may still ask.
 2. **Temporary chats and Firefly jobs get no file or command access.** Send to Firefly never sends the folder.
-3. **Skills and automations can't change the mode, the folder or the saved rules.** Neither can text in a file. BT still declines a skill's script when the CLI asks. In Auto and Bypass permissions the CLI may not ask, so R9 has to be settled before skills are synced to the Mac.
+3. **Skills and automations can't change the mode, the folder or the saved rules.** Neither can text in a file. BT declines a skill's script before Claude runs it, in every mode. With Codex, BT can only decline when Codex asks. From Auto-accept edits on it doesn't ask about commands that stay in its sandbox, so R9 has to be settled before skills are synced to the Mac.
 4. **The owner's own CLI setup stays out of BT.** BT uses the CLIs' standard settings, not the hooks, rules and servers in `~/.claude`, `~/.codex` or the folder.
 
 If the folder isn't a git repository, or has uncommitted changes, the menu says so before the owner turns on a mode that edits.

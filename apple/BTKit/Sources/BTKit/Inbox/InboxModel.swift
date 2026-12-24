@@ -126,6 +126,13 @@ public final class InboxModel {
         return isCurrent ? .available(count) : .stale(count)
     }
 
+    /// With the questions of the turn on this Mac, which Firefly doesn't know about.
+    static func waiting(_ pitches: SourceState<Int>, asks: Int) -> SourceState<Int> {
+        guard asks > 0 else { return pitches }
+        if case .available(let count) = pitches { return .available(count + asks) }
+        return .stale((pitches.value ?? 0) + asks)
+    }
+
     func shown(_ filter: Filter, query: String) -> [InboxPitch] {
         pitches.filter { pitch in
             let matches = switch filter {
@@ -236,5 +243,12 @@ private extension InboxPitch {
             // A proposal that replaced a stale one comes right after it.
             actions: actions.sorted { ($0.position, $0.createdAt, $0.id) < ($1.position, $1.createdAt, $1.id) }, replies: max(0, length - 1)
         )
+    }
+}
+
+extension AppStore {
+    /// Everything in Inbox that needs the owner.
+    var inboxWaiting: SourceState<Int> {
+        InboxModel.waiting(inbox?.waiting ?? .unavailable(InboxModel.neverRead), asks: chat?.permissions.waiting?.asks.count ?? 0)
     }
 }

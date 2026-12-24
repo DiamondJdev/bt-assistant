@@ -107,11 +107,13 @@ struct GlanceState {
            let project = store.project(session.project.lowercased()) {
             candidates.append(.coding(projectID: project.id, name: project.name, since: session.start))
         }
-        if case .available(let count)? = store.inbox?.waiting, let pitch = store.inbox?.pitches.first(where: \.needsOwner) {
+        if let count = store.inboxWaiting.value, let ask = store.chat?.permissions.waiting?.asks.first {
+            candidates.append(.pitch(id: ask.id, title: PermissionNotice(ask).title, count: count))  // a turn is held up
+        } else if case .available(let count) = store.inboxWaiting, let pitch = store.inbox?.pitches.first(where: \.needsOwner) {
             candidates.append(.pitch(id: pitch.id, title: pitch.title, count: count))
         }
         self.init(at: now, calendar: store.calendar, events: store.homeEvents,
-                  inbox: store.inbox?.waiting ?? .unavailable("Inbox is unavailable"), candidates: candidates,
+                  inbox: store.inboxWaiting, candidates: candidates,
                   hub: Mac11StatusFacts(store: store, calendar: store.calendarAvailability).hub)
     }
 }

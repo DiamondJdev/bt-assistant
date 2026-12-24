@@ -233,7 +233,7 @@ private struct HomeBand: View {
     }
 
     private var waiting: (number: String?, title: String, detail: String?) {
-        InboxText.home(store.inbox?.waiting ?? .unavailable(InboxModel.neverRead))
+        InboxText.home(store.inboxWaiting)
     }
 
     private var latest: some View {

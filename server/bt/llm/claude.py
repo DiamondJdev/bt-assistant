@@ -20,6 +20,7 @@ from claude_agent_sdk import (
 	CanUseToolShadowedWarning,
 	ClaudeAgentOptions,
 	ClaudeSDKClient,
+	HookMatcher,
 	McpSdkServerConfig,
 	PermissionResultAllow,
 	PermissionResultDeny,
@@ -38,7 +39,7 @@ from bt.approvals import APPROVALS
 from bt.config import get_config
 from bt.llm.capabilities import Controls, Model, Observed, Reading, number
 from bt.llm.claude_tools import PREFIX, bt_mcp_server
-from bt.llm.file_access import CLAUDE_MODES, CLAUDE_TOOLS, claude_ask, claude_kind
+from bt.llm.file_access import CLAUDE_MODES, CLAUDE_TOOLS, claude_ask, claude_kind, claude_rule, claude_settings
 from bt.llm.files import image_blocks, message_text
 from bt.llm.provider import (
 	Compacted,
@@ -80,7 +81,7 @@ IMAGE_BYTES = 7_500_000  # 10 MB once encoded, Anthropic's most
 NO_AUTO_MEMORY_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 # Back to the folder after each command, so that is where the next one runs, as its card says.
 FILES_ENV = {"CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR": "1"}
-NO_AUTO_MEMORY_SETTINGS = json.dumps({"autoMemoryEnabled": False})
+NO_AUTO_MEMORY_SETTINGS = {"autoMemoryEnabled": False}
 
 TEMPORARY_FACTS = (
 	"This turn is delivered as text, not spoken.",
@@ -113,7 +114,7 @@ def claude_options(
 		effort=conv.effort,
 		thinking={"type": "adaptive", "display": "summarized"} if conv.summaries else None,
 		env=NO_AUTO_MEMORY_ENV | (FILES_ENV if conv.files else {}),
-		settings=NO_AUTO_MEMORY_SETTINGS,
+		settings=json.dumps(NO_AUTO_MEMORY_SETTINGS | (claude_settings(conv.files.rules) if conv.files else {})),
 		stderr=_drop_stderr,
 	)
 
@@ -174,21 +175,36 @@ def ask_owner(conversation_id: str | None, declined: Callable[[str], None] | Non
 	return can_use_tool
 
 
+# No sandbox is proven for a skill's scripts, so the owner isn't even asked. A hook, because the CLI doesn't ask about
+# a command that a saved rule covers.
+def skill_guard(session: ClaudeSession, folder: str) -> dict[str, list[HookMatcher]]:
+	async def before_command(given: Any, call_id: str | None, context: Any) -> dict[str, Any]:
+		if not get_skills().is_reached_by(str(given["tool_input"].get("command") or ""), folder):
+			return {}
+		session.refused(call_id)
+		session.declined("command")
+		return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": DECLINED}}
+
+	return {"PreToolUse": [HookMatcher(matcher="Bash", hooks=[before_command], on_failure="block")]}
+
+
 # A chat with files asks in the app, which may take as long as the owner does.
 def ask_app(session: ClaudeSession, folder: str) -> CanUseTool:
 	async def can_use_tool(tool_name: str, input: dict[str, Any], context: Any) -> PermissionResultAllow | PermissionResultDeny:
 		if tool_name.startswith(PREFIX):
 			return PermissionResultAllow()
 		question = replace(claude_ask(tool_name, input, folder), call=context.tool_use_id or "")
-		# No sandbox is proven for a skill's scripts, so the owner isn't even asked.
-		is_script = question.kind == "command" and get_skills().is_reached_by(question.title, folder)
-		if is_script or not question.title or session.io.ask is None:
+		if question.kind == "command":
+			question = replace(question, rule=claude_rule(context.suggestions))
+		if not question.title or session.io.ask is None:
 			session.refused(context.tool_use_id)
 			session.declined("command" if question.kind == "command" else tool_name)
 			return PermissionResultDeny(message=DECLINED)
 		answer = await session.io.ask(question)
 		if answer.allow:
-			return PermissionResultAllow()
+			# For the rest of this turn. The app sends the rule with the next one.
+			always = [replace(update, destination="session") for update in context.suggestions] if answer.always and question.rule else None
+			return PermissionResultAllow(updated_permissions=always)
 		session.refused(context.tool_use_id)
 		# Bare, the words would look like the tool's own output, and Claude doesn't take orders from that.
 		return PermissionResultDeny(message=f"The owner declined and said: {answer.reason}" if answer.reason else DECLINED)
@@ -490,6 +506,8 @@ class ClaudeProvider:
 			else ask_owner(None if conv.tools is not None else conv.session_id, session.declined)
 		)
 		options = claude_options(conv, resume_ref, server, allowed, asks)
+		if conv.files:
+			options = replace(options, hooks=skill_guard(session, conv.files.folder))
 		if conv.private_dir:
 			options = private_options(options, conv.private_dir)
 		transport = self._transport_factory() if self._transport_factory else None

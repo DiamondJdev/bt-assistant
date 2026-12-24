@@ -87,9 +87,10 @@ public actor CompanionService: CodexSignInAPI, DirectRuntime {
         try? await process.send(RuntimeFrame(.toolResult, id: id, body: ["ok": .bool(ok), "content": .string(content)]))
     }
 
-    public func answerPermission(id: String, allow: Bool, reason: String?) async {
+    public func answerPermission(id: String, allow: Bool, reason: String?, always: Bool) async {
         var body: [String: JSONValue] = ["allow": .bool(allow)]
         body["reason"] = reason.map(JSONValue.string)
+        if always { body["always"] = true }
         try? await process.send(RuntimeFrame(.permissionResult, id: id, body: body))
     }
 

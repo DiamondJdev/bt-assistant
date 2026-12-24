@@ -19,8 +19,11 @@ final class ChatPermissions {
     /// The turn that is running and what it asks.
     private(set) var waiting: (sessionID: String, branchID: String, asks: [PermissionAsk])?
     @ObservationIgnored private let defaults: UserDefaults?
+    let rules: CommandRules
+    @ObservationIgnored var notifier: PermissionNotifier?
 
     init(defaults: UserDefaults?) {
+        rules = CommandRules(defaults: defaults)
         self.defaults = defaults
         kept = defaults?.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: Kept].self, from: $0) } ?? [:]
     }
@@ -48,6 +51,18 @@ final class ChatPermissions {
         defaults?.set(try? JSONEncoder().encode(new), forKey: Self.key)
     }
 
+    /// The folders chats work in, with how many do.
+    var folders: [(path: String, chats: Int)] {
+        Dictionary(grouping: (kept.values.map(\.access) + [unsent]).compactMap { $0?.folder }, by: { $0 }).map { ($0.key, $0.value.count) }.sorted { $0.path < $1.path }
+    }
+
+    /// Takes a folder from every chat, with what is always allowed there.
+    func removeFolder(_ path: String) {
+        for (id, entry) in kept where entry.access?.folder == path { set(nil, in: id) }
+        if unsent?.folder == path { unsent = nil }
+        rules.removeAll(in: path)
+    }
+
     func startNew() { unsent = nil }
 
     func send(_ access: FileAccess?, to provider: String, isNew: Bool) { sending = (access, provider, isNew) }
@@ -63,6 +78,7 @@ final class ChatPermissions {
             self.sending = nil
         }
         waiting = active.flatMap { $0.asks.isEmpty ? nil : ($0.sessionID, $0.branchID, $0.asks) }
+        notifier?.update(waiting?.asks ?? [], in: waiting?.sessionID ?? "")
     }
 }
 
@@ -84,11 +100,20 @@ extension ChatModel {
         permissions.set(folder.map { FileAccess(folder: $0.path, mode: mode) }, in: selectedSessionID)
     }
 
+    /// Another folder starts in Read-only: git may not be able to undo edits there.
+    func choose(_ folder: URL) {
+        work(in: folder, mode: fileAccess.flatMap { $0.folder == folder.path ? $0.mode : nil } ?? .readOnly)
+    }
+
     /// Why the words in the box can't answer what waits.
     var answerProblem: String? { draftFiles.isEmpty ? nil : "Files can't go with this answer. Remove them, or press Deny and send a new message." }
 
-    func answer(_ ask: PermissionAsk, allow: Bool, reason: String? = nil) async {
-        await direct?.answer(ask.id, allow: allow, reason: reason)
+    /// `always` also saves the rule on the card, for the chat's folder.
+    func answer(_ ask: PermissionAsk, allow: Bool, reason: String? = nil, always: Bool = false) async {
+        guard permissions.waiting?.asks.contains(where: { $0.id == ask.id }) == true else { return }
+        let always = always && allow && !ask.rule.isEmpty
+        if always { permissions.rules.add(CommandRule(provider: ask.provider, folder: ask.project, rule: ask.rule)) }
+        await direct?.answer(ask.id, allow: allow, reason: reason, always: always)
     }
 
     /// Words sent while something waits say no to it, and what to do instead.

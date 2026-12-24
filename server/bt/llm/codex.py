@@ -6,6 +6,7 @@ import asyncio
 import logging
 import time
 from contextlib import suppress
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, Literal
 
@@ -13,7 +14,7 @@ from bt.approvals import APPROVALS, Answer
 from bt.config import get_config
 from bt.llm.capabilities import Controls, Model, Observed, Reading, number
 from bt.llm.codex_rpc import APP_SERVER, FILES_SERVER, AppServer, AppServerGone, NotHandled, RpcError
-from bt.llm.file_access import CODEX_MODES, codex_ask
+from bt.llm.file_access import CODEX_MODES, codex_allows, codex_ask, codex_rule
 from bt.llm.files import message_text
 from bt.llm.provider import (
 	ContextUse,
@@ -120,6 +121,7 @@ class CodexSession:
 		self._provider = provider
 		self._server = server or provider.server
 		self._files: FileAccess | None = conv.files
+		self._rules = conv.files.rules if conv.files else ()
 		self._changes: dict[str, dict] = {}  # file changes Codex has announced, by item
 		self._thread = thread_id
 		self._events = EventStream()
@@ -287,7 +289,13 @@ class CodexSession:
 		if question is None or self.io.ask is None:
 			self._events.put(Declined(kind.removeprefix("codex_")))
 			return False
+		if kind == "codex_command":
+			if codex_allows(params, self._files.folder, self._rules):
+				return True
+			question = replace(question, rule=codex_rule(params, self._files.folder))
 		answer = await self.io.ask(question)
+		if answer.allow and answer.always and question.rule:
+			self._rules = (*self._rules, question.rule)  # the app sends it with the next turn
 		if answer.reason and not answer.allow and self._turn_id:
 			self._spawn(self._steer(answer.reason, self._turn_id))
 		return answer.allow
