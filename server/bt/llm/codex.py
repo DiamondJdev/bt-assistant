@@ -122,6 +122,7 @@ class CodexSession:
 		self._server = server or provider.server
 		self._files: FileAccess | None = conv.files
 		self._rules = conv.files.rules if conv.files else ()
+		self._asked: set[str] = set()  # items BT answered for
 		self._changes: dict[str, dict] = {}  # file changes Codex has announced, by item
 		self._thread = thread_id
 		self._events = EventStream()
@@ -247,7 +248,8 @@ class CodexSession:
 				self._events.put(ToolItem(str(item.get("tool", ""))))
 			elif kind := _FILE_ITEMS.get(item.get("type")):
 				self._changes.pop(str(item.get("id")), None)
-				if item.get("status") != "declined":  # the app already shows that answer
+				# The app already shows its own no. Any other is from Codex's reviewer.
+				if item.get("status") != "declined" or str(item.get("id")) not in self._asked:
 					self._events.put(FileStep(kind, item.get("status") == "completed", str(item.get("id") or "")))
 		elif method == "item/started" and (params.get("item") or {}).get("type") == "fileChange":
 			self._changes[str(params["item"].get("id"))] = params["item"]
@@ -268,6 +270,7 @@ class CodexSession:
 			# No sandbox is proven for a skill's scripts, so the owner isn't even asked.
 			if kind == "codex_command" and get_skills().is_reached_by(str(params.get("command", "")), str(params.get("cwd") or "")):
 				return {"decision": "decline"}
+			self._asked.add(str(params.get("itemId")))
 			if self._files:
 				return {"decision": "accept" if await self._allows(kind, params) else "decline"}
 			args = {k: params[k] for k in keys if params.get(k) is not None}
@@ -515,12 +518,13 @@ class CodexProvider:
 		server = self.files_server if conv.files else self.server
 		await server.ensure()
 		cfg = get_config()
-		sandbox, policy = CODEX_MODES[conv.files.mode] if conv.files else ("read-only", "untrusted")
+		sandbox, policy, reviewer = CODEX_MODES[conv.files.mode if conv.files else "read-only"]
 		config = thread_config(conv.tool_server if cfg.direct else (cfg.mcp_url, TOKENS.issue(conv.session_id)))
 		params: dict[str, Any] = {
 			"cwd": conv.files.folder if conv.files else cfg.codex_cwd,
 			"sandbox": sandbox,
 			"approvalPolicy": policy,
+			"approvalsReviewer": reviewer,
 			"baseInstructions": render_system_prompt(surface="text"),
 			"config": files_config(config) if conv.files else config,
 		}

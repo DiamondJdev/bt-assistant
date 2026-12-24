@@ -90,9 +90,11 @@ The runtime itself holds no permissions. It sends each call to the app as a `too
 
 A chat with no folder has no shell and no ChatGPT apps, and every approval request is declined. The `BT_DIRECT` setting turns this mode on; only the runtime sets it.
 
-Picking a folder under the message box gives the chat Claude Code's or Codex's own file and command tools, in that folder. The modes so far are Read-only and Auto-accept edits. The CLI decides what needs your approval, and the runtime sends each question to the app as a `permission_request`, with no time limit. The question shows as a card in the chat and in Inbox, and as a notification while you're in another app. Stopping the turn or quitting BT denies it. These chats use a second `codex app-server` with the shell on, so the first one can keep it off. `bt/llm/file_access.py` has each mode's settings.
+Picking a folder under the message box gives the chat Claude Code's or Codex's own file and command tools, in that folder. The modes are Read-only, Auto-accept edits, Auto and Bypass permissions. The CLI decides what needs your approval, and the runtime sends each question to the app as a `permission_request`, with no time limit. The question shows as a card in the chat and in Inbox, and as a notification while you're in another app. Stopping the turn or quitting BT denies it. These chats use a second `codex app-server` with the shell on, so the first one can keep it off. `bt/llm/file_access.py` has each mode's settings.
 
 "Always allow in this project" saves the rule on the card for that provider and folder. The app keeps the rules in its preferences (`CommandRules.swift`) and sends them with each message, so removing one in Settings › Permissions applies from the next message. Claude gets them through its `settings` option. For Codex, the runtime compares the command with the rules itself, because a rule saved in Codex would count in every folder.
+
+In Auto the provider's own reviewer answers for you. Claude's model list says which models have it (`supportsAutoMode`); picking one that doesn't puts the chat back in Read-only. Codex can choose its reviewer when none is named, so BT names you in every other mode. The app asks you to confirm Bypass permissions once in each folder.
 
 The CLIs load your shell's startup files before they run a command. If the chat's folder or anything on your `PATH` is in Documents, Desktop or Downloads, macOS asks whether BT Dev may use that folder, and the first command waits until you answer. A new build can ask again.
 

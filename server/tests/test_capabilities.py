@@ -81,7 +81,7 @@ async def test_what_a_provider_does_not_say_stays_unknown():
 		'host': 'firefly', 'profile': 'default', 'provider': 'codex', 'version': '0.175.0',
 		'models': [{
 			'id': 'm', 'name': 'M', 'default': False, 'efforts': None, 'default_effort': None,
-			'input_types': None, 'context': None, 'file_limits': None,
+			'input_types': None, 'context': None, 'file_limits': None, 'auto': None,
 		}],
 		'controls': {'compaction': 'unknown', 'reasoning_summary': 'unknown'},
 		'usage': [],
@@ -120,6 +120,8 @@ def test_claude_models_keep_only_what_the_cli_said():
 	assert full.efforts == ('low', 'high') and full.default_effort is None and full.input_types is None
 	assert model_info({'value': 'x'}).efforts is None
 	assert model_info({'value': 'x', 'supportsEffort': False}).efforts == ()
+	# The CLI leaves the field out of a model that has no auto mode.
+	assert model_info({'value': 'x', 'supportsAutoMode': True}).auto is True and model_info({'value': 'x'}).auto is False
 
 
 def test_claude_can_compact_only_when_the_cli_lists_the_command():

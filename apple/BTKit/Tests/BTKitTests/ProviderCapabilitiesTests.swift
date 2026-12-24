@@ -37,6 +37,7 @@ import Testing
             id: "gpt-x", name: "GPT-X", isDefault: true, efforts: ["low", "high"], defaultEffort: "low", inputTypes: ["text", "image"], context: 475_000
         ))
         #expect(models[1].reportedEfforts == nil && models[1].efforts.isEmpty && models[1].inputTypes == nil && models[1].context == nil)
+        #expect(models[0].auto == nil && models[1].auto == false)
         #expect(record.session == reading(61, resets: 3600))
         #expect(record.week?.usedPercent == nil && record.week?.checkedAt == Self.checked)
     }

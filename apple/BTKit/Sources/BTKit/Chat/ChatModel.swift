@@ -636,6 +636,7 @@ public final class ChatModel {
         saveDraft()
         defer { isRunningDirect = false }
         var (sessionID, branch) = (selectedSessionID ?? "", branchID)
+        dropModeModelCannotRun()
         let (asked, wanted, access) = (answering, choice, fileAccess)
         let fragments = modules.map(\.snapshot)
         let context = contextSnapshot(fragments)

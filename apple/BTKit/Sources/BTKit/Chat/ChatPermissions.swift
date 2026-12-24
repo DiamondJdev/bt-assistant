@@ -6,6 +6,7 @@ import Observation
 @Observable
 final class ChatPermissions {
     static let key = "chatFileAccess"
+    static let bypassKey = "bypassConfirmedFolders"
     static let limit = 200
 
     /// `ran` is what each provider's last turn had. ponytail: one per chat, so versions of a chat in different folders share it.
@@ -20,10 +21,13 @@ final class ChatPermissions {
     private(set) var waiting: (sessionID: String, branchID: String, asks: [PermissionAsk])?
     @ObservationIgnored private let defaults: UserDefaults?
     let rules: CommandRules
+    /// Folders the owner has agreed to use Bypass permissions in.
+    private(set) var bypassFolders: Set<String> { didSet { defaults?.set(bypassFolders.sorted(), forKey: Self.bypassKey) } }
     @ObservationIgnored var notifier: PermissionNotifier?
 
     init(defaults: UserDefaults?) {
         rules = CommandRules(defaults: defaults)
+        bypassFolders = Set(defaults?.stringArray(forKey: Self.bypassKey) ?? [])
         self.defaults = defaults
         kept = defaults?.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: Kept].self, from: $0) } ?? [:]
     }
@@ -51,9 +55,10 @@ final class ChatPermissions {
         defaults?.set(try? JSONEncoder().encode(new), forKey: Self.key)
     }
 
-    /// The folders chats work in, with how many do.
+    /// The folders chats work in, with how many do, and those that only have an agreement to take back.
     var folders: [(path: String, chats: Int)] {
-        Dictionary(grouping: (kept.values.map(\.access) + [unsent]).compactMap { $0?.folder }, by: { $0 }).map { ($0.key, $0.value.count) }.sorted { $0.path < $1.path }
+        let inUse = Dictionary(grouping: (kept.values.map(\.access) + [unsent]).compactMap { $0?.folder }, by: { $0 }).mapValues(\.count)
+        return Set(inUse.keys).union(bypassFolders).sorted().map { ($0, inUse[$0] ?? 0) }
     }
 
     /// Takes a folder from every chat, with what is always allowed there.
@@ -61,7 +66,10 @@ final class ChatPermissions {
         for (id, entry) in kept where entry.access?.folder == path { set(nil, in: id) }
         if unsent?.folder == path { unsent = nil }
         rules.removeAll(in: path)
+        bypassFolders.remove(path)
     }
+
+    func agreeToBypass(in folder: String) { bypassFolders.insert(folder) }
 
     func startNew() { unsent = nil }
 
@@ -103,6 +111,33 @@ extension ChatModel {
     /// Another folder starts in Read-only: git may not be able to undo edits there.
     func choose(_ folder: URL) {
         work(in: folder, mode: fileAccess.flatMap { $0.folder == folder.path ? $0.mode : nil } ?? .readOnly)
+    }
+
+    /// Why the model on screen can't run a mode. Nil when it can, or nobody said it can't.
+    func problem(with mode: PermissionMode) -> String? {
+        guard mode == .auto, let model = chosenModel, model.auto == false else { return nil }
+        return "\(model.name) can't run Auto."
+    }
+
+    /// False, with nothing changed, when the owner has to agree to it for this folder first.
+    func turnOn(_ mode: PermissionMode) -> Bool {
+        guard let access = fileAccess, problem(with: mode) == nil else { return true }
+        if mode == .bypass, !permissions.bypassFolders.contains(access.folder) { return false }
+        work(in: URL(fileURLWithPath: access.folder), mode: mode)
+        return true
+    }
+
+    func agreeToBypass() {
+        guard let access = fileAccess else { return }
+        permissions.agreeToBypass(in: access.folder)
+        _ = turnOn(.bypass)
+    }
+
+    /// Back to Read-only when the model on screen can't run the chat's mode.
+    func dropModeModelCannotRun() {
+        guard let access = fileAccess, let problem = problem(with: access.mode) else { return }
+        work(in: URL(fileURLWithPath: access.folder))
+        notice = "\(problem) This chat is in Read-only from your next message."
     }
 
     /// Why the words in the box can't answer what waits.

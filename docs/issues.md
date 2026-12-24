@@ -2,13 +2,12 @@
 
 ## What's left
 
-As of December 24, 2026, 10 of the 20 items are done and 10 are open. The open ones, in the order they'll be done:
+As of December 24, 2026, 11 of the 20 items are done and 9 are open. The open ones, in the order they'll be done:
 
 1. Chat 8 and 14: delete chats, and let models propose deleting a skill.
-2. Chat 7: the permission mode under the message box.
-3. Settings 1, 2 and 3, which also finish Chat 1.
-4. Home 1, then the second review in Home 2.
-5. Inbox 1, starting with a short design for approval.
+2. Settings 1, 2 and 3, which also finish Chat 1.
+3. Home 1, then the second review in Home 2.
+4. Inbox 1, starting with a short design for approval.
 
 ## Inbox
 
@@ -33,7 +32,7 @@ The UI should feel like an informal text conversation between me and the model. 
 6. Change the Temporary Chat UI to be more obvious that it's a temp chat, without changing the way the input box or model responses look. (Change user messages to have dotted lines, initial chat page can look different, etc)
    - **Done.**
 7. UI says `context not reported` before a single message has ever been sent. Remove that and instead put the permissions mode there.
-   - **Open.** The text is gone. The modes will control files and commands, with the same settings as the CLIs, working from a folder the owner picks for the chat. The [design](superpowers/specs/2026-12-24-chat-permission-modes-design.md) is approved. Read-only and Auto-accept edits are built, with "Always allow in this project" and the rules in Settings › Permissions. Auto and Bypass permissions come next.
+   - **Done.** The text is gone. The four modes control files and commands, with the same settings as the CLIs, working from a folder the owner picks for the chat. See the [design](superpowers/specs/2026-12-24-chat-permission-modes-design.md). It comes with "Always allow in this project" and the rules in Settings › Permissions.
 8. There's no option to delete chats, so add a right click interation and a trash icon that appears on hover to delete a chat.
    - **Open.**
 9. Remove the `i` icon from the edit menu, the subtext already explains editing.

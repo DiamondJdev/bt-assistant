@@ -4,11 +4,14 @@ import Foundation
 public enum PermissionMode: String, Codable, CaseIterable, Sendable {
     case readOnly = "read-only"
     case acceptEdits = "accept-edits"
+    case auto, bypass
 
     var name: String {
         switch self {
         case .readOnly: "Read-only"
         case .acceptEdits: "Auto-accept edits"
+        case .auto: "Auto"
+        case .bypass: "Bypass permissions"
         }
     }
 
@@ -17,6 +20,9 @@ public enum PermissionMode: String, Codable, CaseIterable, Sendable {
         case .readOnly: "Reads files. Asks before anything else."
         case .acceptEdits where provider == "codex": "Edits files and runs commands in Codex's sandbox. Asks to go beyond it."
         case .acceptEdits: "Edits files. Asks before most commands."
+        case .auto where provider == "codex": "Edits files. Codex reviews what goes beyond its sandbox, instead of you."
+        case .auto: "Edits files. Claude reviews each command instead of you, and may still ask."
+        case .bypass: "Never asks. Can reach your whole Mac."
         }
     }
 
@@ -24,6 +30,8 @@ public enum PermissionMode: String, Codable, CaseIterable, Sendable {
         switch self {
         case .readOnly: "lock"
         case .acceptEdits: "square.and.pencil"
+        case .auto: "checkmark.shield"
+        case .bypass: "lock.open"
         }
     }
 }

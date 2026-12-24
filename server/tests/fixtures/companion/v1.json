@@ -17,8 +17,8 @@
     "status": {"v": 1, "type": "status", "id": "s1", "body": {"provider": {"key": "codex", "installed": true, "version": "0.175.0", "signed_in": true, "account_label": "plus", "status": "ready", "reset_at": null, "message": null}, "capabilities": {
       "host": "mac", "profile": "mac-dev", "provider": "codex", "version": "0.175.0",
       "models": [
-        {"id": "gpt-x", "name": "GPT-X", "default": true, "efforts": ["low", "high"], "default_effort": "low", "input_types": ["text", "image"], "context": 475000, "file_limits": null},
-        {"id": "gpt-y", "name": "GPT-Y", "default": false, "efforts": null, "default_effort": null, "input_types": null, "context": null, "file_limits": null}
+        {"id": "gpt-x", "name": "GPT-X", "default": true, "efforts": ["low", "high"], "default_effort": "low", "input_types": ["text", "image"], "context": 475000, "file_limits": null, "auto": null},
+        {"id": "gpt-y", "name": "GPT-Y", "default": false, "efforts": null, "default_effort": null, "input_types": null, "context": null, "file_limits": null, "auto": false}
       ],
       "controls": {"compaction": "supported", "reasoning_summary": "unknown"},
       "usage": [

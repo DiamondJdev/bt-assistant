@@ -10,7 +10,8 @@ struct PermissionChip: View {
         let access = chat.fileAccess
         let label = access.map { "\($0.mode.name) · \($0.name)" } ?? "No folder"
         Button { router.showsPermissions.toggle() } label: {
-            Label { Text(label).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName: access?.mode.symbol ?? "folder") }
+            let face = Label { Text(label).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName: access?.mode.symbol ?? "folder") }
+            if access?.mode == .bypass { face.foregroundStyle(.mac11(.warn)) } else { face }
         }
         .buttonStyle(.mac11(.ghost))
         .help("Files and permissions (⇧⌘A)")
@@ -18,6 +19,8 @@ struct PermissionChip: View {
         .popover(isPresented: $router.showsPermissions, attachmentAnchor: .point(.topLeading), arrowEdge: .top) {
             PermissionMenu(chat: chat) { choose() } close: { router.showsPermissions = false }
         }
+        // Another model, another chat, or the models have loaded.
+        .onChange(of: access.flatMap { chat.problem(with: $0.mode) }, initial: true) { chat.dropModeModelCannotRun() }
         .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.folder]) { result in
             if case .success(let folder) = result { chat.choose(folder) }
         }
@@ -40,34 +43,12 @@ private struct PermissionMenu: View {
     let choose: () -> Void
     let close: () -> Void
     @State private var warning: String?
+    @State private var isAsking = false
 
     var body: some View {
         let access = chat.fileAccess
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(PermissionMode.allCases, id: \.self) { mode in
-                row(mode.name, mode.note(for: chat.answering), mode.symbol, isOn: access?.mode == mode) {
-                    if let access { chat.work(in: URL(fileURLWithPath: access.folder), mode: mode) }
-                    close()
-                }
-                .disabled(access == nil)
-            }
-            Rectangle().fill(.mac11(.line)).frame(height: 1).padding(.vertical, 4)
-            if let access {
-                row(access.name, (access.folder as NSString).abbreviatingWithTildeInPath, "folder", isOn: false, action: choose)
-                    .help("Choose another folder")
-                if let warning {
-                    Label(warning, systemImage: "exclamationmark.triangle")
-                        .mac11(.small).foregroundStyle(.mac11(.warn)).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.bottom, 4)
-                }
-                row("Remove folder", nil, "xmark", isOn: false) {
-                    chat.work(in: nil)
-                    close()
-                }
-            } else {
-                row("Choose a folder…", "BT can't see your files until you pick one.", "folder.badge.plus", isOn: false, action: choose)
-            }
-            Text("\(chat.isSending ? "Changes apply from your next message. " : "")What BT reads goes to \(BTLive.providerName(chat.answering) ?? chat.answering), like your messages do.")
-                .mac11(.small).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true).padding(8)
+            if isAsking, let access { confirmation(access) } else { choices(access) }
         }
         .padding(8)
         .frame(width: 320, alignment: .leading)
@@ -81,13 +62,66 @@ private struct PermissionMenu: View {
         }
     }
 
-    private func row(_ name: String, _ note: String?, _ symbol: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+    /// Once for each folder.
+    private func confirmation(_ access: FileAccess) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Turn on Bypass permissions in \(access.name)?", systemImage: PermissionMode.bypass.symbol)
+                .mac11(.body, semibold: true).foregroundStyle(.mac11(.warn))
+            Text("BT will change files and run commands without asking you. A command can reach any file you can, and the internet.")
+            Text("Calendar changes through BT still need your approval.").foregroundStyle(.mac11(.muted))
+            warningLabel
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button("Cancel") { isAsking = false }.buttonStyle(.mac11(.ghost)).keyboardShortcut(.cancelAction)
+                Button("Turn on") {
+                    chat.agreeToBypass()
+                    close()
+                }
+                .buttonStyle(.mac11(.secondary))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(8)
+    }
+
+    @ViewBuilder private var warningLabel: some View {
+        if let warning {
+            Label(warning, systemImage: "exclamationmark.triangle")
+                .mac11(.small).foregroundStyle(.mac11(.warn)).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private func choices(_ access: FileAccess?) -> some View {
+        ForEach(PermissionMode.allCases, id: \.self) { mode in
+            let problem = chat.problem(with: mode)
+            row(mode.name, problem ?? mode.note(for: chat.answering), mode.symbol, isOn: access?.mode == mode) {
+                if chat.turnOn(mode) { close() } else { isAsking = true }
+            }
+            .disabled(access == nil || problem != nil)
+        }
+        Rectangle().fill(.mac11(.line)).frame(height: 1).padding(.vertical, 4)
+        if let access {
+            row(access.name, (access.folder as NSString).abbreviatingWithTildeInPath, "folder", isOn: false, wraps: false, action: choose)
+                .help("Choose another folder")
+            if warning != nil { warningLabel.padding(.horizontal, 8).padding(.bottom, 4) }
+            row("Remove folder", nil, "xmark", isOn: false) {
+                chat.work(in: nil)
+                close()
+            }
+        } else {
+            row("Choose a folder…", "BT can't see your files until you pick one.", "folder.badge.plus", isOn: false, action: choose)
+        }
+        Text("\(chat.isSending ? "Changes apply from your next message. " : "")What BT reads goes to \(BTLive.providerName(chat.answering) ?? chat.answering), like your messages do.")
+            .mac11(.small).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true).padding(8)
+    }
+
+    private func row(_ name: String, _ note: String?, _ symbol: String, isOn: Bool, wraps: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: symbol).frame(width: 18).foregroundStyle(.mac11(.muted)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).mac11(.body, semibold: true).lineLimit(1)
-                    if let note { Text(note).mac11(.small).foregroundStyle(.mac11(.muted)).lineLimit(2).truncationMode(.middle) }
+                    if let note { Text(note).mac11(.small).foregroundStyle(.mac11(.muted)).lineLimit(wraps ? nil : 1).truncationMode(.middle).fixedSize(horizontal: false, vertical: true) }
                 }
                 Spacer(minLength: 0)
                 if isOn { Image(systemName: "checkmark").accessibilityHidden(true) }
