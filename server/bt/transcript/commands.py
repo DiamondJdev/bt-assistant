@@ -132,6 +132,23 @@ def _correct_memory(conn: sqlite3.Connection, profile_id: str, args: CorrectMemo
 	return memory_edits.plan(conn, args.memory_id, args.revision, (args.description, args.body))
 
 
+class SaveMemory(CommandArgs):
+	name: str
+	description: str
+	body: str
+	type: str = "user"
+
+
+def _require_tools() -> None:
+	if not get_config().tools_enabled:
+		raise DirectError("invalid", "BT's tools are turned off.")
+
+
+def _save_memory(conn: sqlite3.Connection, profile_id: str, args: SaveMemory) -> dict[str, Any]:
+	_require_tools()
+	return memory_edits.save(conn, args.name, args.description, args.body, args.type)
+
+
 class DraftSkill(CommandArgs):
 	session_id: str  # the conversation BT drafts in
 	name: str
@@ -142,8 +159,7 @@ class DraftSkill(CommandArgs):
 def _draft_skill(conn: sqlite3.Connection, profile_id: str, args: DraftSkill) -> dict[str, Any]:
 	if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (args.session_id,)).fetchone() is None:
 		raise DirectError("not_found", "BT doesn't have that conversation.")
-	if not get_config().tools_enabled:
-		raise DirectError("invalid", "BT's tools are turned off.")
+	_require_tools()
 	try:
 		return {"message": skill_drafts.draft(conn, args.session_id, args.name, args.description, args.body)}
 	except SkillError as exc:
@@ -156,6 +172,7 @@ COMMANDS: dict[str, Command] = {
 	"delegate": Command(Delegate, _delegate),
 	"draft_skill": Command(DraftSkill, _draft_skill),
 	"cancel_job": Command(CancelJob, _cancel_job),
+	"save_memory": Command(SaveMemory, _save_memory, memory_edits.settling, memory_edits.confirm),
 	"correct_memory": Command(CorrectMemory, _correct_memory, memory_edits.settling, memory_edits.confirm),
 	"delete_memory": Command(DeleteMemory, _delete_memory, memory_edits.settling, memory_edits.confirm),
 }

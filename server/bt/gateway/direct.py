@@ -16,14 +16,17 @@ from typing import Annotated, Any, Literal, get_args
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
+from bt.config import get_config
 from bt.gateway.chat_ws import FAILED, UNRECOGNIZED, ChatText, ProviderKey
 from bt.job_runner import JOBS
 from bt.llm.handoff import READ_MAX_COUNT, read_conversation
+from bt.personality.system_prompt import RECALL_TURNS, library_note
+from bt.tools.registry import default_context, dispatch_call
 from bt.transcript import changes
 from bt.transcript.attachments import MAX_PER_TURN
 from bt.transcript.actions import StaleActions
 from bt.transcript.commands import Commands
-from bt.transcript.direct import DirectError, DirectTurns, Fork
+from bt.transcript.direct import DirectError, DirectTurns, Fork, Ticket
 from bt.transcript.store import TranscriptStore, get_store
 
 log = logging.getLogger("bt.gateway")
@@ -33,6 +36,9 @@ VERSION = 2
 MAX_REPLY_CHARS = 1_000_000
 # JSON takes at most six bytes a character; the rest of a frame is short. bt/main.py gives uvicorn this limit.
 MAX_FRAME_BYTES = MAX_REPLY_CHARS * 6 + 4_096
+
+# With every message, whose size the app checked before this was known. The reply's reserve leaves room for it.
+MAX_LIBRARY_CHARS = 12_000
 
 Id = Annotated[str, Field(min_length=1, max_length=128)]
 Revision = Annotated[int, Field(ge=0)]
@@ -105,6 +111,14 @@ class Read(_Frame):
 	text_offset: Annotated[int, Field(ge=0)] = 0
 
 
+# A memory or skill for the model, while its turn runs. Only what reads; a change is a command.
+class Library(_Frame):
+	type: Literal["library"]
+	turn_id: Id
+	tool: Literal["load_skill", "memory_read", "memory_search"]
+	args: dict[str, Any]
+
+
 class RunCommand(_Frame):
 	type: Literal["command"]
 	request_id: Id
@@ -124,7 +138,7 @@ class Sync(_Frame):
 
 
 Request = TypeAdapter(
-	Annotated[Begin | Finish | Cancel | StatusOf | Read | RunCommand | CommandStatus, Field(discriminator="type")]
+	Annotated[Begin | Finish | Cancel | StatusOf | Read | Library | RunCommand | CommandStatus, Field(discriminator="type")]
 )
 
 
@@ -160,16 +174,23 @@ def _answer(store: TranscriptStore, profile_id: str, asked: dict[str, Any]) -> d
 				request.branch_id, Fork(request.fork.turn_id) if request.fork else None,
 				tuple(dict.fromkeys(request.attachment_ids)),
 			)
-			return _frame("ticket", **asdict(ticket))
+			return _frame("ticket", **_with_library(ticket))
 		if isinstance(request, StatusOf):
 			status = turns.status(profile_id, request_id=request.request_id, session_id=request.session_id, branch_id=request.branch_id)
-			return _frame("status", **asdict(status))
+			return _frame("status", **asdict(status) | {"ticket": _with_library(status.ticket) if status.ticket else None})
 		turns.require_owner(request.turn_id, profile_id)
 		if isinstance(request, Read):
 			session_id, branch_id = turns.open_branch(request.turn_id)
 			text = read_conversation(
 				store, session_id, request.at, request.count, request.text_offset, branch_id=branch_id
 			)
+			return _frame("read", turn_id=request.turn_id, text=text)
+		if isinstance(request, Library):
+			session_id, _ = turns.open_branch(request.turn_id)
+			if not get_config().tools_enabled:
+				raise DirectError("invalid", "BT's tools are turned off.")
+			# This runs on a worker thread, which has no loop of its own.
+			text = asyncio.run(dispatch_call(request.tool, json.dumps(request.args), default_context(session_id, "text")))
 			return _frame("read", turn_id=request.turn_id, text=text)
 		if isinstance(request, Cancel):
 			return _frame("receipt", **asdict(turns.cancel(request.turn_id)))
@@ -185,6 +206,18 @@ def _answer(store: TranscriptStore, profile_id: str, asked: dict[str, Any]) -> d
 		# Type only: the frame holds the owner's words.
 		log.error("direct turn request failed error_type=%s", type(exc).__name__)
 		return _error("failed", FAILED, asked)
+
+
+# The message is stored by now, so a library that can't be read must not turn the ticket into an error.
+def _with_library(ticket: Ticket) -> dict[str, Any]:
+	note = titles = None
+	if ticket.state == "running":
+		said = [turn["text"] for turn in ticket.history if turn["role"] == "user"]
+		try:
+			note, titles = library_note(" ".join(said[-RECALL_TURNS:]), MAX_LIBRARY_CHARS)
+		except Exception as exc:
+			log.error("library not read for a ticket error_type=%s", type(exc).__name__)
+	return asdict(ticket) | {"library": note, "titles": titles}
 
 
 def _wrong_version(asked: dict[str, Any]) -> bool:

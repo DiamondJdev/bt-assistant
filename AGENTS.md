@@ -69,7 +69,7 @@ If a pull request has no UI change, write "UI change: no" in its test plan.
 
 ## Learned mistakes/behaviors
 
-Mistakes that are easy to repeat because nothing near the code, in the tests or in `docs/` warns about them, or because repeating them is costly.
+Mistakes that are easy to repeat because nothing near the code, in the tests or in `docs/` warns about them, or because repeating them is costly. Before adding an entry, try a code comment, a test or `docs/` first. Keep each one to a line or two, and remove it once it's covered elsewhere. Never include secrets or private transcripts.
 
 Building and testing:
 
@@ -108,5 +108,3 @@ Stored state:
 - A direct turn stays open, and its conversation busy, until the same `profile_id` finishes or cancels it, even after a restart.
 - `/runtime/v1/ws` refuses fields it doesn't know. Ship the server before the app that sends them.
 - `Path.glob` finds nothing, without an error, in a folder it can't read. Use `iterdir` where that matters.
-
-Before adding an entry, try a code comment, a test or `docs/` first. Keep each one to a line or two, and remove it once it's covered elsewhere. Never include secrets or private transcripts.

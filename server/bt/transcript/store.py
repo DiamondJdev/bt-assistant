@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS command_receipts (
 	name TEXT NOT NULL,
 	fingerprint TEXT NOT NULL,   -- a hash of the command's name and fields
 	result TEXT NOT NULL,
-	created_at REAL NOT NULL,
+	created_at REAL NOT NULL,    -- for a memory, when its file was written
 	PRIMARY KEY (profile_id, request_id)
 );
 

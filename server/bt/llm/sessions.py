@@ -27,7 +27,7 @@ class _Live:
 	tools: frozenset[str]
 	branch: str
 	memories: frozenset[tuple[str, str]]  # what its system prompt says BT remembers
-	edits: int  # the owner's memory edits before it opened
+	edits: int | None  # the owner's memory edits before it opened; None if one was still waiting for its file
 	idle: asyncio.TimerHandle | None = None
 
 
@@ -73,15 +73,20 @@ class SessionManager:
 		wanted = (provider_key, _tool_names(conv), branch)
 		memories = await asyncio.to_thread(_memory_titles)
 		edits = await asyncio.to_thread(memory_edits.count, store)
+		if edits is None:
+			# Try again, or every turn opens a new session until BT restarts. `edits` stays None: this turn's
+			# note may already have the old words.
+			await asyncio.to_thread(memory_edits.recover, store)
 		if live:
+			outdated = edits is None or live.edits != edits
 			same = (live.provider, live.tools, live.branch) == wanted
 			# A corrected or deleted memory must not stay in the prompt. A new one can wait: turns search for it.
-			if same and live.edits == edits and live.memories <= memories and not getattr(live.session, "dead", False):
+			if same and not outdated and live.memories <= memories and not getattr(live.session, "dead", False):
 				return live.session, False, False
 			# Same conversation with another provider, toolset, branch or prompt: keep its /mcp token and chat grants.
 			self._live.pop(sid, None)
 			await _close(live.session)
-			if live.edits != edits:  # its own history still has the old words
+			if outdated:  # its own history still has the old words
 				await asyncio.to_thread(store.set_native_ref, sid, live.provider, None)
 		ref = await asyncio.to_thread(store.native_ref, sid, provider_key)
 		provider = self._providers[provider_key]
@@ -98,10 +103,13 @@ class SessionManager:
 		self._live[sid] = _Live(session, *wanted, memories, edits)
 		return session, ref is None, ref is not None
 
-	# Whether the owner has edited a memory since this session opened. It must not be resumed then.
+	# Whether the owner has edited a memory since this session opened, or an edit is waiting. It must not be resumed then.
 	def is_outdated(self, session_id: str, store: TranscriptStore) -> bool:
 		live = self._live.get(session_id)
-		return live is not None and live.edits != memory_edits.count(store)
+		if live is None:
+			return False
+		edits = memory_edits.count(store)
+		return edits is None or live.edits != edits
 
 	def release(self, session_id: str) -> None:
 		live = self._live.get(session_id)
