@@ -6,11 +6,7 @@ extension ChatModel {
     static let historyLimit = 200
 
     /// The message an action on `turn` is about: itself, or the one a reply answers.
-    func question(for turn: ChatTurn) -> ChatTurn? {
-        guard turn.role != "user" else { return turn }
-        guard let index = turns.firstIndex(where: { $0.id == turn.id }), index > 0, turns[index - 1].role == "user" else { return nil }
-        return turns[index - 1]
-    }
+    func question(for turn: ChatTurn) -> ChatTurn? { ChatText.question(for: turn, in: turns) }
 
     /// Whether the server knows `turn` and the one before it, which a new version starts after.
     func canReplace(_ turn: ChatTurn) -> Bool {
@@ -19,13 +15,16 @@ extension ChatModel {
         return turns[max(0, index - 1)...].allSatisfy { $0.branchID != nil }
     }
 
-    /// Puts a message in the box. Sending it starts a new version there; the draft comes back afterwards.
+    /// Opens a message for changes. Sending it starts a new version there; the draft comes back afterwards.
     func edit(_ turn: ChatTurn, as text: String? = nil, files: [ChatFile]? = nil) {
         if editing == nil { draftBeforeEdit = currentDraft }
         editing = turn
         currentDraft = ChatDraft(text: text ?? turn.text, files: files ?? turn.files)
         self.files?.markReady(turn.files)  // the server has them
     }
+
+    /// Whether the edit would send anything new.
+    var canSendEdit: Bool { editing.map { ChatText.isChanged(draft, from: $0.text) || (draftFiles != $0.files && ChatText.isChanged(draft, from: "")) } == true }
 
     public func cancelEdit() {
         guard editing != nil else { return }

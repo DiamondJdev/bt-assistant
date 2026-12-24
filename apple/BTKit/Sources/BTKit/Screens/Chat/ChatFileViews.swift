@@ -44,6 +44,17 @@ struct ComposerFileRow: View {
     }
 }
 
+/// Why a file couldn't be attached, or why the draft has to wait for one.
+struct FilesProblem: View {
+    let chat: ChatModel
+
+    var body: some View {
+        if let problem = chat.attachProblem ?? chat.filesProblem {
+            Text(problem).mac11(.small).foregroundStyle(.mac11(chat.attachProblem == nil ? .muted : .warn)).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 /// The files on a message that was sent. They come from the server when this Mac has no copy.
 struct SentFileRow: View {
     let files: [ChatFile]

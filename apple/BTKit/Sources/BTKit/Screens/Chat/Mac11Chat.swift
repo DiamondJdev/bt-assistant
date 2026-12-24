@@ -75,20 +75,16 @@ struct Mac11Chat: View {
                 Text(refusal.text).mac11(.meta).foregroundStyle(.mac11(.warn))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
-            if chat.editing != nil {
-                HStack(spacing: 8) {
-                    Text("Editing a message. Sending it starts a new version; the old one stays.")
-                        .mac11(.meta).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Cancel") { chat.cancelEdit() }.buttonStyle(.mac11(.ghost)).keyboardShortcut(.cancelAction)
-                }
-                .padding(.leading, 12)
-            }
+            // An edit is written in its message, and what was in the box waits there.
+            let isEditing = chat.editing != nil
             ConversationComposer(
-                text: Bindable(chat).draft, chat: chat, problem: problem ?? chat.filesProblem,
-                focusID: (chat.selectedSessionID ?? "new") + (chat.editing?.id ?? ""),
+                text: isEditing ? .constant(chat.draftBeforeEdit.text) : Bindable(chat).draft, chat: isEditing ? nil : chat,
+                placeholder: isEditing ? "Send or cancel your edit first" : "Message BT…",
+                problem: problem ?? chat.filesProblem, focusID: isEditing ? nil : chat.selectedSessionID ?? "new",
                 stop: chat.canStop ? { Task { await chat.stop() } } : nil,
                 send: { Task { await chat.send() } }
             )
+            .disabled(isEditing)
             ComposerTray(chat: chat, router: router, inbox: store.inbox)
         }
         .padding(.horizontal, 32)
@@ -305,6 +301,7 @@ struct ChatMessages: View {
                 ]) {
                     BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
+                .onChange(of: chat.editing?.id) { if let id = chat.editing?.id { proxy.scrollTo(id) } }
         }
         .frame(maxHeight: .infinity)
     }
@@ -324,12 +321,7 @@ struct ChatMessages: View {
                 if let time = ChatText.timeLabel(before: index, in: turns, now: store.now, calendar: store.calendar) {
                     Text(time).mac11(.small).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity)
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    if let steps = chat.pastActivity[turn.id] { ChatActivityView(steps: steps, isThinking: false).padding(.bottom, 8) }
-                    if !turn.files.isEmpty { SentFileRow(files: turn.files, chat: chat) }
-                    ChatBubble(text: turn.text, isOwner: turn.role == "user", note: chat.deliveryNote(turn.id))
-                    if let router { ChatTurnActions(turn: turn, chat: chat, router: router) }
-                }
+                if turn.id == chat.editing?.id { ChatMessageEditor(chat: chat) } else { message(turn) }
             }
             if let text = chat.streamingText {
                 let shows = ChatText.hasSomethingToShow(text)
@@ -347,6 +339,15 @@ struct ChatMessages: View {
         .padding(.horizontal, 32)
         .padding(.vertical, 24)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func message(_ turn: ChatTurn) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let steps = chat.pastActivity[turn.id] { ChatActivityView(steps: steps, isThinking: false).padding(.bottom, 8) }
+            if !turn.files.isEmpty { SentFileRow(files: turn.files, chat: chat) }
+            ChatBubble(text: turn.text, isOwner: turn.role == "user", note: chat.deliveryNote(turn.id))
+            if let router { ChatTurnActions(turn: turn, chat: chat, router: router) }
+        }
     }
 
     @ViewBuilder private var problems: some View {

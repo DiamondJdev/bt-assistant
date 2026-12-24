@@ -14,6 +14,9 @@ public final class TemporaryChat: PicksModel {
     public private(set) var isShown = false
     private(set) var turns: [ChatTurn] = []
     var draft = ""
+    /// The message being changed, and its new words.
+    private(set) var editing: ChatTurn?
+    var edited = ""
     /// Non-nil while a reply is on its way.
     private(set) var streamingText: String?
     private(set) var notice: String?
@@ -55,6 +58,7 @@ public final class TemporaryChat: PicksModel {
         turnID = nil
         (isOpen, isShown) = (false, false)
         (turns, draft, streamingText, notice, errorMessage, picked) = ([], "", nil, nil, nil, nil)
+        cancelEdit()
     }
 
     // MARK: Who answers
@@ -95,15 +99,55 @@ public final class TemporaryChat: PicksModel {
 
     // MARK: Turns
 
+    private var canSend: Bool { isOpen && !isSending && choice != nil }
+
     func send() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isOpen, !text.isEmpty, !isSending, let choice else { return }
+        guard canSend, !text.isEmpty else { return }
+        draft = ""
+        if await !answer(text) { draft = draft.isEmpty ? text : "\(text)\n\(draft)" }
+    }
+
+    func edit(_ turn: ChatTurn) { (editing, edited) = (turn, turn.text) }
+
+    func cancelEdit() { (editing, edited) = (nil, "") }
+
+    var canSendEdit: Bool { canSend && editing.map { ChatText.isChanged(edited, from: $0.text) } == true }
+
+    /// The changed message takes the old one's place, and everything after that is gone.
+    func sendEdit() async {
+        guard canSendEdit, let turn = editing else { return }
+        let text = edited.trimmingCharacters(in: .whitespacesAndNewlines)
+        cancelEdit()
+        guard await !replace(turn, with: text) else { return }
+        (editing, edited) = (turn, text)
+    }
+
+    /// Sends a message again as it was, for another reply. `turn` is the message or its reply.
+    func askAgain(_ turn: ChatTurn) async {
+        guard canSend, let question = ChatText.question(for: turn, in: turns) else { return }
+        _ = await replace(question, with: question.text)
+    }
+
+    /// False when that failed, and the old messages are back.
+    private func replace(_ turn: ChatTurn, with text: String) async -> Bool {
+        guard let index = turns.firstIndex(where: { $0.id == turn.id }) else { return false }
+        let rest = turns[index...]
+        turns.removeSubrange(index...)
+        guard await !answer(text) else { return true }
+        turns += rest
+        return false
+    }
+
+    /// False when it failed, and the message isn't in the chat.
+    private func answer(_ text: String) async -> Bool {
+        guard let choice else { return false }
         let id = UUID().uuidString
-        (turnID, picked, draft, stopRequested) = (id, choice, "", false)
+        (turnID, picked, stopRequested) = (id, choice, false)
         (notice, errorMessage, streamingText) = (nil, nil, "")
         turns.append(turn("user", text))
         let end = await run(id, choice)
-        guard turnID == id else { return }  // closed meanwhile
+        guard turnID == id else { return true }  // closed meanwhile
         turnID = nil
         streamingText = nil
         switch end.status {
@@ -112,9 +156,10 @@ public final class TemporaryChat: PicksModel {
         default:
             errorMessage = BTLive.directFailure(end, provider: choice.provider, now: Date(), calendar: .current)
             turns.removeLast()
-            draft = draft.isEmpty ? text : "\(text)\n\(draft)"
             Task { [chat] in await chat.loadLocalProviders() }  // the CLI may have been updated or signed out
+            return false
         }
+        return true
     }
 
     func stop() async {

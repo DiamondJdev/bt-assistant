@@ -37,9 +37,7 @@ struct ConversationComposer: View {
                     .help(problem ?? "Send")
                     .accessibilityLabel("Send")
             }
-            if let problem = chat?.attachProblem ?? chat?.filesProblem {
-                Text(problem).mac11(.small).foregroundStyle(.mac11(chat?.attachProblem == nil ? .muted : .warn)).fixedSize(horizontal: false, vertical: true)
-            }
+            if let chat { FilesProblem(chat: chat) }
         }
         .padding(12)
         .background(.mac11(.panel), in: shape)

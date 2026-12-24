@@ -262,5 +262,18 @@ enum ChatText {
         }
     }
 
+    /// The message an action on `turn` is about: itself, or the one a reply answers.
+    static func question(for turn: ChatTurn, in turns: [ChatTurn]) -> ChatTurn? {
+        guard turn.role != "user" else { return turn }
+        guard let index = turns.firstIndex(where: { $0.id == turn.id }), index > 0, turns[index - 1].role == "user" else { return nil }
+        return turns[index - 1]
+    }
+
+    /// Whether `text` says something, and not the same as `old`. Messages are sent without the space around them.
+    static func isChanged(_ text: String, from old: String) -> Bool {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !text.isEmpty && text != old
+    }
+
     static func effort(_ level: String) -> String { level == "xhigh" ? "Extra high" : level.capitalized }
 }
