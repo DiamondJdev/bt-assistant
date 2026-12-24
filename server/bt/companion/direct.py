@@ -120,6 +120,8 @@ class _Staged:
 
 def _staged(value: Any) -> tuple[_Staged, ...]:
 	"""The files the app names. Raises ValueError for one outside the folder it stages them in."""
+	if value == []:
+		return ()
 	folder = (Path(get_config().claude_cwd).parents[1] / ATTACHMENTS).resolve()
 	files = []
 	for item in value if isinstance(value, list) else [None]:
