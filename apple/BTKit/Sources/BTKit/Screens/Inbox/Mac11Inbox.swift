@@ -241,7 +241,7 @@ private struct InboxDetail: View {
 
     var body: some View {
         DisclosureGroup("What it says", isExpanded: $isOpen) {
-            Text(words).mac11(.body).lineSpacing(3).textSelection(.enabled)
+            Text(words).mac11(.body).lineSpacing(3).foregroundStyle(.mac11(.ink)).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
         }

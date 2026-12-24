@@ -291,6 +291,9 @@ struct ChatMessages: View {
     let chat: ChatModel
     let router: Mac11Router?
 
+    /// What BT proposed here, which can be decided under the newest message.
+    private var pitch: InboxPitch? { store.inbox?.pitches.first { $0.id == chat.selectedSessionID } }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView { thread }
@@ -298,7 +301,7 @@ struct ChatMessages: View {
                 .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: [
                     chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last.map(ChatText.step),
-                    store.inbox?.jobs.last { $0.sessionID == chat.selectedSessionID }?.id,
+                    store.inbox?.jobs.last { $0.sessionID == chat.selectedSessionID }?.id, pitch?.actions.last?.id,
                 ]) {
                     BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
@@ -336,10 +339,7 @@ struct ChatMessages: View {
             ForEach(chat.serverRequests.filter { store.inbox?.holds($0.id) != true }) { ChatRequestCard(request: $0, chat: chat) }
             if let inbox = store.inbox {
                 ChatJobs(store: store, inbox: inbox, chat: chat)
-                // In Inbox's own window the card is under the messages.
-                if router != nil, let pitch = inbox.pitches.first(where: { $0.id == chat.selectedSessionID }) {
-                    InboxCard(pitch: pitch, inbox: inbox).frame(maxWidth: 620, alignment: .leading)
-                }
+                if let pitch { InboxCard(pitch: pitch, inbox: inbox).frame(maxWidth: 620, alignment: .leading) }
             }
             problems
             Color.clear.frame(height: 1).id("bottom")
