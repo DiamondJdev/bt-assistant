@@ -238,7 +238,7 @@ def known_actions(conn: sqlite3.Connection, job: Job) -> list[dict[str, Any]]:
 		job_id, created_at = conn.execute("SELECT job_id, created_at FROM actions WHERE id = ?", (action["id"],)).fetchone()
 		return job_id == job.id or created_at <= until.get(action["branch_id"], 0)
 
-	return [each for each in pitches.linked(conn, job.session_id) if readable(each)]
+	return pitches.linked(conn, job.session_id, readable)
 
 
 def _own(conn: sqlite3.Connection, job_id: str) -> Sequence[tuple[str, str]]:

@@ -71,7 +71,9 @@ struct Mac11Chat: View {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
-            if let refusal = store.inbox?.problem, refusal.about == chat.selectedSessionID ?? "" {
+            // A pitch's card says it itself.
+            if let inbox = store.inbox, let refusal = inbox.problem, refusal.about == chat.selectedSessionID ?? "",
+               !inbox.pitches.contains(where: { $0.id == refusal.about }) {
                 Text(refusal.text).mac11(.meta).foregroundStyle(.mac11(.warn))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }

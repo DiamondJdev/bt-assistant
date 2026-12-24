@@ -48,8 +48,8 @@ public struct InboxPitch: Identifiable, Equatable, Sendable {
     /// Messages after the proposal. The first one puts the conversation in Chat.
     let replies: Int
 
-    /// What an action would add, unless the proposal above it already says so. Only a later version's words are missing there.
-    func unread(_ action: InboxAction) -> String? { action.detail.flatMap { text.contains($0) ? nil : $0 } }
+    /// What an action would add, unless the proposal above it ends with exactly that. A later version can be the first one cut short.
+    func unread(_ action: InboxAction) -> String? { action.detail.flatMap { text.hasSuffix($0) ? nil : $0 } }
 
     var isFromAgent: Bool { provider != "bt" }
     var isResolved: Bool { !actions.contains(where: \.isOpen) }
