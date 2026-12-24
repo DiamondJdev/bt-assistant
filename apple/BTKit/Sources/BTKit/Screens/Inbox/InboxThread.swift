@@ -34,13 +34,6 @@ struct InboxThread: View {
             .frame(height: 60)
             .overlay(alignment: .bottom) { Rectangle().fill(.mac11(.line)).frame(height: 1) }
             if chat.selectedSessionID == pitchID { ChatMessages(store: store, chat: chat, router: nil) } else { Spacer() }
-            if let pitch {
-                ScrollView { InboxCard(pitch: pitch, inbox: inbox) }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: 240)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 32).padding(.bottom, 12)
-            }
             composer
         }
         .frame(width: 860, height: 620)

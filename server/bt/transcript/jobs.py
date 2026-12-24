@@ -217,7 +217,7 @@ def propose(store: TranscriptStore, job_id: str, call: actions.Proposal) -> str:
 			if state in _ASKED:
 				return f"You already asked for this. It is {state}{f': {outcome}' if outcome else ''}."
 		title = f"A Firefly job asks to run {call.kind}"
-		actions.insert_pitch(store, conn, "job", title, f"{title}: {call.summary}", [call], time.time(), job_id)
+		actions.insert_pitch(conn, "job", title, f"{title}: {call.summary}", [call], time.time(), job_id)
 	return "Pilot has to approve this first. Finish what you can without it. BT starts you again with the outcome."
 
 
@@ -238,7 +238,7 @@ def known_actions(conn: sqlite3.Connection, job: Job) -> list[dict[str, Any]]:
 		job_id, created_at = conn.execute("SELECT job_id, created_at FROM actions WHERE id = ?", (action["id"],)).fetchone()
 		return job_id == job.id or created_at <= until.get(action["branch_id"], 0)
 
-	return [each for each in pitches.linked(conn, job.session_id) if readable(each)]
+	return pitches.linked(conn, job.session_id, readable)
 
 
 def _own(conn: sqlite3.Connection, job_id: str) -> Sequence[tuple[str, str]]:

@@ -20,6 +20,8 @@ public protocol ChatAPI: Sendable {
     /// Without a branch, the one the last message went to.
     func history(sessionID: String, branchID: String?) async throws -> [ChatTurn]
     func memories() async throws -> [ServerMemory]
+    /// Memories in full, and skills, for Settings.
+    func library() async throws -> ServerLibrary
     func requests() async throws -> [ServerRequest]
     func answer(requestID: String, decision: String, feedback: String?) async throws
     /// Both subscriptions' readiness, for the composer switch.
@@ -28,6 +30,7 @@ public protocol ChatAPI: Sendable {
 
 extension ChatAPI {
     public func providers() async throws -> [ProviderStatus] { [] }
+    public func library() async throws -> ServerLibrary { throw URLError(.unsupportedURL) }
 }
 
 /// Provider status and the Codex device-code sign-in, for the settings window.
@@ -55,6 +58,10 @@ public struct URLSessionChatAPI: ChatAPI, CodexSignInAPI {
 
     public func memories() async throws -> [ServerMemory] {
         try await get(endpoints.memoriesURL)
+    }
+
+    public func library() async throws -> ServerLibrary {
+        try await get(endpoints.libraryURL)
     }
 
     public func requests() async throws -> [ServerRequest] {

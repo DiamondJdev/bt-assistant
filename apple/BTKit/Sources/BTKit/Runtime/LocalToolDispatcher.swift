@@ -4,14 +4,17 @@ import Foundation
 /// requests along, so one that skips its own prompt still ends up here.
 @MainActor
 public final class LocalToolDispatcher {
-    /// Tools that only read, and only on this Mac. Nothing else runs, whatever is granted or a module offers.
+    /// Tools that only read, and only on this Mac. With `proposals`, this is all that runs, whatever is granted or a module offers.
     public static let safeReads: Set<String> = [
         "calendar_list_events", "focus_get_status", "focus_get_stats", "coding_get_stats", "coding_list_sessions", "roadmap_get",
         ConversationReader.name,
     ]
 
+    /// Tools that only ask: what they propose happens on Firefly, and only once the owner accepts it there.
+    static let proposals: Set<String> = [SkillDrafting.name]
+
     /// What BT may use now. Taking a name out also stops turns that were already offered it.
-    public var granted = LocalToolDispatcher.safeReads
+    public var granted = LocalToolDispatcher.safeReads.union(LocalToolDispatcher.proposals)
 
     private struct Request: Equatable {
         let turnID: String
@@ -68,7 +71,7 @@ public final class LocalToolDispatcher {
     }
 
     private func isAllowed(_ tool: ToolDefinition) -> Bool {
-        Self.safeReads.contains(tool.name) && granted.contains(tool.name) && !tool.needsApproval
+        Self.safeReads.union(Self.proposals).contains(tool.name) && granted.contains(tool.name) && !tool.needsApproval
     }
 
     /// The module to run `request` now, or an error for the model. macOS's own permissions are the module's to check.
@@ -86,7 +89,7 @@ public final class LocalToolDispatcher {
     }
 }
 
-/// What is wrong with `value`, or nil. Covers the part of JSON Schema that the safe reads use; any other rule
+/// What is wrong with `value`, or nil. Covers the part of JSON Schema that these tools use; any other rule
 /// counts as a problem, so a new one can't go unchecked.
 private func schemaProblem(_ value: JSONValue, _ schema: JSONValue, at path: String) -> String? {
     guard case .object(let rules) = schema,

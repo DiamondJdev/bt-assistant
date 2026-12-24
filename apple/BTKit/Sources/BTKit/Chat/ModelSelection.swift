@@ -257,6 +257,7 @@ enum ChatText {
         case "coding_get_stats", "coding_list_sessions": "Read your coding history"
         case ConversationReader.name: "Read earlier messages"
         case "roadmap_get": "Read a project's roadmap"
+        case SkillDrafting.name: "Drafted a skill"
         default: tool
         }
     }

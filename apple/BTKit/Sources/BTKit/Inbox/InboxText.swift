@@ -12,7 +12,7 @@ enum InboxText {
         case .failed: ("Didn't happen", "exclamationmark.triangle", .warn)
         case .succeeded: ("Done", "checkmark.circle", .ok)
         case .declined: ("Declined", "xmark.circle", .muted)
-        case .superseded: ("Held: something changed first", "clock.badge.exclamationmark", .warn)
+        case .superseded: ("Held", "clock.badge.exclamationmark", .warn)
         case .cancelled: ("Stopped before it ran", "xmark.octagon", .warn)
         case .unknown: ("This version of BT doesn't know this state", "questionmark.circle", .muted)
         }

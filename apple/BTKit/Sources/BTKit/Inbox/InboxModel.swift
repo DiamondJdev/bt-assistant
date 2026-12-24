@@ -21,6 +21,8 @@ public struct InboxAction: Identifiable, Equatable, Sendable {
     let createdAt: Double
     /// The job that asked for it.
     var jobID: String?
+    /// All of what it would add, when the summary can't say that.
+    var detail: String?
 
     /// A failed action is known not to have happened, so the owner may ask for it again.
     var canApprove: Bool { state == .proposed || state == .failed }
@@ -45,6 +47,9 @@ public struct InboxPitch: Identifiable, Equatable, Sendable {
     let actions: [InboxAction]
     /// Messages after the proposal. The first one puts the conversation in Chat.
     let replies: Int
+
+    /// What an action would add, unless the proposal above it ends with exactly that. A later version can be the first one cut short.
+    func unread(_ action: InboxAction) -> String? { action.detail.flatMap { text.hasSuffix($0) ? nil : $0 } }
 
     var isFromAgent: Bool { provider != "bt" }
     var isResolved: Bool { !actions.contains(where: \.isOpen) }
@@ -217,7 +222,8 @@ private extension InboxAction {
         self.init(
             id: entry.id, pitchID: pitchID, revision: entry.revision, group: entry.string("group") ?? "",
             position: entry.number("position").map { Int($0) } ?? 0, summary: summary, state: State(rawValue: state) ?? .unknown,
-            outcome: entry.string("outcome"), createdAt: entry.number("created_at") ?? 0, jobID: entry.string("job_id")
+            outcome: entry.string("outcome"), createdAt: entry.number("created_at") ?? 0, jobID: entry.string("job_id"),
+            detail: entry.string("detail")
         )
     }
 }

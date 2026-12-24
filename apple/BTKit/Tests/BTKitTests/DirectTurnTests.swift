@@ -458,7 +458,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         // The Python tests read the same frame.
         #expect(try Set(body.keys) == Set(CompanionServiceTests.fixture("start").keys).union(["context"]))
         guard case .array(let offered)? = body["tools"] else { Issue.record("no tools"); return }
-        #expect(offered == [["name": "calendar_list_events", "description": "List.", "parameters": ToolDefinition.noParameters]])
+        #expect(offered.dropLast() == [["name": "calendar_list_events", "description": "List.", "parameters": ToolDefinition.noParameters]])
 
         _ = try await turns.send(sessionID: "s-1", revision: 2, choice: setup.claude, text: "Again")
         #expect(provider.bodies[1]["resume_ref"] == "native-1" && provider.bodies[1]["seen_revision"] == 2)

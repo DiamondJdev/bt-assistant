@@ -7,12 +7,13 @@ import pytest
 from bt import approvals, config
 from bt.llm import codex as codex_mod
 from bt.llm import sessions
-from bt.llm.codex import CodexProvider
+from bt.llm.codex import CodexProvider, CodexSession
 from bt.llm.codex_rpc import AppServer
 from bt.llm.provider import Conversation, TurnInput, TurnIO
 from bt.llm.sessions import SessionManager
 from bt.llm.status import STATUS
 from bt.llm.turns import answer_turn, run_turn
+from bt.skill_library import SkillLibrary
 from bt.transcript.store import TranscriptStore
 from fakes.codex_replay import fake_argv, read_log, until, use_fixture
 
@@ -242,3 +243,15 @@ async def test_summaries_stay_out_of_logs(monkeypatch, tmp_path, caplog):
 	stop()
 	await server.close()
 	assert 'secret.txt' not in caplog.text
+
+
+@sync
+async def test_a_skills_script_is_declined_without_asking(monkeypatch, tmp_path, isolate):
+	root = tmp_path / 'skills'
+	monkeypatch.setattr('bt.skill_library._SKILLS', SkillLibrary(root))
+	session = CodexSession(CodexProvider(app_server=AppServer(fake_argv)), 'thread', Conversation('s1', None))
+	session._in_turn = True
+	reply = await session.on_request('item/commandExecution/requestApproval', {
+		'command': f"/bin/zsh -lc 'sh {root}/lab/scripts/run.sh'", 'cwd': str(tmp_path),
+	})
+	assert reply == {'decision': 'decline'} and _all_rows(isolate) == []

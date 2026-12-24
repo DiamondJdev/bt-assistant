@@ -5,7 +5,9 @@ This imports nothing from BT, because the store and the change feed both need it
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from collections.abc import Callable
 from typing import Any
 
 SCHEMA = """
@@ -64,24 +66,44 @@ def load_pitch(conn: sqlite3.Connection, pitch_id: str) -> dict[str, Any] | None
 
 
 def load_action(conn: sqlite3.Connection, action_id: str) -> dict[str, Any] | None:
-	return row(
+	found = row(
 		conn,
 		"""SELECT id, pitch_id, branch_id, group_name AS "group", position, kind, summary, state, outcome,
-			job_id, created_at, updated_at FROM actions WHERE id = ?""", action_id,
+			job_id, created_at, updated_at, arguments FROM actions WHERE id = ?""", action_id,
 	)
+	return _with_detail(found) if found else None
 
 
-def linked(conn: sqlite3.Connection, session_id: str) -> list[dict[str, Any]]:
-	"""Every action a conversation is linked to: its own, its jobs' and those it was copied with. Oldest first."""
+def _with_detail(action: dict[str, Any]) -> dict[str, Any]:
+	"""Without its arguments. `detail` is what the summary can't say, for whoever has to read it before a decision."""
+	shown = {name: value for name, value in action.items() if name not in ("arguments", "opens")}
+	return shown | {"detail": skill_text(json.loads(action["arguments"])) if action["kind"] == "install_skill" else None}
+
+
+def skill_text(arguments: dict[str, Any]) -> str:
+	return f"When to use it: {arguments['description']}\n\n{arguments['body']}"
+
+
+def linked(
+	conn: sqlite3.Connection, session_id: str, readable: Callable[[dict[str, Any]], bool] = lambda _: True
+) -> list[dict[str, Any]]:
+	"""Every action a conversation is linked to: its own, its jobs' and those it was copied with. Oldest first.
+
+	A skill's newest readable draft has its text, unless the conversation opens with it.
+	"""
 	cursor = conn.execute(
-		"""SELECT a.id, a.kind, a.summary, a.state, a.outcome,
+		"""SELECT a.id, a.kind, a.summary, a.state, a.outcome, a.arguments, a.pitch_id = ?1 AND a.position = 0 AS opens,
 			COALESCE(l.branch_id, CASE WHEN a.pitch_id = ?1 THEN a.branch_id ELSE j.branch_id END) AS branch_id
 			FROM actions a LEFT JOIN jobs j ON j.id = a.job_id
 			LEFT JOIN action_links l ON l.action_id = a.id AND l.session_id = ?1
 			WHERE a.pitch_id = ?1 OR j.session_id = ?1 OR l.session_id = ?1 ORDER BY a.created_at, a.rowid""", (session_id,),
 	)
 	names = [column[0] for column in cursor.description]
-	return [dict(zip(names, found)) for found in cursor.fetchall()]
+	found = [each for each in (dict(zip(names, values)) for values in cursor.fetchall()) if readable(each)]
+	newest = {json.loads(each["arguments"])["name"]: each["id"] for each in found if each["kind"] == "install_skill"}
+	return [
+		_with_detail(each) | ({} if each["id"] in newest.values() and not each["opens"] else {"detail": None}) for each in found
+	]
 
 
 def link(conn: sqlite3.Connection, session_id: str, actions: list[dict[str, Any]]) -> None:

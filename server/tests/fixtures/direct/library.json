@@ -1,0 +1,19 @@
+{
+	"library": {
+		"memories": [
+			{
+				"name": "coffee", "description": "Drinks coffee black.", "type": "user", "updated": "2026-12-19T18:05:00Z",
+				"body": "No sugar.\nNo milk.", "id": "coffee",
+				"revision": "1d5c5d24b923983db5eaaa93d3d3532eb433e083ae64cd389af4dfbd97f32c63"
+			}
+		],
+		"skills": [
+			{"name": "network-triage", "description": "Diagnose a dropped link, DNS failure, or unreachable host on the hub.", "imported": false, "has_scripts": false},
+			{"name": "lab-report", "description": "Formats lab reports.", "imported": true, "has_scripts": true}
+		],
+		"skill_problems": [{"folder": "empty", "reason": "It has no SKILL.md."}],
+		"skills_folder": "/data/skills"
+	},
+	"correct_memory": {"memory_id": "coffee", "revision": "1d5c5d24b923983db5eaaa93d3d3532eb433e083ae64cd389af4dfbd97f32c63", "description": "Drinks tea.", "body": "Green."},
+	"delete_memory": {"memory_id": "coffee", "revision": "1d5c5d24b923983db5eaaa93d3d3532eb433e083ae64cd389af4dfbd97f32c63"}
+}

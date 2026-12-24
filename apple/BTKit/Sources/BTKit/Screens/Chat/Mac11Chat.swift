@@ -71,7 +71,9 @@ struct Mac11Chat: View {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
-            if let refusal = store.inbox?.problem, refusal.about == chat.selectedSessionID ?? "" {
+            // A pitch's card says it itself.
+            if let inbox = store.inbox, let refusal = inbox.problem, refusal.about == chat.selectedSessionID ?? "",
+               !inbox.pitches.contains(where: { $0.id == refusal.about }) {
                 Text(refusal.text).mac11(.meta).foregroundStyle(.mac11(.warn))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
@@ -291,6 +293,9 @@ struct ChatMessages: View {
     let chat: ChatModel
     let router: Mac11Router?
 
+    /// What BT proposed here, which can be decided under the newest message.
+    private var pitch: InboxPitch? { store.inbox?.pitches.first { $0.id == chat.selectedSessionID } }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView { thread }
@@ -298,7 +303,7 @@ struct ChatMessages: View {
                 .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: [
                     chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last.map(ChatText.step),
-                    store.inbox?.jobs.last { $0.sessionID == chat.selectedSessionID }?.id,
+                    store.inbox?.jobs.last { $0.sessionID == chat.selectedSessionID }?.id, pitch?.actions.last?.id,
                 ]) {
                     BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
@@ -334,7 +339,10 @@ struct ChatMessages: View {
                 if shows { ChatBubble(text: text, isOwner: false, note: nil) }
             }
             ForEach(chat.serverRequests.filter { store.inbox?.holds($0.id) != true }) { ChatRequestCard(request: $0, chat: chat) }
-            if let inbox = store.inbox { ChatJobs(store: store, inbox: inbox, chat: chat) }
+            if let inbox = store.inbox {
+                ChatJobs(store: store, inbox: inbox, chat: chat)
+                if let pitch { InboxCard(pitch: pitch, inbox: inbox).frame(maxWidth: 620, alignment: .leading) }
+            }
             problems
             Color.clear.frame(height: 1).id("bottom")
         }

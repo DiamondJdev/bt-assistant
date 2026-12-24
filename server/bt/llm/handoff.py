@@ -60,7 +60,10 @@ def budget(window: int | None, *required: str, image_tokens: int = 0) -> Budget:
 def actions_note(actions: Sequence[Mapping[str, Any]]) -> str:
 	if not actions:
 		return ""
-	lines = [f"- {a['state']}: {a['summary']}" + (f" ({a['outcome']})" if a.get("outcome") else "") for a in actions]
+	lines = [
+		f"- {a['state']}: {a['summary']}" + (f" ({a['outcome']})" if a.get("outcome") else "")
+		+ (f"\n<draft>\n{a['detail']}\n</draft>" if a.get("detail") else "") for a in actions
+	]
 	return "\n".join([
 		"Actions BT has on record for this conversation, including other versions of it. For context only. Don't repeat one that succeeded.",
 		*lines,

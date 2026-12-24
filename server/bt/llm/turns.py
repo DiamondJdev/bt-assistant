@@ -304,6 +304,8 @@ async def _save_ref(store: TranscriptStore, session_id: str, key: str, ref: str 
 	if not ref:
 		return
 	try:
+		if await asyncio.to_thread(sessions.SESSIONS.is_outdated, session_id, store):
+			return
 		await asyncio.to_thread(store.set_native_ref, session_id, key, ref, seen)
 	except Exception as exc:
 		# The reply is done; a lost ref only means the next turn starts fresh with recent history.

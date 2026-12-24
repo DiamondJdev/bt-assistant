@@ -162,6 +162,27 @@ import Testing
         #expect(provider.bodies.map(offers) == [false, true, true])  // the first message has nothing before it
     }
 
+    @Test(arguments: [nil, "command"]) func aSkillIsDraftedInTheConversationBTAnswersIn(lost: String?) async throws {
+        let chat = try await talking()
+        var asked: [[String: JSONValue]] = []
+        hub.onCommand = { asked.append($0); return ["type": "command_receipt", "request_id": $0["request_id"]!, "name": "draft_skill", "result": ["message": "Drafted."]] }
+        hub.dropReplyTo = lost
+        let words: JSONValue = ["name": "lab-report", "description": "Formats lab reports.", "body": "First, the title."]
+        provider.scripts = [[RuntimeFrame(.toolRequest, id: "c1", body: ["turn": "t", "name": "draft_skill", "arguments": words])]]
+        provider.hold = true
+        chat.draft = "Write me a skill"
+        let asking = Task { await chat.send() }
+        try await eventually { !provider.answers.isEmpty }
+        #expect(provider.answers["c1"] == "true Drafted." && hub.count("command") == 1)
+        #expect(asked.first?["name"] == "draft_skill" && asked.first?["args"] == [
+            "session_id": "s-1", "name": "lab-report", "description": "Formats lab reports.", "body": "First, the title.",
+        ])
+        provider.finish(FakeRuntime.ended())
+        await asking.value
+        // The first message of a conversation can ask for one too.
+        #expect(provider.bodies.allSatisfy { String(describing: $0["tools"]).contains("draft_skill") })
+    }
+
     // MARK: Found in review
 
     @Test func leavingRightAfterSendingKeepsTheBranch() async throws {

@@ -107,6 +107,20 @@ import Testing
         #expect(inbox.holds("call") && !inbox.holds("live-request") && !inbox.holds("p"))
     }
 
+    /// The pitch has the first version's words. A later version's are only on its action.
+    @Test func aNewVersionShowsItsOwnWords() async throws {
+        func draft(_ id: String, _ state: String, position: Int, detail: String) -> ChangeEntry {
+            let entry = action(id, state, position: position)
+            guard case .object(let fields)? = entry.state else { return entry }
+            return ChangeEntry(kind: "action", id: id, revision: 1, deleted: false, state: .object(fields.merging(["detail": .string(detail)]) { $1 }))
+        }
+        let (inbox, _) = try await inbox([
+            pitch(), draft("a", "superseded", position: 0, detail: "Want me to add these?"), draft("b", "proposed", position: 1, detail: "Shorter."), draft("c", "proposed", position: 2, detail: "Want me to"), action("d", position: 3),
+        ])
+        let pitch = inbox.pitches[0]
+        #expect(pitch.actions.map(pitch.unread) == [nil, "Shorter.", "Want me to", nil])
+    }
+
     // MARK: Decisions
 
     @Test func aDecisionSendsThePairsOnScreen() async throws {
