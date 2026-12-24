@@ -8,6 +8,7 @@ from bt import config
 from bt.companion import direct, tools
 from bt.llm.codex import CodexProvider
 from bt.llm.codex_rpc import AppServer, files_argv
+from bt.llm.file_access import files_note
 from bt.llm.provider import Ask, Conversation, FileAccess, FileStep, Reply, TurnInput, TurnIO
 from fakes.codex_replay import read_log, sent, until, use_fixture
 from test_companion_direct import SESSION, THREAD, TURN, Claude, asked, claude_lines, codex_lines, root, sync  # noqa: F401
@@ -405,3 +406,10 @@ async def test_codex_steps(monkeypatch, tmp_path, folder, item, step):
     session.on_notification('item/completed', {'threadId': THREAD, 'turnId': TURN, 'item': item})
     assert put == ([step] if step else [])
     await server.close()
+
+
+def test_the_folder_note_says_whose_words_come_with_a_denial():
+	# Without this, Claude took them for the tool's output and asked the owner to repeat them.
+	note = files_note(FileAccess("/x", "read-only"))
+	assert "the person you're talking to" in note
+	assert "a call they decline" in note

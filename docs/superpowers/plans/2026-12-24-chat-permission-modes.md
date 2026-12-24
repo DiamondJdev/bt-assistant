@@ -55,7 +55,7 @@ Files: `Screens/Chat/PermissionControls.swift` (new), `ConversationComposer.swif
 
 ### Task 4: Live checks in BT Dev
 
-- [ ] With both providers: read a file, allow and deny a command and an edit, reply instead of answering, Stop while a question waits, quit BT while one waits, and restart.
+- [x] With both providers: read a file, allow and deny a command and an edit, reply instead of answering, Stop while a question waits, quit BT while one waits, and restart.
 - [x] A chat with no folder and a temporary chat can't read a file.
 - [x] A command still running is gone after Stop.
 - [x] Compare with T3 Code's composer, the Inbox approval card in `design/mac-11/inbox/inbox.html` and the neighboring screens.
