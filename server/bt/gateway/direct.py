@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 
 from bt.config import get_config
 from bt.gateway.chat_ws import FAILED, UNRECOGNIZED, ChatText, ProviderKey
+from bt.gateway.stopping import stop_work
 from bt.job_runner import JOBS
 from bt.llm import claude_models
 from bt.llm.handoff import READ_MAX_COUNT, read_conversation
@@ -26,7 +27,7 @@ from bt.tools.registry import ToolFailure, default_context, dispatch_call
 from bt.transcript import changes
 from bt.transcript.attachments import MAX_PER_TURN
 from bt.transcript.actions import StaleActions
-from bt.transcript.commands import Commands
+from bt.transcript.commands import Commands, DeleteConversation
 from bt.transcript.direct import DirectError, DirectTurns, Fork, Ticket
 from bt.transcript.store import TranscriptStore, get_store
 
@@ -238,6 +239,17 @@ def _with_library(ticket: Ticket) -> dict[str, Any]:
 	return asdict(ticket) | {"library": note, "titles": titles}
 
 
+def _deletes(asked: dict[str, Any]) -> str | None:
+	"""The conversation a frame asks to delete."""
+	try:
+		request = Request.validate_python(asked)
+		if isinstance(request, RunCommand) and request.name == "delete_conversation":
+			return DeleteConversation.model_validate(request.args).session_id
+	except ValidationError:
+		pass  # _answer says so
+	return None
+
+
 def _wrong_version(asked: dict[str, Any]) -> bool:
 	return type(asked.get("v")) is int and asked["v"] != VERSION
 
@@ -355,4 +367,6 @@ async def _serve(websocket: WebSocket, store: TranscriptStore, feed: _Feed, conn
 		if asked.get("type") == "sync":
 			await feed.sync(asked)
 			continue
+		if (deleted := _deletes(asked)) is not None:
+			await stop_work(store, deleted)
 		await websocket.send_json(await asyncio.to_thread(_answer, store, profile_id, asked))

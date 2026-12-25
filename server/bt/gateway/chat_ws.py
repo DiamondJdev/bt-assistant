@@ -36,6 +36,7 @@ TOOL_NAME = re.compile(r"^[a-zA-Z0-9_-]+$")
 
 BUSY = "Conversation is busy. Disconnect voice or wait for the current reply."
 FAILED = "Response failed. Try again."
+STOPPED = "The reply was stopped."
 UNRECOGNIZED = "Unrecognized message."
 ANSWERED = "That request was already answered."
 BOTH_UNAVAILABLE = "Claude and Codex are both unavailable."
@@ -296,6 +297,9 @@ class _Connection:
 			except asyncio.CancelledError:
 				if telemetry:
 					telemetry.finish("cancelled")
+				# Usually the client is gone, but deleting the conversation elsewhere ends its reply too.
+				with suppress(Exception):
+					await self.error(STOPPED)
 				raise
 
 	def telemetry(self, message: Message) -> TurnMetrics | None:

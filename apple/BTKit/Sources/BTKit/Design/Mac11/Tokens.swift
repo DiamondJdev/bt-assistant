@@ -14,7 +14,7 @@ public enum Mac11 {
         /// Pressable things only, and never small text: 4.3:1 on dark.
         case act = 0x3D6BFF
         case actFill = 0x3866F7, actHover = 0x2E5AE8
-        case warn = 0xE9A53B, ok = 0x5FBF7F, suggest = 0x7D7A73
+        case warn = 0xE9A53B, ok = 0x5FBF7F, danger = 0xF0625A, suggest = 0x7D7A73
 
         /// The name in tokens.css.
         var name: String {

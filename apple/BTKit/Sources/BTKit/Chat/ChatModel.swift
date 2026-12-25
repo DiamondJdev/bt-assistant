@@ -16,7 +16,7 @@ public final class ChatModel {
             reset()
             // Session ids belong to the old server.
             selectedSessionID = nil
-            sessions = []
+            listed = []
             found = nil
             chatLimit = Self.chatPage
             hasLoadedSessions = false
@@ -33,7 +33,8 @@ public final class ChatModel {
     /// Whether the server answered last time. Nil until it has been asked.
     public private(set) var isReachable: Bool?
 
-    public internal(set) var sessions: [ChatSessionSummary] = []
+    /// The server's list, which may still have chats deleted here.
+    var listed: [ChatSessionSummary] = []
     /// How many conversations were asked for.
     var chatLimit = ChatModel.chatPage
     var isLoadingChats = false
@@ -72,7 +73,6 @@ public final class ChatModel {
     private(set) var limited: (provider: String, text: String, files: [ChatFile])?
     /// The provider and fallback note from the last session or done frame.
     private var framed: (provider: String?, fallbackFrom: String?) = (nil, nil)
-    var currentSummary: ChatSessionSummary? { (sessions + [found].compactMap(\.self)).first { $0.id == selectedSessionID } }
     /// The conversation's provider; nil for a new chat until the server names its default.
     public var provider: String? { picked ?? framed.provider ?? currentSummary?.provider }
     public var fallbackFrom: String? {
@@ -113,10 +113,8 @@ public final class ChatModel {
     private(set) var activity: [ActivityStep] = []
     /// The same for replies finished since launch, by turn. Unlike the server's copy, it says what the model thought.
     private(set) var pastActivity: [String: [ActivityStep]] = [:]
-    /// What BT did for a finished reply.
-    func steps(of turn: ChatTurn) -> [ActivityStep] { pastActivity[turn.id] ?? turn.steps?.compactMap(\.step) ?? [] }
     /// The conversation whose provider is shortening its copy, and which one. Over only when it says so.
-    var compacting: (sessionID: String, provider: String)?
+    var compacting: (sessionID: String, provider: String)? { didSet { if compacting == nil { deleteWaiting() } } }
     public internal(set) var errorMessage: String?
     public var isSending: Bool { streamingText != nil || isRunningDirect || isCompacting }
     /// Modules whose tools are offered in `hello` and whose snapshots, in this order, become each
@@ -143,7 +141,9 @@ public final class ChatModel {
     /// Runs this Mac's own turns. Nil in the installed BT, whose turns run on the server.
     let direct: DirectTurnCoordinator?
     /// A direct turn runs until it ends, whichever conversation is on screen.
-    private var isRunningDirect = false
+    private var isRunningDirect = false { didSet { if !isRunningDirect { runningSession = nil; deleteWaiting() } } }
+    /// Its conversation. Nil until a new one has an id.
+    private(set) var runningSession: String?
     private var stopRequested = false
     /// Changes whenever another conversation takes the screen, so a turn knows whether it is still shown.
     private(set) var view = 0
@@ -220,7 +220,7 @@ public final class ChatModel {
             let fetched = try await api.sessions(matching: "", limit: limit)
             // The address may have changed while this waited; the old server's answer is no use then.
             guard lands(.sessions, ask, from: asked) else { return }
-            if limit == chatLimit { sessions = fetched }  // or a longer list came meanwhile
+            if limit == chatLimit { listed = fetched }  // or a longer list came meanwhile
             hasLoadedSessions = true
             // A turn on this Mac needs the open connection, so an answer over HTTP isn't enough there.
             isReachable = direct?.isConnected ?? true
@@ -242,11 +242,6 @@ public final class ChatModel {
         }
     }
 
-    func readLibrary() async throws -> ServerLibrary {
-        guard let endpoints else { throw URLError(.badURL) }
-        return try await makeAPI(endpoints).library()
-    }
-
     /// Asks whether the server answers, and reloads everything when it has just come back.
     func checkConnection() async {
         guard let asked = endpoints else { return isReachable = nil }
@@ -261,17 +256,13 @@ public final class ChatModel {
         isReachable = answered
     }
 
-    public func select(_ id: String?) async { await open(id, branch: nil) }
-
-    /// Shows another version of this conversation. Only sending on it makes it the one other devices continue.
-    public func show(branch: String) async { await open(selectedSessionID, branch: branch) }
-
     func open(_ id: String?, branch: String?, limit: Int = ChatModel.historyPage) async {
         #if BT_DIAGNOSTICS
         let historyStart = ProcessInfo.processInfo.systemUptime
         defer { DiagnosticsRecorder.shared.sample(.history, milliseconds: (ProcessInfo.processInfo.systemUptime - historyStart) * 1000) }
         #endif
         reset()
+        let id = id.flatMap { isDeleted($0) ? nil : $0 }
         selectedSessionID = id
         branchID = branch
         guard let id, let endpoints else { return }
@@ -603,7 +594,7 @@ public final class ChatModel {
             guard let self else { return }
             let isBack = isUp && isReachable == false
             isReachable = isUp
-            if isUp { uploadDraftFiles() }
+            if isUp { uploadDraftFiles(); deleteWaiting() }
             if isBack { Task { await self.loadSessions() } }
         }
         direct.onRecorded = { [weak self] in
@@ -649,6 +640,7 @@ public final class ChatModel {
         let context = contextSnapshot(fragments)
         sent = sending
         permissions.send(access, to: asked, isNew: sessionID.isEmpty)
+        runningSession = selectedSessionID
         #if BT_DIAGNOSTICS
         if diagnosticsRequested, DiagnosticsRecorder.shared.enabled {
             let turnID = UUID().uuidString.lowercased()
@@ -744,6 +736,7 @@ public final class ChatModel {
     private func show(_ active: DirectTurnCoordinator.Active) {
         let isOnScreen = selectedSessionID == nil && sent?.view == view
         permissions.show(active, isOnScreen: isOnScreen)
+        runningSession = active.sessionID
         // A new conversation gets its id from the ticket.
         if isOnScreen {
             selectedSessionID = active.sessionID

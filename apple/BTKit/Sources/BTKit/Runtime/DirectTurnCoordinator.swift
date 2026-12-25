@@ -1,20 +1,6 @@
 import Foundation
 import OSLog
 
-/// Who answers a turn, exactly as it was picked.
-public struct ModelChoice: Codable, Equatable, Sendable {
-    public let provider: String
-    public let model: String
-    /// Nil for the model's own default.
-    public let effort: String?
-
-    public init(provider: String, model: String, effort: String? = nil) {
-        self.provider = provider
-        self.model = model
-        self.effort = effort
-    }
-}
-
 public struct RuntimeReport: Equatable, Sendable {
     public let status: ProviderStatus
     /// Nil when the runtime couldn't list them, for example while it's signed out.
@@ -133,6 +119,8 @@ public final class DirectTurnCoordinator {
     private let backoff: [Duration]
     /// What Firefly shares with every app: conversations' lengths, approval requests and so on.
     let changes: ChangeFeed
+    /// Chats deleted here that Firefly may not have deleted yet.
+    let deletions: ChatDeletions
 
     private(set) var server: URL?
     private var keepingConnected: Task<Void, Never>?
@@ -187,6 +175,7 @@ public final class DirectTurnCoordinator {
         self.backoff = backoff
         store = PendingTurnStore(root: profile.root)
         changes = ChangeFeed(root: profile.root)
+        deletions = ChatDeletions(root: profile.root)
         channel.onChanges = { [changes] in changes.receive($0) }
     }
 
@@ -748,7 +737,11 @@ public final class DirectTurnCoordinator {
             throw block("A reply is waiting that another copy of BT started.")
         }
         do {
-            let (receipt, settled) = try await close(turn)
+            let (receipt, settled): (DirectReceipt?, Settled)
+            do { (receipt, settled) = try await close(turn) } catch let refusal as DirectRefusal where refusal.code == "not_found" {
+                // Its chat was deleted, maybe by another Mac, so the reply has nowhere to go.
+                (receipt, settled) = (nil, .closed(sessionID: turn.reserved?.sessionID ?? turn.sessionID))
+            }
             try forget()
             conflict = nil
             if !isDelivering { onSettled?(settled) }

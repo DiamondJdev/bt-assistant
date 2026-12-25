@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from bt.approvals import APPROVALS, Decision
 from bt.config import CONFIG, PROVIDERS
 from bt.gateway.attachments import router as attachments_router
-from bt.gateway.chat_ws import ANSWERED, ChatText, ProviderKey, failure_reply, fallback_wire
+from bt.gateway.chat_ws import ANSWERED, STOPPED, ChatText, ProviderKey, failure_reply, fallback_wire
 from bt.gateway.chat_ws import router as chat_ws_router
 from bt.gateway.direct import router as direct_router
 from bt.gateway.library import router as library_router
@@ -235,6 +235,8 @@ async def chat(req: ChatRequest) -> ChatResponse:
 					fallback_from=result.fallback_from,
 					fallback=fallback_wire(result.fell_back) if result.fell_back else None,
 				)
+			except asyncio.CancelledError:
+				raise HTTPException(409, STOPPED) from None  # the conversation was deleted
 			except Exception as exc:
 				log.exception("chat request failed for %s", session_id)
 				text, extra = failure_reply(exc)

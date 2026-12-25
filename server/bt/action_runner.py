@@ -126,6 +126,8 @@ class ActionRunner:
 		self._move(action, "succeeded", said)
 
 	async def _settle(self, action: Action) -> None:
+		if actions.get(self._store(), action.id) is None:
+			return  # deleted with its conversation
 		operation = self._operation(action)
 		if operation is None or operation.lookup is None:
 			return

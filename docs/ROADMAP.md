@@ -43,7 +43,7 @@ The [phase 2 plan](superpowers/plans/2026-12-22-mac-11-phase-2.md) covers all of
 
 ### Chat fixes from the UI review
 
-- [ ] Delete chats, with a right-click action and a trash icon on hover. [Chat 8](issues.md#chat)
+- [x] Delete chats, with a right-click action and a trash icon on hover. [Chat 8](issues.md#chat)
 - [x] Let models propose deleting a skill. [Chat 14](issues.md#chat)
 
 ### Settings and Home from the UI review

@@ -275,6 +275,8 @@ final class FakeRuntime: DirectRuntime {
     var bodies: [[String: JSONValue]] = []
     var scripts: [[RuntimeFrame]] = []
     var hold = false, crash = false
+    /// An interrupted turn goes on until `finish`.
+    var stopsSlowly = false
     var ready = true
     var limited = false
     var signedOut: Set<String> = []
@@ -331,6 +333,7 @@ final class FakeRuntime: DirectRuntime {
 
     func interrupt(id: String) async {
         interrupts += 1
+        guard !stopsSlowly else { return }
         finish(Self.ended(["status": "interrupted", "text": "Hel"]))
     }
     func answerTool(id: String, ok: Bool, content: String) async { answers[id] = "\(ok) \(content)" }
@@ -809,6 +812,14 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         await turns.discard()
         #expect(setup.pending == nil && turns.conflict == nil && hub.rows["turn-1"]?.state == "cancelled")
         #expect(try await turns.send(sessionID: "s-1", revision: 1, choice: setup.claude, text: "More").status == "completed")
+    }
+
+    /// Another Mac can delete the chat while its reply is on the way.
+    @Test func aReplyToADeletedChatIsDroppedAndHoldsNothingUp() async throws {
+        let turns = try await setup.connected()
+        hub.refuse = ("finish", "not_found")
+        let outcome = try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        #expect(outcome.revision == nil && turns.conflict == nil && setup.pending == nil)
     }
 
     @Test func anotherProfileOrHubNeverTouchesTheRecord() async throws {

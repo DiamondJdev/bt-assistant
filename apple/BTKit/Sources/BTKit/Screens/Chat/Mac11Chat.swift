@@ -109,6 +109,7 @@ private struct ChatSideList: View {
     @State private var query = ""
     @State private var limit = ChatModel.chatPage
     @State private var result: ChatSearchResult?
+    @State private var deleting: ChatSessionSummary?
     @FocusState private var isSearching: Bool
 
     private struct Search: Equatable { let words: String, limit: Int, isReachable: Bool? }
@@ -116,7 +117,7 @@ private struct ChatSideList: View {
     private var words: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Nil until the answer for these words is here.
     private var answer: ChatSearchResult? { result?.query == words ? result : nil }
-    private var shown: [ChatSessionSummary] { words.isEmpty ? chat.sessions : answer?.chats ?? chat.titled(words) }
+    private var shown: [ChatSessionSummary] { words.isEmpty ? chat.sessions : answer?.chats.filter { !chat.isDeleted($0.id) } ?? chat.titled(words) }
     private var hasMore: Bool { words.isEmpty ? chat.hasMoreChats : answer?.hasMore == true }
 
     var body: some View {
@@ -153,6 +154,11 @@ private struct ChatSideList: View {
             ChatUsage(chat: chat, router: router)
         }
         .background(.mac11(.bar))
+        .confirmationDialog("Delete this chat?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { session in
+            Button("Delete", role: .destructive) { Task { await chat.delete(session) } }
+        } message: { session in
+            Text("“\(session.label.isEmpty ? "Untitled" : session.label)” goes for good, with its files. Anything BT is still doing in it stops. Memories stay.")
+        }
         .onChange(of: words) { limit = ChatModel.chatPage }
         .task(id: Search(words: words, limit: limit, isReachable: chat.isReachable)) {
             guard !words.isEmpty else { return result = nil }
@@ -179,6 +185,15 @@ private struct ChatSideList: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 4) {
                 let shown = shown
+                if let problem = chat.direct?.deletions.problem {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(problem).mac11(.meta).foregroundStyle(.mac11(.warn)).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button { chat.direct?.deletions.dismissProblem() } label: { Image(systemName: "xmark") }
+                            .buttonStyle(.plain).foregroundStyle(.mac11(.muted)).help("Dismiss").accessibilityLabel("Dismiss")
+                    }
+                    .padding(8)
+                }
                 if let note = note(isEmpty: shown.isEmpty) {
                     Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).padding(8)
                 }
@@ -205,9 +220,14 @@ private struct ChatSideList: View {
             guard let answer else { return "Searching…" }
             return answer.problem ?? (isEmpty ? "No chats match." : nil)
         }
-        if chat.isReachable == false { return "BT's server isn't answering, so this list may be out of date." }
+        if chat.isReachable == false { return "BT's server isn't answering, so this list may be out of date.\(deletionNote)" }
         if !chat.hasLoadedSessions { return "Loading conversations…" }
         return isEmpty ? "No conversations yet." : nil
+    }
+
+    private var deletionNote: String {
+        let count = chat.direct?.deletions.waiting.count ?? 0
+        return count == 0 ? "" : " \(count == 1 ? "The chat" : "The \(count) chats") you deleted will be removed there once it's back."
     }
 
     private func temporaryRow(_ temporary: TemporaryChat) -> some View {
@@ -223,23 +243,67 @@ private struct ChatSideList: View {
     }
 
     private func row(_ session: ChatSessionSummary) -> some View {
-        let selected = session.id == chat.selectedSessionID && store.temporary?.isShown != true
-        return Button { router.open(session) } label: {
+        ChatSideRow(
+            session: session, words: words, time: ChatText.time(Date(timeIntervalSince1970: session.updatedAt), now: store.now, calendar: store.calendar),
+            isSelected: session.id == chat.selectedSessionID && store.temporary?.isShown != true,
+            open: { router.open(session) }, delete: chat.direct == nil ? nil : { deleting = session }
+        )
+    }
+}
+
+/// A chat in the list. The trash shows while the pointer or the keyboard is on the row.
+private struct ChatSideRow: View {
+    let session: ChatSessionSummary
+    /// What was searched for.
+    let words: String
+    let time: String
+    let isSelected: Bool
+    let open: () -> Void
+    /// Nil where chats can't be deleted.
+    let delete: (() -> Void)?
+    @State private var isHovering = false
+    @State private var isOnTrash = false
+    @FocusState private var isFocused: Bool
+
+    private var showsTrash: Bool { delete != nil && (isHovering || isFocused) }
+    /// A hovered row is a little lighter than it was, selected or not.
+    private var tint: Color { isSelected ? .mac11(isHovering ? .bubble : .raise) : isHovering ? .mac11(.raise).opacity(0.75) : .clear }
+    private var title: String { session.label.isEmpty ? "Untitled" : session.label }
+
+    var body: some View {
+        Button(action: open) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(session.label.isEmpty ? "Untitled" : session.label).lineLimit(1)
+                Text(title).lineLimit(1).padding(.trailing, showsTrash ? 24 : 0)
                 if let match = session.match {
                     Text(ChatText.marked(match.text, words)).lineLimit(2).mac11(.small).foregroundStyle(.mac11(.muted))
                 }
-                Text(ChatText.time(Date(timeIntervalSince1970: session.updatedAt), now: store.now, calendar: store.calendar))
-                    .mac11(.small).foregroundStyle(.mac11(.muted))
+                Text(time).mac11(.small).foregroundStyle(.mac11(.muted))
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? .mac11(.raise) : .clear, in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
+            .background(tint, in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .overlay(alignment: .topTrailing) { if let delete { trash(delete) } }
+        .focused($isFocused)
+        .onHover { isHovering = $0 }
+        .contextMenu { if let delete { Button("Delete chat…", role: .destructive, action: delete) } }
+    }
+
+    private func trash(_ delete: @escaping () -> Void) -> some View {
+        Button(action: delete) {
+            Image(systemName: "trash").mac11(.small).foregroundStyle(.mac11(isOnTrash ? .danger : .muted)).frame(width: 24, height: 24)
+                .overlay { if isOnTrash { RoundedRectangle(cornerRadius: Mac11.Radius.s).strokeBorder(.mac11(.danger)) } }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isOnTrash = $0 }
+        .padding(4)
+        .help("Delete chat")
+        .accessibilityLabel("Delete “\(title)”")
+        .shows(showsTrash)
     }
 }
 

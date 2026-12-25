@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from bt import skill_drafts
 from bt.config import get_config
 from bt.skill_library import SkillError
-from bt.transcript import actions, branches, changes, jobs, memory_edits
+from bt.transcript import actions, branches, changes, deletions, jobs, memory_edits
 from bt.transcript.direct import DirectError
 from bt.transcript.store import TranscriptStore
 
@@ -80,6 +80,15 @@ def _fork(conn: sqlite3.Connection, profile_id: str, args: ForkConversation) -> 
 		raise DirectError("not_found", "That message isn't in this conversation.")
 	changes.record(conn, "branch", changes.branch_key(target), branches.revision(conn, target, branches.MAIN_BRANCH))
 	return {"session_id": target}
+
+
+class DeleteConversation(CommandArgs):
+	session_id: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+def _delete_conversation(conn: sqlite3.Connection, profile_id: str, args: DeleteConversation) -> dict[str, Any]:
+	deletions.erase(conn, args.session_id)
+	return {"session_id": args.session_id}
 
 
 class Delegate(CommandArgs):
@@ -182,6 +191,7 @@ def _propose_skill(conn: sqlite3.Connection, session_id: str, propose: Callable[
 COMMANDS: dict[str, Command] = {
 	"decide": Command(Decide, _decide),
 	"fork_conversation": Command(ForkConversation, _fork),
+	"delete_conversation": Command(DeleteConversation, _delete_conversation, deletions.sweeping),
 	"delegate": Command(Delegate, _delegate),
 	"draft_skill": Command(DraftSkill, _draft_skill),
 	"propose_skill_deletion": Command(ProposeSkillDeletion, _propose_skill_deletion),

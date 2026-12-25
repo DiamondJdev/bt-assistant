@@ -27,7 +27,7 @@ extension ChatModel {
     /// Shown above a message that a search opens.
     private static let lead = 20
 
-    var hasMoreChats: Bool { sessions.count >= chatLimit }
+    var hasMoreChats: Bool { listed.count >= chatLimit }
 
     func loadMoreChats() async {
         guard hasMoreChats, !isLoadingChats, let endpoints else { return }
@@ -35,7 +35,7 @@ extension ChatModel {
         defer { isLoadingChats = false }
         let longer = chatLimit + Self.chatPage
         guard let fetched = try? await makeAPI(endpoints).sessions(matching: "", limit: longer), self.endpoints == endpoints else { return }
-        (chatLimit, sessions) = (longer, fetched)
+        (chatLimit, listed) = (longer, fetched)
     }
 
     /// Chats with `query` in their title or messages, newest first. Nil when a newer search took over.
