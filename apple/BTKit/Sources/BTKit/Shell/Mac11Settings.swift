@@ -40,6 +40,14 @@ extension Mac11SettingsSection {
         }
     }
 
+    /// The one the arrow keys go to.
+    static func next(from section: Self, in shown: [Self], _ direction: MoveCommandDirection) -> Self? {
+        guard direction == .up || direction == .down else { return nil }
+        guard let index = shown.firstIndex(of: section) else { return shown.first }
+        let next = index + (direction == .up ? -1 : 1)
+        return shown.indices.contains(next) ? shown[next] : nil
+    }
+
     static func visible(isDev: Bool, matching query: String = "") -> [Self] {
         allCases.filter { section in
             (isDev || section != .developer) && query.split(whereSeparator: \.isWhitespace).allSatisfy {
@@ -62,6 +70,10 @@ public struct Mac11Settings: View {
     @AppStorage("serverAddress") private var serverAddress = ""
     @AppStorage(RuntimeProfile.remoteHubKey) private var allowRemoteHub = false
     @State private var query = ""
+    /// ⌘F was pressed, until the search field has the cursor.
+    @State private var wantsSearch = false
+    @FocusState private var isSearching: Bool
+    @FocusState private var isInSections: Bool
 
     public init(
         profile: RuntimeProfile, store: AppStore, router: Mac11Router,
@@ -83,68 +95,97 @@ public struct Mac11Settings: View {
     }
 
     public var body: some View {
-        NavigationSplitView {
-            VStack(spacing: 8) {
-                TextField("Search Settings", text: $query)
-                    .textFieldStyle(.roundedBorder)
-                    .padding([.horizontal, .top], 12)
-                let sections = Mac11SettingsSection.visible(isDev: profile.isDev, matching: query)
-                if sections.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                } else {
-                    List(sections, id: \.self, selection: selection) { section in
-                        HStack {
-                            Label(section.title, systemImage: section.icon)
-                            Spacer()
-                            if needsAttention(section) {
-                                Circle().fill(.mac11(.warn)).frame(width: 7, height: 7)
-                                    .accessibilityLabel("Needs attention")
-                            }
-                        }
-                        .mac11(.body)
-                        .tag(section)
+        HStack(spacing: 0) {
+            sidebar
+            Rectangle().fill(.mac11(.line)).frame(width: 1)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    Text(section.title)
+                        .mac11(.title)
+                        .accessibilityAddTraits(.isHeader)
+                    switch section {
+                    case .general: general
+                    case .homeSchedule: homeSchedule
+                    case .providers: providers
+                    case .integrations: integrations
+                    case .permissions: PermissionSettings(permissions: store.chat?.permissions, isDev: profile.isDev)
+                    case .memory: library(.memory)
+                    case .skills: library(.skills)
+                    case .developer: developer
                     }
-                    .listStyle(.sidebar)
-                    .scrollContentBackground(.hidden)
                 }
+                .padding(EdgeInsets(top: 24, leading: 32, bottom: 32, trailing: 32))
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 206, max: 240)
-            .background(.mac11(.bar))
-        } detail: {
-            Form {
-                Text(section.title)
-                    .mac11(.title)
-                    .accessibilityAddTraits(.isHeader)
-                switch section {
-                case .general: general
-                case .homeSchedule: homeSchedule
-                case .providers: providers
-                case .integrations: integrations
-                case .permissions: PermissionSettings(permissions: store.chat?.permissions, isDev: profile.isDev)
-                case .memory: library(.memory)
-                case .skills: library(.skills)
-                case .developer: developer
-                }
-            }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            .background(.mac11(.ground))
+            .id(section)  // each section starts at its top
         }
-        .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 650, idealWidth: 760, minHeight: 410, idealHeight: 500)
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(width: 960, height: 668)  // 700 with the title bar's inset, which macOS adds
+        .background(.mac11(.ground))
+        .modifier(BareTitleBar())
+        .focusedSceneValue(\.searchSettings) { wantsSearch = true }
+        .foregroundStyle(.mac11(.ink))
         .mac11(.body)
+        .toggleStyle(Mac11SwitchStyle())
         .tint(.mac11(.act))
         .preferredColorScheme(.dark)
         .modifier(BTServerAddressSync(chat: store.chat))
         .onChange(of: router.settingsRequests) { query = "" }
     }
 
-    private var section: Mac11SettingsSection {
-        profile.isDev || router.settingsSection != .developer ? router.settingsSection : .general
+    private var sidebar: some View {
+        let sections = Mac11SettingsSection.visible(isDev: profile.isDev, matching: query)
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.mac11(.muted))
+                TextField("Search", text: $query).textFieldStyle(.plain)
+                    .focused($isSearching)
+                    // From a task: set by the menu command itself, the focus doesn't move.
+                    .task(id: wantsSearch) {
+                        guard wantsSearch else { return }
+                        isSearching = true
+                        wantsSearch = false  // or reopening Settings would focus it again
+                    }
+                    .onExitCommand { query = "" }
+                    .accessibilityLabel("Search settings")
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 32)
+            .background(.mac11(.raise), in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
+            .padding(12)
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(sections, id: \.self) { item in
+                        if item == .developer, sections.count > 1 {
+                            Rectangle().fill(.mac11(.line)).frame(height: 1).padding(8)
+                        }
+                        Mac11SettingsTab(section: item, isSelected: item == section, needsAttention: needsAttention(item)) {
+                            router.selectSettings(item)
+                            isInSections = true
+                        }
+                    }
+                    if sections.isEmpty {
+                        Text("No settings match.").mac11(.meta).foregroundStyle(.mac11(.muted)).padding(8)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 12)
+            }
+            .focusable()
+            .focused($isInSections)
+            .focusEffectDisabled()
+            .onMoveCommand { direction in
+                guard let next = Mac11SettingsSection.next(from: section, in: sections, direction) else { return }
+                router.selectSettings(next)
+            }
+        }
+        .padding(.top, 40)  // the window's traffic lights
+        .frame(width: 232)
+        .background(.mac11(.panel))
     }
 
-    private var selection: Binding<Mac11SettingsSection?> {
-        Binding(get: { section }, set: { if let section = $0 { router.selectSettings(section) } })
+    private var section: Mac11SettingsSection {
+        profile.isDev || router.settingsSection != .developer ? router.settingsSection : .general
     }
 
     private var hub: Mac11StatusFacts.Hub {
@@ -168,76 +209,70 @@ public struct Mac11Settings: View {
     }
 
     @ViewBuilder private var general: some View {
-        Section("This Mac") {
-            LabeledContent("Profile", value: profile.isDev ? "BT Dev" : "BT")
-            if let loginEnabled {
-                Toggle("Launch BT at login", isOn: loginEnabled)
-                    .toggleStyle(.switch)
-                    .accessibilityHint("Launches in the menu bar")
-            } else {
-                LabeledContent("Launch BT at login", value: "Unavailable")
+        Mac11Section("This Mac") {
+            Mac11SettingRow(title: "Launch BT at login", note: loginStatus ?? "Opens silently. BT keeps working in the menu bar.") {
+                if let openLoginItems { Button("Open Login Items…", action: openLoginItems).buttonStyle(.mac11(.secondary)) }
+                if let loginEnabled {
+                    Toggle("Launch BT at login", isOn: loginEnabled)
+                } else if openLoginItems == nil {
+                    Text("Unavailable").foregroundStyle(.mac11(.muted))
+                }
             }
-            if let loginStatus { Text(loginStatus).foregroundStyle(.mac11(.muted)) }
-            if let openLoginItems { Button("Open Login Items…", action: openLoginItems) }
-            LabeledContent("Time zone", value: TimeZone.current.identifier)
+            Mac11SettingRow("Time zone", note: "Set automatically from your Mac", value: TimeZone.current.identifier)
+            Mac11SettingRow("Profile", value: profile.isDev ? "BT Dev" : "BT")
         }
-
-        Section("Connection") {
-            TextField("Server address", text: $serverAddress, prompt: Text("http://127.0.0.1:8081"))
-                .autocorrectionDisabled()
-            if profile.isDev {
-                Toggle("Allow a server that isn't on this Mac", isOn: $allowRemoteHub)
-                    .toggleStyle(.switch)
+        Mac11Section("Connection") {
+            Mac11SettingRow(title: "Server address") {
+                TextField("Server address", text: $serverAddress, prompt: Text("http://127.0.0.1:8081"))
+                    .autocorrectionDisabled()
+                    .mac11Field()
+                    .frame(maxWidth: 320)
             }
-            switch hub {
-            case .none:
-                Text(serverAddress.isEmpty ? "No server set" : "Check the address and this profile’s server permissions.")
-                    .foregroundStyle(.mac11(.muted))
-            case let .checking(name): Mac11Status(label: "Checking \(name)…", hue: .muted)
-            case let .online(name): Mac11Status(label: "\(name) connected", hue: .ok)
-            case let .offline(name): Mac11Status(label: "\(name) offline", hue: .warn)
+            if profile.isDev {
+                Mac11SettingRow(title: "Allow a server that isn't on this Mac") {
+                    Toggle("Allow a server that isn't on this Mac", isOn: $allowRemoteHub)
+                }
+            }
+            Mac11SettingRow(title: "Status") {
+                switch hub {
+                case .none:
+                    Text(serverAddress.isEmpty ? "No server set" : "Check the address and this profile’s server permissions.")
+                        .foregroundStyle(.mac11(.muted))
+                case let .checking(name): Mac11Status(label: "Checking \(name)…", hue: .muted)
+                case let .online(name): Mac11Status(label: "\(name) connected", hue: .ok)
+                case let .offline(name): Mac11Status(label: "\(name) offline", hue: .warn)
+                }
             }
         }
     }
 
     @ViewBuilder private var homeSchedule: some View {
         let schedule = store.homeSchedule
-        Section("When Home changes") {
-            hourPicker("Morning", period: .morning, value: schedule.morning, hours: 0...(schedule.afternoon - 1))
-            hourPicker("Afternoon", period: .afternoon, value: schedule.afternoon, hours: (schedule.morning + 1)...(schedule.evening - 1))
-            hourPicker("Evening", period: .evening, value: schedule.evening, hours: (schedule.afternoon + 1)...23)
+        Mac11Section("When Home changes") {
+            hours("Morning", note: "The whole day, and your projects", period: .morning, value: schedule.morning, in: 0...(schedule.afternoon - 1))
+            hours("Afternoon", note: "The rest of today", period: .afternoon, value: schedule.afternoon, in: (schedule.morning + 1)...(schedule.evening - 1))
+            hours("Evening", note: "Your projects, and what's due", period: .evening, value: schedule.evening, in: (schedule.afternoon + 1)...23)
         }
-        Section("Briefings") {
-            Text("Scheduled briefings are unavailable.")
-                .foregroundStyle(.mac11(.muted))
-        }
+        Mac11Section("Briefings") { Mac11NoteRow(text: "Scheduled briefings are unavailable.") }
     }
 
-    private func hourPicker(_ label: String, period: HomePeriod, value: Int, hours: ClosedRange<Int>) -> some View {
-        Picker(label, selection: Binding(get: { value }, set: { store.setHomeHour($0, for: period) })) {
-            ForEach(hours, id: \.self) { hour in
-                let date = Calendar.current.date(from: DateComponents(hour: hour, minute: 0)) ?? .now
-                Text(date.formatted(.dateTime.hour().minute())).tag(hour)
-            }
+    private func hours(_ label: String, note: String, period: HomePeriod, value: Int, in range: ClosedRange<Int>) -> some View {
+        Mac11SettingRow(title: label, note: note) {
+            Mac11Menu(
+                label: label, selection: Binding(get: { value }, set: { store.setHomeHour($0, for: period) }),
+                options: range.map { hour in
+                    let date = Calendar.current.date(from: DateComponents(hour: hour, minute: 0)) ?? .now
+                    return (hour, date.formatted(.dateTime.hour().minute()))
+                }
+            )
         }
-        .pickerStyle(.menu)
     }
 
     @ViewBuilder private var providers: some View {
         if let chat = store.chat {
-            Mac11ProviderSettings(chat: chat, local: local)
+            Mac11ProviderSettings(chat: chat, local: local, serverAddress: serverAddress)
         } else {
-            Section("Subscriptions") {
-                Text("Provider status is unavailable.")
-            }
-        }
-        Section("Codex sign-in on the server") {
-            if let endpoints = ChatEndpoints(serverAddress: serverAddress) {
-                CodexSignInControls(api: URLSessionChatAPI(endpoints: endpoints), mac11: true)
-                    .id(endpoints.providersURL)
-            } else {
-                Text(Self.serverSignInProblem(address: serverAddress)).foregroundStyle(.mac11(.muted))
-            }
+            Mac11Section("On this Mac") { Mac11NoteRow(text: "Provider status is unavailable.") }
         }
     }
 
@@ -251,26 +286,27 @@ public struct Mac11Settings: View {
     }
 
     private var integrations: some View {
-        Section("Services") {
-            LabeledContent("macOS Calendar", value: store.calendarAvailability.problem ?? "Read access")
-            if let calendar = store.calendarSource as? CalendarStore {
-                switch calendar.access {
-                case .notDetermined:
-                    Button("Allow Calendar Access…") {
+        let problem = store.calendarAvailability.problem
+        return Mac11Section("Services", footer: "Other integrations are unavailable here.") {
+            Mac11SettingRow(title: "macOS Calendar", note: problem, noteHue: .warn) {
+                switch (store.calendarSource as? CalendarStore)?.access {
+                case .notDetermined?:
+                    Button("Allow access…") {
                         Task {
-                            await calendar.requestAccess()
+                            await (store.calendarSource as? CalendarStore)?.requestAccess()
                             store.tick()
                         }
                     }
-                case .denied:
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
-                        Link("Open Calendar Privacy Settings…", destination: url)
+                    .buttonStyle(.mac11(.primary))
+                case .denied?:
+                    Button("Open System Settings…") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") { NSWorkspace.shared.open(url) }
                     }
-                case .granted: EmptyView()
+                    .buttonStyle(.mac11(.secondary))
+                case .granted?, nil:
+                    if problem == nil { Mac11Status(label: "Read access", hue: .ok) }
                 }
             }
-            Text("Other integrations are unavailable here.")
-                .foregroundStyle(.mac11(.muted))
         }
         .onAppear { (store.calendarSource as? CalendarStore)?.refreshAccess() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -283,90 +319,58 @@ public struct Mac11Settings: View {
             // Another server has its own memories, and each section its own reading.
             Mac11LibrarySettings(chat: chat, part: part).id("\(endpoints.libraryURL) \(part)")
         } else {
-            Section { Text("Set a server address in General to see this.").foregroundStyle(.mac11(.muted)) }
+            Mac11Section { Mac11NoteRow(text: "Set a server address in General to see this.") }
         }
     }
 
     private var developer: some View {
-        Section("Diagnostics") {
-            if let openDiagnostics {
-                Button("Open Diagnostics…", action: openDiagnostics)
-            } else {
-                LabeledContent("Diagnostics", value: "Unavailable in this build")
+        Mac11Section(footer: "Only in BT Dev builds.") {
+            Mac11SettingRow(title: "Diagnostics", note: "Timings and counts only, never message text") {
+                if let openDiagnostics {
+                    Button("Open…", action: openDiagnostics).buttonStyle(.mac11(.secondary))
+                } else {
+                    Text("Unavailable in this build").foregroundStyle(.mac11(.muted))
+                }
             }
-            LabeledContent("Server address", value: serverAddress.isEmpty ? "Not set" : serverAddress)
+            Mac11SettingRow("Server address", value: serverAddress.isEmpty ? "Not set" : serverAddress)
         }
     }
 }
 
-private struct Mac11ProviderSettings: View {
-    let chat: ChatModel
-    let local: (any CodexSignInAPI)?
+private struct Mac11SettingsTab: View {
+    let section: Mac11SettingsSection
+    let isSelected: Bool
+    let needsAttention: Bool
+    let open: () -> Void
+    @State private var isHovering = false
 
     var body: some View {
-        Section("Subscriptions on this Mac") {
-            ForEach(ChatModel.directProviders, id: \.self) { key in
-                provider(key)
+        let shape = RoundedRectangle(cornerRadius: Mac11.Radius.m, style: .continuous)
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Image(systemName: section.icon).mac11(.meta)
+                    .frame(width: 24, height: 24)
+                    .background(.mac11(.bubble), in: RoundedRectangle(cornerRadius: Mac11.Radius.s, style: .continuous))
+                Text(section.title).mac11(.body, weight: isSelected ? 600 : 500)
+                Spacer(minLength: 0)
+                if needsAttention { Circle().fill(.mac11(.warn)).frame(width: 7, height: 7) }
             }
-            Button("Refresh provider status") { Task { await chat.loadLocalProviders(refresh: true) } }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(isSelected ? .mac11(.bubble) : isHovering ? .mac11(.raise) : .clear, in: shape)
+            .contentShape(shape)
         }
-        .task {
-            await chat.loadLocalProviders()
-            // That shows what's known, and may start a usage read. Not a refresh, which also clears a refused sign-in.
-            guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
-            await chat.loadLocalProviders()
-        }
-        if let local {
-            Section("Codex sign-in on this Mac") {
-                CodexSignInControls(api: local, mac11: true, known: chat.runtimes["codex"]?.value?.status, onSignIn: { await chat.loadLocalProviders() })
-                Text("Claude sign-in is managed outside Settings.")
-                    .foregroundStyle(.mac11(.muted))
-            }
-        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .accessibilityLabel(needsAttention ? "\(section.title), needs attention" : section.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
+}
 
-    private func provider(_ key: String) -> some View {
-        let state = chat.runtimes[key]
-        let status: String = switch state {
-        case .none, .loading?: "Status not checked"
-        case let .unavailable(reason)?, let .denied(reason)?: reason
-        case let .available(report)?:
-            if report.status.status == "ready" {
-                ["Ready", report.status.accountLabel].compactMap { $0 }.joined(separator: " · ")
-            } else {
-                report.status.settingsMessage ?? BTLive.optionLabel(report.status, now: .now, calendar: .current)
-            }
-        case .stale?: "Status may be out of date"
-        }
-        let record = chat.capabilities(of: key)
-        return VStack(alignment: .leading, spacing: 8) {
-            LabeledContent(BTLive.providerName(key) ?? key, value: status)
-            // Readings go out of date while they're on screen.
-            TimelineView(.everyMinute) { _ in
-                VStack(alignment: .leading, spacing: 8) {
-                    if let usage = record?.usage, !usage.isEmpty {
-                        ForEach(usage, id: \.id) { usageRow($0.title(for: key), $0) }
-                    } else {
-                        LabeledContent("Usage", value: "Unknown")
-                    }
-                }
-            }
-        }
-    }
-
-    private func usageRow(_ label: String, _ reading: UsageReading) -> some View {
-        let level = UsageLevel(reading, now: Date(), calendar: .current)
-        let reset = BTFormat.resetText(reading.resetsAt, now: Date(), calendar: .current).map { "Resets \($0)" }
-        return VStack(alignment: .leading, spacing: 4) {
-            if let fraction = level.fraction {
-                ProgressView(value: fraction) { LabeledContent(label, value: level.label) }
-                    .tint(.mac11(level.isHigh ? .warn : .ink))
-                    .accessibilityLabel(label)
-                    .accessibilityValue(level.label)
-            } else {
-                LabeledContent(label, value: level.label)
-            }
-            if let reset { Text(reset).mac11(.small).foregroundStyle(.mac11(.muted)) }
-        }
+/// Lets the sidebar and page title show under the title bar, which keeps only its traffic lights.
+private struct BareTitleBar: ViewModifier {
+    func body(content: Content) -> some View {
+        let bare = content.toolbarBackground(.hidden, for: .windowToolbar)
+        if #available(macOS 15, *) { bare.toolbar(removing: .title) } else { bare }
     }
 }

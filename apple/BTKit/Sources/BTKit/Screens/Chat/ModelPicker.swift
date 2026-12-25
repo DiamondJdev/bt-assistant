@@ -9,10 +9,12 @@ struct ProviderMark: View {
         Group {
             if let mark = Self.marks[provider] { Image(nsImage: mark).resizable() }
         }
-        .foregroundStyle(Color(hex: provider == "claude" ? 0xD97757 : 0xE8E6E1))
+        .foregroundStyle(Self.color(of: provider))
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
+
+    static func color(of provider: String) -> Color { Color(hex: provider == "claude" ? 0xD97757 : 0xE8E6E1) }
 
     @MainActor static let marks: [String: NSImage] = ["claude": "claude", "codex": "openai"].compactMapValues { name in
         let image = Bundle.module.url(forResource: name, withExtension: "svg").flatMap(NSImage.init(contentsOf:))

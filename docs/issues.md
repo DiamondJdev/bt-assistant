@@ -2,11 +2,10 @@
 
 ## What's left
 
-As of December 24, 2026, 13 of the 20 items are done and 7 are open. The open ones, in the order they'll be done:
+As of December 24, 2026, 17 of the 20 items are done and 3 are open. The open ones, in the order they'll be done:
 
-1. Settings 1, 2 and 3, which also finish Chat 1.
-2. Home 1, then the second review in Home 2.
-3. Inbox 1, starting with a short design for approval.
+1. Home 1, then the second review in Home 2.
+2. Inbox 1, starting with a short design for approval.
 
 ## Inbox
 
@@ -19,7 +18,7 @@ The UI should feel like an informal text conversation between me and the model. 
 ## Chat
 
 1. Use the Actual Claude and ChatGPT logos everywhere there's a placeholder orange or white box (eg. Usage, Model picker, settings, etc)
-   - **Open.** The logos are in Chat, the model picker and the usage bars. Settings still needs them.
+   - **Done.** They're in Chat, the model picker, the usage bars and Settings.
 2. Fix the model picker to show newest models (Claude doesn't show Opus and Sonnet 5.6, and shouldn't show the `default` option)
    - **Done.**
 3. Fix the model picker to show effort level to the right of the model list, don't close picker when a user just clicks on a model (to allow them to change effort too).
@@ -57,8 +56,8 @@ The UI should feel like an informal text conversation between me and the model. 
 ## Settings
 
 1. Settings page uses too much of Swift's native UI, it doesn't fit in with the rest of BT's MacOS client
-   - **Open.**
+   - **Done.** Every section uses Mac 11's own rows, switches, menus and fields.
 2. The providers page needs a refresh. Rework the usage to look closer to: ![Usage Design Mockup](usage_design.png) and make the `refresh provider status` a refresh icon on the top right of that element.
-   - **Open.**
+   - **Done.** The cards add a marker for how much of the window has passed. The refresh icon also checks BT's server.
 3. Remove the Codex-specific portion of the providers page and ensure you can see an equal amount of info for Claude and Codex interchangably.
-   - **Open.**
+   - **Done.** Both get the same row and the same Session and Weekly cards on this Mac. BT's server shows both rows, without usage cards. Codex's sign-in is a button in its row. Claude's stays in Terminal, and its row gives the command.

@@ -39,13 +39,29 @@ public struct Mac11Commands: Commands {
                 Button("Go to Today") { router.goToToday() }
                     .keyboardShortcut("t")
                     .disabled(router.selected != .calendar)
-                Button(router.selected == .chat ? "Search Chats" : "Search This Screen (Not Available Yet)") { router.searchChats() }
-                    .keyboardShortcut("f")
-                    .disabled(router.selected != .chat)
+                Mac11SearchCommand(router: router)
                 Button(router.showsSideList ? "Hide Side List" : "Show Side List") { router.showsSideList.toggle() }
                     .keyboardShortcut("s", modifiers: [.command, .control])
                     .disabled(router.selected != .chat)
             }
         }
+    }
+}
+
+extension FocusedValues {
+    /// Set while the Settings window is in front.
+    @Entry var searchSettings: (() -> Void)?
+}
+
+/// ⌘F searches the window in front.
+private struct Mac11SearchCommand: View {
+    let router: Mac11Router
+    @FocusedValue(\.searchSettings) private var searchSettings
+
+    var body: some View {
+        let title = searchSettings != nil ? "Search Settings" : router.selected == .chat ? "Search Chats" : "Search This Screen (Not Available Yet)"
+        Button(title) { if let searchSettings { searchSettings() } else { router.searchChats() } }
+            .keyboardShortcut("f")
+            .disabled(searchSettings == nil && router.selected != .chat)
     }
 }

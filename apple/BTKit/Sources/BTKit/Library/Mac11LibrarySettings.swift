@@ -13,7 +13,7 @@ struct Mac11LibrarySettings: View {
     }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 24) {
             switch part {
             case .memory: Mac11MemorySettings(library: library)
             case .skills: Mac11SkillSettings(library: library)
@@ -32,9 +32,9 @@ private struct LibraryNote: View {
 
     var body: some View {
         switch library.library {
-        case .loading: Section { Text("Loading…").foregroundStyle(.mac11(.muted)) }
-        case .unavailable(let why), .denied(let why): Section { Text(why).foregroundStyle(.mac11(.muted)) }
-        case .stale: Section { Mac11Warning(label: "BT's server isn't answering. This is what it last said.") }
+        case .loading: Mac11Section { Mac11NoteRow(text: "Loading…") }
+        case .unavailable(let why), .denied(let why): Mac11Section { Mac11NoteRow(text: why) }
+        case .stale: Mac11Section { Mac11Row { Mac11Warning(label: "BT's server isn't answering. This is what it last said.") } }
         case .available: EmptyView()
         }
     }
@@ -50,20 +50,19 @@ struct Mac11MemorySettings: View {
     var body: some View {
         LibraryNote(library: library)
         if let memories = library.library.value?.memories {
-            Section {
-                LabeledContent("Memories saved", value: "\(memories.count)")
-                if !memories.isEmpty { TextField("Find", text: $query, prompt: Text("Words in a memory")) }
-                if let problem { Text(problem).foregroundStyle(.mac11(.warn)) }
+            Mac11Section {
+                Mac11SettingRow("Memories saved", value: "\(memories.count)")
+                if !memories.isEmpty {
+                    Mac11SettingRow(title: "Find") {
+                        TextField("Find", text: $query, prompt: Text("Words in a memory")).mac11Field().frame(maxWidth: 320)
+                    }
+                }
+                if let problem { Mac11NoteRow(text: problem, hue: .warn) }
             }
             let shown = LibraryModel.shown(memories, matching: query)
-            Section {
+            Mac11Section("Memories", footer: "Deleting a conversation keeps its memories. Delete a memory here to remove it.") {
                 ForEach(shown, content: row)
-                if shown.isEmpty { Text(memories.isEmpty ? "BT hasn't saved any memories." : "No memory has those words.").foregroundStyle(.mac11(.muted)) }
-            } header: {
-                Text("Memories")
-            } footer: {
-                Text("Deleting a conversation keeps its memories. Delete a memory here to remove it.")
-                    .mac11(.small).foregroundStyle(.mac11(.muted))
+                if shown.isEmpty { Mac11NoteRow(text: memories.isEmpty ? "BT hasn't saved any memories." : "No memory has those words.") }
             }
             .sheet(item: $editing) { MemoryEditor(memory: $0, library: library) }
             .confirmationDialog("Delete this memory?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { memory in
@@ -73,9 +72,9 @@ struct Mac11MemorySettings: View {
     }
 
     private func row(_ memory: ServerLibrary.Memory) -> some View {
-        HStack(spacing: 12) {
+        Mac11Row {
             VStack(alignment: .leading, spacing: 2) {
-                Text(memory.description)
+                Text(memory.description).fixedSize(horizontal: false, vertical: true)
                 Text(memory.updatedAt.map { "Updated \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? memory.name)
                     .mac11(.small).foregroundStyle(.mac11(.muted))
             }
@@ -93,7 +92,7 @@ struct Mac11MemorySettings: View {
             } label: {
                 Image(systemName: "ellipsis")
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.mac11(.ghost)).fixedSize()
             .accessibilityLabel("Edit or delete \(memory.description)")
         }
     }
@@ -121,9 +120,9 @@ struct MemoryEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Memory").mac11(.title).accessibilityAddTraits(.isHeader)
-            TextField("What BT remembers", text: $description, axis: .vertical).lineLimit(1...4).textFieldStyle(.roundedBorder)
+            TextField("What BT remembers", text: $description, axis: .vertical).lineLimit(1...4).mac11Field()
             Text("Details").mac11(.small).foregroundStyle(.mac11(.muted))
-            TextEditor(text: $text).mac11(.body).frame(minHeight: 140).accessibilityLabel("Details")
+            TextEditor(text: $text).mac11(.body).scrollContentBackground(.hidden).frame(minHeight: 140).mac11Field().accessibilityLabel("Details")
             if let problem { Text(problem).foregroundStyle(.mac11(.warn)).fixedSize(horizontal: false, vertical: true) }
             if let changed {
                 Text("It now says: \(changed.description)\n\(changed.body)").mac11(.small).foregroundStyle(.mac11(.muted)).lineLimit(8)
@@ -131,7 +130,7 @@ struct MemoryEditor: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.mac11(.secondary))
                 Button("Save") {
                     Task {
                         problem = await library.correct(memory, description: description, body: text)
@@ -141,6 +140,7 @@ struct MemoryEditor: View {
                     }
                 }
                 .keyboardShortcut(.defaultAction)
+                .buttonStyle(.mac11(.primary))
                 .disabled(!library.canChange || isUnchanged || description.allSatisfy(\.isWhitespace))
             }
         }
@@ -157,27 +157,28 @@ struct Mac11SkillSettings: View {
     var body: some View {
         LibraryNote(library: library)
         if let found = library.library.value {
-            Section {
-                LabeledContent("Skills folder on BT's server") { Text(verbatim: found.skillsFolder).textSelection(.enabled) }
+            Mac11Section {
+                Mac11SettingRow(title: "Skills folder on BT's server") {
+                    Text(verbatim: found.skillsFolder).foregroundStyle(.mac11(.muted)).textSelection(.enabled)
+                }
             }
             if !found.skillProblems.isEmpty {
-                Section("Couldn't be used") {
-                    ForEach(found.skillProblems, id: \.folder) { row($0.folder, $0.reason, warns: true) }
+                Mac11Section("Couldn't be used") {
+                    ForEach(found.skillProblems, id: \.folder) { problem in Mac11Row { row(problem.folder, problem.reason, warns: true) } }
                 }
             }
-            Section {
+            Mac11Section("Installed", footer: "BT picks skills by their description. They can't add tools or permissions, and scripts in them don't run. Changes to the folder show up without a restart.") {
                 ForEach(found.skills, id: \.name) { skill in
-                    VStack(alignment: .leading, spacing: 2) {
-                        row(skill.name, skill.description)
-                        if !skill.imported { Text("Comes with BT").mac11(.small).foregroundStyle(.mac11(.muted)) }
-                        if skill.hasScripts { Mac11Warning(label: "Has scripts, which BT doesn't run") }
+                    Mac11Row {
+                        VStack(alignment: .leading, spacing: 2) {
+                            row(skill.name, skill.description)
+                            if skill.hasScripts { Mac11Warning(label: "Has scripts, which BT doesn't run") }
+                        }
+                        Spacer(minLength: 0)
+                        if !skill.imported { Text("Comes with BT").mac11(.small).foregroundStyle(.mac11(.muted)).fixedSize() }
                     }
                 }
-            } header: {
-                Text("Installed")
-            } footer: {
-                Text("BT picks skills by their description. They can't add tools or permissions, and scripts in them don't run. Changes to the folder show up without a restart.")
-                    .mac11(.small).foregroundStyle(.mac11(.muted))
+                if found.skills.isEmpty { Mac11NoteRow(text: "No skills installed.") }
             }
         }
     }
@@ -185,7 +186,7 @@ struct Mac11SkillSettings: View {
     private func row(_ name: String, _ detail: String, warns: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: name).mac11(.body, semibold: true)
-            Text(verbatim: detail).mac11(.small).foregroundStyle(.mac11(warns ? .warn : .muted))
+            Text(verbatim: detail).mac11(.small).foregroundStyle(.mac11(warns ? .warn : .muted)).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

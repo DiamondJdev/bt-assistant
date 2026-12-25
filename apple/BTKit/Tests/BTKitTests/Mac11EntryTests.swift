@@ -56,6 +56,15 @@ import UserNotifications
         #expect(Mac11SettingsSection.visible(isDev: true, matching: "codex server") == [.providers])
     }
 
+    @Test func arrowKeysMoveThroughWhatTheSearchShows() {
+        let shown: [Mac11SettingsSection] = [.general, .providers, .memory]
+        #expect(Mac11SettingsSection.next(from: .general, in: shown, .down) == .providers)
+        #expect(Mac11SettingsSection.next(from: .memory, in: shown, .up) == .providers)
+        #expect(Mac11SettingsSection.next(from: .memory, in: shown, .down) == nil && Mac11SettingsSection.next(from: .general, in: shown, .up) == nil)
+        #expect(Mac11SettingsSection.next(from: .skills, in: shown, .down) == .general)
+        #expect(Mac11SettingsSection.next(from: .general, in: [], .down) == nil && Mac11SettingsSection.next(from: .general, in: shown, .left) == nil)
+    }
+
     @Test(arguments: [
         ("", "To sign in to Codex on the server, set its address in General."),
         ("https://bt.example.invalid", "BT Dev only connects to this Mac. To sign in to Codex on another server, allow it in General."),

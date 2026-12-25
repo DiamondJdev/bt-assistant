@@ -52,14 +52,9 @@ struct CodexSignInSection: View {
 
 struct CodexSignInControls: View {
     @State private var model: CodexSignInModel
-    let mac11: Bool
-    /// Codex's status as the rest of the screen shows it. Without one, this asks for its own.
-    let known: ProviderStatus?
     let onSignIn: () async -> Void
 
-    init(api: any CodexSignInAPI, mac11: Bool = false, known: ProviderStatus? = nil, model: CodexSignInModel? = nil, onSignIn: @escaping () async -> Void = {}) {
-        self.mac11 = mac11
-        self.known = known
+    init(api: any CodexSignInAPI, model: CodexSignInModel? = nil, onSignIn: @escaping () async -> Void = {}) {
         self.onSignIn = onSignIn
         _model = State(initialValue: model ?? CodexSignInModel(api: api))
     }
@@ -67,18 +62,14 @@ struct CodexSignInControls: View {
     var body: some View {
         Group {
             Text(statusLine)
-                .font(mac11 ? nil : .inter(13))
+                .font(.inter(13))
                 .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(mac11 ? Color.mac11(.muted) : Color.btMuted)
-                .task { await model.refresh() }
-                .task(id: codex?.resetAt) { await refreshAfterReset() }
-                .onDisappear { model.stop() }
-                // The settings window keeps this model while it's closed.
-                .task { if await model.resume() { await onSignIn() } }
+                .foregroundStyle(Color.btMuted)
+                .modifier(CodexSignInUpkeep(model: model, onSignIn: onSignIn))
             if let login = model.login, model.isPending {
                 Text(login.userCode)
                     .font(.mono(28, .medium))
-                    .foregroundStyle(mac11 ? Color.mac11(.ink) : Color.btInk)
+                    .foregroundStyle(Color.btInk)
                     .textSelection(.enabled)
                 HStack {
                     action("Copy code") {
@@ -86,15 +77,12 @@ struct CodexSignInControls: View {
                         NSPasteboard.general.setString(login.userCode, forType: .string)
                     }
                     Link(destination: login.verificationURL) {
-                        Text("Open sign-in page")
-                            .font(mac11 ? nil : .inter(13, .medium))
-                            .underline(mac11)
-                            .foregroundStyle(mac11 ? Color.mac11(.ink) : Color.btAccentText)
+                        Text("Open sign-in page").font(.inter(13, .medium)).foregroundStyle(Color.btAccentText)
                     }
                     Spacer()
                     action("Cancel") { Task { await model.cancel() } }
                 }
-            } else if Self.offersSignIn(codex, login: model.login) {
+            } else if Self.offersSignIn(model.codex, login: model.login) {
                 action("Sign in", primary: true) {
                     Task {
                         await model.signIn()
@@ -111,48 +99,22 @@ struct CodexSignInControls: View {
         }
     }
 
-    @ViewBuilder private func action(_ label: String, primary: Bool = false, perform: @escaping () -> Void) -> some View {
-        if mac11 {
-            Button(label, action: perform).buttonStyle(.mac11(primary ? .primary : .secondary))
-        } else {
-            Button(label, action: perform).buttonStyle(.pill(primary ? .cta : .secondary, size: .small))
-        }
+    private func action(_ label: String, primary: Bool = false, perform: @escaping () -> Void) -> some View {
+        Button(label, action: perform).buttonStyle(.pill(primary ? .cta : .secondary, size: .small))
     }
 
     private func error(_ message: String) -> some View {
-        Text(message)
-            .font(mac11 ? nil : .inter(12))
-            .foregroundStyle(mac11 ? Color.mac11(.warn) : Color.btAccentText)
-    }
-
-    /// The status on screen.
-    private var codex: ProviderStatus? { known ?? model.codex }
-
-    /// A limit can reset between the answer and this screen showing it, which still needs a check.
-    private static let justReset: TimeInterval = 30
-
-    /// Waits out the limit on screen, then checks until it's gone, a few times at most. A reset time long past isn't waited for.
-    private func refreshAfterReset() async {
-        guard let wait = codex?.resetAt?.timeIntervalSinceNow, wait > -Self.justReset else { return }
-        // More than one check, for a server clock behind this one or a network still down after sleep.
-        for delay in [max(wait, 0) + 1, 5, 30, 60] {
-            // A new reset time, or closing Settings, cancels this.
-            guard (try? await Task.sleep(for: .seconds(delay))) != nil else { return }
-            // Its own task, so the first call's new reset time can't cancel the second.
-            await Task {
-                await model.refresh()
-                await onSignIn()
-            }.value
-        }
+        Text(message).font(.inter(12)).foregroundStyle(Color.btAccentText)
     }
 
     private var statusLine: String {
-        guard let codex else { return model.error == nil ? "Checking Codex…" : "Codex status unavailable" }
+        guard let codex = model.codex else { return model.error == nil ? "Checking Codex…" : "Codex status unavailable" }
         return Self.statusLine(codex, now: .now, calendar: .current)
     }
 
     static func offersSignIn(_ codex: ProviderStatus?, login: CodexLogin? = nil) -> Bool {
         guard let codex else { return true }
+        guard codex.installed else { return false }
         return codex.status != "ready" && (!isLimited(codex) || login?.state == "failed")
     }
 
@@ -167,5 +129,50 @@ struct CodexSignInControls: View {
             return ["Signed in", codex.accountLabel].compactMap { $0 }.joined(separator: " · ")
         }
         return codex.settingsMessage ?? "Signed out"
+    }
+}
+
+/// Keeps a sign-in's status right while it's on screen. For one view, not a `Group`, which would run it for each child.
+struct CodexSignInUpkeep: ViewModifier {
+    let model: CodexSignInModel
+    /// Codex's status as the rest of the screen shows it. Without one, the model's own counts.
+    var known: ProviderStatus?
+    let onSignIn: () async -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .task { await model.refresh() }
+            .modifier(RefreshAfterReset(resetAt: (known ?? model.codex)?.resetAt) {
+                await model.refresh()
+                await onSignIn()
+            })
+            .onDisappear { model.stop() }
+            // The settings window keeps this model while it's closed.
+            .task { if await model.resume() { await onSignIn() } }
+    }
+}
+
+/// Checks a provider again once the limit on screen has reset.
+struct RefreshAfterReset: ViewModifier {
+    let resetAt: Date?
+    let refresh: () async -> Void
+
+    func body(content: Content) -> some View {
+        content.task(id: resetAt) { await refreshAfterReset() }
+    }
+
+    /// A limit can reset between the answer and this screen showing it, which still needs a check.
+    private static let justReset: TimeInterval = 30
+
+    /// Waits out the limit on screen, then checks until it's gone, a few times at most. A reset time long past isn't waited for.
+    private func refreshAfterReset() async {
+        guard let wait = resetAt?.timeIntervalSinceNow, wait > -Self.justReset else { return }
+        // More than one check, for a server clock behind this one or a network still down after sleep.
+        for delay in [max(wait, 0) + 1, 5, 30, 60] {
+            // A new reset time, or closing Settings, cancels this.
+            guard (try? await Task.sleep(for: .seconds(delay))) != nil else { return }
+            // Its own task, so the first call's new reset time can't cancel the second.
+            await Task { await refresh() }.value
+        }
     }
 }
