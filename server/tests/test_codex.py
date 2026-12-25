@@ -11,7 +11,7 @@ from bt.llm import codex_rpc
 from bt.llm import sessions
 from bt.llm.codex import CodexProvider, failure_from
 from bt.llm.codex_rpc import AppServer
-from bt.llm.provider import Conversation, TextDelta, TurnEnd, TurnFailed, TurnInput, TurnIO
+from bt.llm.provider import Conversation, TurnEnd, TurnFailed, TurnInput, TurnIO
 from bt.llm.sessions import SessionManager
 from bt.llm.status import CODEX_SIGNED_OUT, STATUS
 from bt.llm.tokens import TOKENS
@@ -68,28 +68,6 @@ async def collect(session, turn_input):
 
 
 @sync
-async def test_text_turn_streams_and_completes(monkeypatch, tmp_path):
-	use_fixture(monkeypatch, tmp_path, 'text')
-	server, _, session = await opened(None)
-	events = await collect(session, turn())
-	deltas = [e for e in events if isinstance(e, TextDelta)]
-	assert ''.join(d.chunk for d in deltas) == 'ready'
-	assert [d.offset for d in deltas] == [0]
-	assert events[-1] == TurnEnd('completed')
-	assert session.native_ref == THREAD
-	await server.close()
-
-
-@sync
-async def test_run_turn_returns_the_text(monkeypatch, tmp_path):
-	use_fixture(monkeypatch, tmp_path, 'text')
-	server, _, session = await opened(None)
-	result = await run_turn(session, 'codex', turn(), TurnIO(), None)
-	assert result.text == 'ready'
-	await server.close()
-
-
-@sync
 async def test_thread_start_params(monkeypatch, tmp_path):
 	log = use_fixture(monkeypatch, tmp_path, 'text')
 	server, _, session = await opened(None)
@@ -116,15 +94,6 @@ async def test_turn_note_goes_on_the_input(monkeypatch, tmp_path):
 	text = params['input'][0]['text']
 	assert text.startswith('EARLIER') and text.endswith('NOTE') and 'hello' in text
 	assert params['input'][0]['type'] == 'text'
-
-
-@sync
-async def test_bt_tool_call_becomes_tool_item(monkeypatch, tmp_path):
-	use_fixture(monkeypatch, tmp_path, 'tool')
-	server, _, session = await opened(None)
-	result = await run_turn(session, 'codex', turn(), TurnIO(), None)
-	assert result.tools_used == ('memory_search',)
-	await server.close()
 
 
 @pytest.mark.parametrize('status, ok', [('completed', True), ('failed', False)])
@@ -166,21 +135,6 @@ async def test_a_window_that_already_reset_does_not_hide_the_new_limit(monkeypat
 	with pytest.raises(TurnFailed) as caught:
 		await run_turn(session, 'codex', turn(), TurnIO(), None)
 	assert caught.value.failure.reset_at == 4_000_000_000
-	assert (await STATUS.get('codex')).status == 'limited'
-	await server.close()
-
-
-@sync
-async def test_usage_limit_marks_status_limited(monkeypatch, tmp_path):
-	monkeypatch.setenv('BT_CODEX_BIN', fake_argv()[0])
-	use_fixture(monkeypatch, tmp_path, 'usage_limit')
-	server, _, session = await opened(None)
-	monkeypatch.setattr('bt.llm.codex_rpc.APP_SERVER', server)
-	with pytest.raises(TurnFailed) as caught:
-		await run_turn(session, 'codex', turn(), TurnIO(), None)
-	assert caught.value.failure.kind == 'usage_limit'
-	assert caught.value.failure.reset_at == 1900000000
-	assert STATUS._limited['codex'] == 1900000000
 	assert (await STATUS.get('codex')).status == 'limited'
 	await server.close()
 
@@ -423,30 +377,6 @@ async def test_close_gives_up_waiting_after_the_cap(monkeypatch, tmp_path):
 	])
 	server, _, session = await opened(None)
 	await asyncio.wait_for(session.close(), 1)
-	await server.close()
-
-
-@sync
-async def test_crash_mid_turn_fails_the_turn(monkeypatch, tmp_path):
-	use_fixture(monkeypatch, tmp_path, 'crash_mid_turn')
-	server, _, session = await opened(None)
-	with pytest.raises(TurnFailed) as caught:
-		await run_turn(session, 'codex', turn(), TurnIO(), None)
-	assert caught.value.failure.kind == 'crashed'
-	assert caught.value.output is True
-	assert session.dead is True
-	await server.close()
-
-
-@sync
-async def test_dead_session_fails_the_next_turn_at_once(monkeypatch, tmp_path):
-	use_fixture(monkeypatch, tmp_path, 'crash_mid_turn')
-	server, _, session = await opened(None)
-	with pytest.raises(TurnFailed):
-		await run_turn(session, 'codex', turn(), TurnIO(), None)
-	with pytest.raises(TurnFailed) as caught:
-		await asyncio.wait_for(run_turn(session, 'codex', turn(), TurnIO(), None), 1)
-	assert caught.value.failure.kind == 'crashed'
 	await server.close()
 
 

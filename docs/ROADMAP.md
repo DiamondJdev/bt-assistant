@@ -55,7 +55,7 @@ The [phase 2 plan](superpowers/plans/2026-12-22-mac-11-phase-2.md) covers all of
 ### Chat behavior from the T3 Code list
 
 - [ ] List the steps BT took under spoken replies and the results of Firefly jobs too. [Placeholders](PLACEHOLDERS.md#mac-11-chat)
-- [ ] Hold Claude and Codex to one shared test suite. [T3 step 5](superpowers/plans/2026-12-24-t3-code-adoption.md#5-one-provider-contract-suite)
+- [x] Hold Claude and Codex to one shared test suite. [T3 step 5](superpowers/plans/2026-12-24-t3-code-adoption.md#5-one-provider-contract-suite)
 - [ ] Answer several chats at once, with one queued follow-up in each. [T3 step 7](superpowers/plans/2026-12-24-t3-code-adoption.md#7-several-chats-at-once-and-a-queued-follow-up)
 - [ ] Name chats from what they're about, and add renaming. [T3 step 8](superpowers/plans/2026-12-24-t3-code-adoption.md#8-chat-titles)
 

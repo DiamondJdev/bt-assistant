@@ -6,3 +6,6 @@
 {"method": "error", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turnId": "00000000-0000-7000-8000-000000000002", "error": {"message": "<scrubbed>", "codexErrorInfo": "usageLimitExceeded"}, "willRetry": false}}
 {"method": "account/rateLimits/updated", "params": {"rateLimits": {"primary": {"usedPercent": 100, "resetsAt": 1900000000}, "secondary": {"usedPercent": 40, "resetsAt": 1900500000}}}}
 {"method": "turn/completed", "params": {"threadId": "00000000-0000-7000-8000-000000000001", "turn": {"id": "00000000-0000-7000-8000-000000000002", "status": "failed", "error": {"message": "<scrubbed>", "codexErrorInfo": "usageLimitExceeded"}}}}
+{"replay": "expect", "method": "thread/unsubscribe"}
+{"id": "@", "result": {"status": "unsubscribed"}}
+{"method": "thread/closed", "params": {"threadId": "00000000-0000-7000-8000-000000000001"}}
