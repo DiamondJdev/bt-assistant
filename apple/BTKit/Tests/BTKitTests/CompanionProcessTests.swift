@@ -124,7 +124,7 @@ private let sayReady = "echo '\(ready)'; "
 
     /// Otherwise a runaway child fills BT's memory during its grace period.
     @Test func nothingIsReadAfterBadOutput() async throws {
-        let child = shell(sayReady + "echo nonsense; head -c 200000000 /dev/zero | tee spill.bin", grace: .milliseconds(500))
+        let child = shell(sayReady + "echo nonsense; read line; head -c 200000000 /dev/zero | tee spill.bin", grace: .milliseconds(500))
         try await child.start(profile: profile)
         #expect(await drain(child.events).end as? CompanionProcess.Failure == .badFrame)
         let spill = profile.root.appendingPathComponent("companion/spill.bin")

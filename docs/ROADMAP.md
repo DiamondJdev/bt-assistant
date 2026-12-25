@@ -165,13 +165,13 @@ Nothing here is scheduled, so these have no checkboxes.
 - [x] Triage 1: project notes in the vault have an `id` and the agreed frontmatter, and active and paused projects have a roadmap. Done 2026-12-20.
 - [x] Triage 2: Syncthing keeps the Obsidian vault in sync between the Mac and the Pi (PR #40). Done 2026-12-20 ([plan](superpowers/plans/2026-12-18-triage-2-syncthing.md)).
 - [x] Mac 11 phase 1, apart from the open checks above: local turns with both providers and safe reconnection, in the installed BT Dev and against an isolated Pi pod ([evidence](research/mac-11/phase-1-evidence.md)).
-- [x] Mac 11 phase 2, so far: 11 of the 20 [UI review](issues.md) items, and T3 steps 1 to 4 except the leftovers above.
+- [x] Mac 11 phase 2, so far: 11 of the 20 [UI review](issues.md) items, and T3 steps 1 to 5 except the leftovers above.
 
 ## Decisions
 
 - **T3 Code (2026-12-24).** BT takes T3 Code's ideas and writes its own code. The [plan](superpowers/plans/2026-12-24-t3-code-adoption.md) lists what comes over.
 - **Execution (2026-12-20).** The Mac runs interactive agents. Firefly owns shared state, background schedules and explicitly delegated work. Direct provider changes require consent. Background jobs can switch automatically.
-- **Distribution (2026-12-20).** Integrate on `development`, promote tested changes to `main` and publish Mac builds from manual version tags. Install updates after owner approval.
+- **Distribution (2026-12-20).** Integrate on `development`, promote tested changes to `main` and publish Mac builds from manual version tags. Install updates after owner approval. There is no `development` branch or branch protection yet, so pull requests merge to `main` for now.
 - **Project roadmaps (2026-12-17, clarified 2026-12-20).** A marked repository `docs/ROADMAP.md` owns the plan. BT mirrors its open items into the hub note using read-only GitHub access (`BT_GITHUB_TOKEN`). Otherwise the plan lives in the hub note's `## Next`. Sparks, shipped and killed projects need no plan.
 - **Automatic statuses (2026-12-17).** After 21 quiet days, pause exploring or building projects. A later commit or owner edit reactivates a paused project. Honor snoozes and seven-day review protection. The owner controls shipped and killed. Keep commit history in git.
 - **Voice gap (2026-12-10).** The desktop stays off. Mac 11 is text-only.
