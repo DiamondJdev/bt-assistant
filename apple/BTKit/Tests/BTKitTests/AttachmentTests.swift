@@ -504,6 +504,26 @@ private struct UploadsAPI: AttachmentAPI {
         #expect(steps.count == 3 && steps[0] == .reasoning(item: "a", text: "Check the week") && steps[2] == .declined("command"))
         #expect(ChatText.step(steps[2]).contains("a shell command"))
         #expect([ActivityStep.tool(id: "c", name: "x", worked: nil)].settling("c", worked: false) == [.tool(id: "c", name: "x", worked: false)])
+
+        let relaunched = try launch()
+        try await eventually { relaunched.isReachable == true }
+        await relaunched.select("s-1")
+        let kept = relaunched.steps(of: try #require(relaunched.turns.last))
+        #expect(kept.map(ChatText.step(_:)) == steps.map(ChatText.step(_:)))
+        #expect(kept.first == .reasoning(item: "", text: ""))  // what it thought isn't kept
+    }
+
+    @Test func stepsFromTheServerShowUnderOldReplies() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        func turn(_ steps: String) throws -> ChatTurn {
+            try decoder.decode(ChatTurn.self, from: Data(#"{"id":"t","ts":1,"role":"bt","text":"Hi","compute":"claude"\#(steps)}"#.utf8))
+        }
+        let chat = ChatModel()
+        // A kind only a newer app knows is left out.
+        let known = try turn(#","steps":[{"kind":"new","name":"","worked":null},{"kind":"tool","name":"load_skill","worked":false}]"#)
+        #expect(chat.steps(of: known) == [.tool(id: "", name: "load_skill", worked: false)])
+        #expect(try chat.steps(of: turn("")).isEmpty && chat.steps(of: turn(#","steps":[]"#)).isEmpty)
     }
 
     @Test(arguments: [true, false])

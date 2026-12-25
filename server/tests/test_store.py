@@ -89,7 +89,7 @@ def test_existing_database_gains_context_column(tmp_path):
     conn.commit()
     conn.close()
     store = TranscriptStore(path)
-    assert store.history('s1')[0].context is None
+    assert (store.history('s1')[0].context, store.history('s1')[0].steps) == (None, ())
     store.add_turn('s1', 'user', 'Next', context='x')
     assert store.history('s1')[-1].context == 'x'
     store.close()

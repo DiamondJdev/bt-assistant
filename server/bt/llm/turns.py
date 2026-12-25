@@ -9,6 +9,7 @@ import re
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
+from typing import Any
 
 from bt.approvals import APPROVALS
 from bt.config import get_config
@@ -16,9 +17,14 @@ from bt.llm import sessions
 from bt.llm.handoff import HANDOFF_BYTES, Budget, actions_note, budget, handoff_preamble
 from bt.llm.provider import (
 	BothUnavailable,
+	Compacted,
 	Conversation,
+	Declined,
 	Failure,
 	Fallback,
+	FileStep,
+	ProviderEvent,
+	Reasoning,
 	Session,
 	TextDelta,
 	ToolItem,
@@ -58,6 +64,7 @@ class TurnResult:
 	provider: str = ""  # the conversation's provider after this turn
 	fallback_from: str | None = None  # the conversation's fallback note after this turn
 	fell_back: Fallback | None = None  # this turn's fallback, if any
+	steps: tuple[dict[str, Any], ...] = ()  # what it did besides writing, as stored with the reply
 
 
 # "Ask Codex …" / "ask Claude …" at the start of a message picks the provider for that turn only.
@@ -78,6 +85,26 @@ def choose(stored: str | None, requested: str | None, text: str) -> tuple[str, b
 	return base, True
 
 
+# The step an event adds to a reply's list, and the id of what it's about. It never says which file or command,
+# or what the model thought. The Mac's own turns send the same (Runtime/SavedStep.swift).
+def _step(event: ProviderEvent) -> tuple[str, dict[str, Any]] | None:
+	def step(kind: str, name: str = "", worked: bool | None = None) -> dict[str, Any]:
+		return {"kind": kind, "name": name, "worked": worked}
+
+	match event:
+		case ToolItem(name, worked, call):
+			return call, step("tool", name, worked)
+		case FileStep(kind, worked, call):
+			return call, step("file", kind, worked)
+		case Reasoning(item, _):
+			return item, step("reasoning")
+		case Declined(name):
+			return "", step("declined", name)
+		case Compacted():
+			return "", step("compacted")
+	return None
+
+
 async def run_turn(
 	session: Session,
 	provider_key: str,
@@ -86,7 +113,8 @@ async def run_turn(
 	on_delta: Callable[[str], Awaitable[None]] | None,
 ) -> TurnResult:
 	parts: list[str] = []
-	tools: list[str] = []
+	steps: dict[str, dict[str, Any]] = {}  # by id, so a tool's result lands on its call
+	acted = False  # used a tool, which a retry would repeat
 	try:
 		await session.start_turn(turn, io)
 		async for event in session.events():
@@ -94,17 +122,19 @@ async def run_turn(
 				parts.append(event.chunk)
 				if on_delta:
 					await on_delta(event.chunk)
-			elif isinstance(event, ToolItem):
-				tools.append(event.name)
+			elif found := _step(event):
+				steps[found[0] or f"#{len(steps)}"] = found[1]
+				acted = acted or isinstance(event, ToolItem)
 			elif isinstance(event, TurnEnd):
 				if event.status == "failed":
-					raise TurnFailed(event.failure or Failure("other", "failed", True), bool(parts or tools))
+					raise TurnFailed(event.failure or Failure("other", "failed", True), bool(parts or acted))
 				if event.status == "interrupted":
-					raise TurnFailed(Failure("other", "interrupted", True), bool(parts or tools))
+					raise TurnFailed(Failure("other", "interrupted", True), bool(parts or acted))
 				text = "".join(parts).strip()
 				if not text:
-					raise TurnFailed(Failure("other", "The model returned an empty reply.", True), bool(tools))
-				return TurnResult(text, provider_key, tuple(tools))
+					raise TurnFailed(Failure("other", "The model returned an empty reply.", True), acted)
+				used = tuple(step["name"] for step in steps.values() if step["kind"] == "tool")
+				return TurnResult(text, provider_key, used, steps=tuple(steps.values()))
 	except TurnFailed:
 		raise
 	except Exception:
@@ -118,7 +148,7 @@ async def run_turn(
 			await session.interrupt()
 			await asyncio.wait_for(_drain_to_end(session), INTERRUPT_DRAIN_SECS)
 		raise
-	raise TurnFailed(Failure("crashed", "events ended without a turn end", False), bool(parts or tools))
+	raise TurnFailed(Failure("crashed", "events ended without a turn end", False), bool(parts or acted))
 
 
 async def _drain_to_end(session: Session) -> None:
@@ -184,7 +214,7 @@ async def answer_turn(
 		result, session, used, fell = await _with_fallback(store, conv, key, sticky, turn, io, on_delta)
 		if io.telemetry:
 			io.telemetry.provider = used
-		reply = await asyncio.to_thread(store.add_turn, session_id, "bt", result.text, compute=used)
+		reply = await asyncio.to_thread(store.add_turn, session_id, "bt", result.text, compute=used, steps=result.steps)
 		await _save_ref(store, session_id, used, session.native_ref, reply.id)
 		now, note = await asyncio.to_thread(store.conversation_provider, session_id)
 		current = "ollama" if cfg.local else (now or cfg.provider)

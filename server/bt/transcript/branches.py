@@ -102,13 +102,13 @@ def copy(conn: sqlite3.Connection, session_id: str, branch_id: str, turn_id: str
 		(target, time.time(), session_id),
 	)
 	rows = conn.execute(
-		f"{PATH} SELECT id, MAX(ts) OVER (ORDER BY at), role, text, input_mode, compute, context FROM path WHERE at <= :at ORDER BY at",
+		f"{PATH} SELECT id, MAX(ts) OVER (ORDER BY at), role, text, input_mode, compute, context, steps FROM path WHERE at <= :at ORDER BY at",
 		{"session": session_id, "branch": branch_id, "at": at},
 	).fetchall()
 	made = [str(uuid.uuid4()) for _ in rows]
 	conn.executemany(
-		"""INSERT INTO turns (id, session_id, ts, role, text, input_mode, compute, context)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+		"""INSERT INTO turns (id, session_id, ts, role, text, input_mode, compute, context, steps)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
 		[(new, target, *row[1:]) for new, row in zip(made, rows)],
 	)
 	# The copy has one branch, so what happened along the copied path belongs to that one.

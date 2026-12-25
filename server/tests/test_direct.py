@@ -134,6 +134,32 @@ def test_finish_must_match_the_ticket_and_the_first_result(store, direct):
     _refused(store, 'conflict', direct.finish, ticket.turn_id, 1, 'failed', 'reply', 'ref')
 
 
+STEPS = (
+    {'kind': 'reasoning', 'name': '', 'worked': None},
+    {'kind': 'tool', 'name': 'memory_search', 'worked': False},
+)
+
+
+def test_steps_stay_with_the_reply(tmp_path):
+    path = str(tmp_path / 'bt.db')
+    store = TranscriptStore(path)
+    ticket = DirectTurns(store).begin('', 'req-1', 0, 'claude', 'hi', MAC)
+    DirectTurns(store).finish(ticket.turn_id, 1, 'completed', 'reply', None, STEPS)
+    store.close()
+    store = TranscriptStore(path)
+    assert [t.steps for t in store.shown_history(ticket.session_id)] == [(), STEPS]
+    store.close()
+
+
+def test_a_repeated_finish_keeps_the_first_steps(store, direct):
+    # Steps only describe the reply, so a difference in them never costs the app its receipt.
+    ticket = direct.begin('', 'req-1', 0, 'claude', 'hi', MAC)
+    done = (ticket.turn_id, 1, 'completed', 'reply', None)
+    receipt = direct.finish(*done, STEPS)
+    assert direct.finish(*done, STEPS) == direct.finish(*done) == receipt
+    assert [t.steps for t in store.history(ticket.session_id)] == [(), STEPS]
+
+
 def test_another_profile_is_kept_out(store, direct):
     ticket = direct.begin('', 'req-1', 0, 'claude', 'hi', MAC)
     _refused(store, 'busy', direct.begin, ticket.session_id, 'req-1', 1, 'claude', 'hi', 'other-mac')
@@ -300,6 +326,47 @@ def test_a_dropped_socket_keeps_the_turn(client):
                       'status': 'completed', 'text': 'reply', 'native_ref': None})
         assert ws.receive_json()['revision'] == 2
     assert [t['role'] for t in client.get('/history', params={'session_id': sid}).json()] == ['user', 'bt']
+
+
+def _finish(ws, ticket, **changes):
+    ws.send_json({'v': 2, 'type': 'finish', 'turn_id': ticket['turn_id'], 'revision': 1, 'status': 'completed',
+                  'text': 'reply', 'native_ref': None, **changes})
+    return ws.receive_json()
+
+
+def test_history_shows_the_steps_of_a_direct_reply(client):
+    with client.websocket_connect('/runtime/v1/ws') as ws:
+        _hello(ws)
+        ticket = _begin(ws)
+        # A newer app may name a kind this server doesn't know. The reply matters more.
+        steps = [{'kind': 'tool', 'name': 'load_skill', 'worked': True}, {'kind': 'new'}]
+        assert _finish(ws, ticket, steps=steps)['type'] == 'receipt'
+    rows = client.get('/history', params={'session_id': ticket['session_id']}).json()
+    assert [r['steps'] for r in rows] == [[], [steps[0], {'kind': 'new', 'name': '', 'worked': None}]]
+
+
+def test_an_app_from_before_steps_still_finishes(client):
+    with client.websocket_connect('/runtime/v1/ws') as ws:
+        _hello(ws)
+        ticket = _begin(ws)
+        assert _finish(ws, ticket)['type'] == 'receipt'
+    rows = client.get('/history', params={'session_id': ticket['session_id']}).json()
+    assert [r['steps'] for r in rows] == [[], []]
+
+
+@pytest.mark.parametrize('steps', [
+    [{'kind': 'tool', 'name': 'x', 'worked': True, 'arguments': '{}'}],
+    [{'kind': 'tool', 'name': 'x' * 129}],
+    [{'kind': 'tool', 'worked': 'yes'}],
+    [{'name': 'x'}],
+    [{'kind': 'tool'}] * 501,
+])
+def test_steps_hold_only_a_kind_a_name_and_a_result(client, steps):
+    with client.websocket_connect('/runtime/v1/ws') as ws:
+        _hello(ws)
+        ticket = _begin(ws)
+        assert _finish(ws, ticket, steps=steps)['code'] == 'invalid'
+        assert _finish(ws, ticket)['type'] == 'receipt'
 
 
 def test_another_profile_cannot_finish_or_cancel(client):

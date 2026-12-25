@@ -135,7 +135,15 @@ def test_a_running_turn_opens_memories_and_skills(ws):
     assert _open(ws, ticket, 'memory_read', name='desk')['text'] == 'Works at a standing desk. Oak.'
     skill = _open(ws, ticket, 'load_skill', name='lab-report')
     assert skill['type'] == 'read' and 'First, the title.' in skill['text'] and 'adds no tools' in skill['text']
-    assert 'requires query' in _open(ws, ticket, 'memory_search')['text']
+
+
+@pytest.mark.parametrize('tool, args, said', [
+    ('memory_search', {}, 'requires query'), ('load_skill', {'name': 'nothing'}, 'no skill named nothing'),
+    ('load_skill', {'name': 'lab-report', 'file': 'nothing.md'}, 'nothing.md'),
+])
+def test_what_could_not_be_opened_is_refused_so_the_app_shows_it_failed(ws, tool, args, said):
+    refusal = _open(ws, _begin(ws), tool, **args)
+    assert (refusal['type'], refusal['code']) == ('error', 'invalid') and said in refusal['message']
 
 
 @pytest.mark.parametrize('tool', ['memory_write', 'draft_skill', 'environment_report', ''])

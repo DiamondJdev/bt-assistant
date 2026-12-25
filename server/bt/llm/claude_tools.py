@@ -10,6 +10,7 @@ from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_serv
 from bt.config import get_config
 from bt.llm.provider import Conversation, TurnIO
 from bt.llm.tool_catalog import CatalogTool, catalog, client_catalog
+from bt.tools.registry import ToolFailure
 
 SERVER = "bt"
 PREFIX = f"mcp__{SERVER}__"
@@ -17,7 +18,8 @@ PREFIX = f"mcp__{SERVER}__"
 
 def _sdk_tool(entry: CatalogTool) -> SdkMcpTool[Any]:
 	async def handler(args: dict[str, Any]) -> dict[str, Any]:
-		return {"content": [{"type": "text", "text": await entry.run(args)}]}
+		text = await entry.run(args)
+		return {"content": [{"type": "text", "text": text}], "is_error": isinstance(text, ToolFailure)}
 
 	return tool(entry.name, entry.description, entry.input_schema)(handler)
 

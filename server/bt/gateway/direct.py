@@ -21,7 +21,7 @@ from bt.gateway.chat_ws import FAILED, UNRECOGNIZED, ChatText, ProviderKey
 from bt.job_runner import JOBS
 from bt.llm.handoff import READ_MAX_COUNT, read_conversation
 from bt.personality.system_prompt import RECALL_TURNS, library_note
-from bt.tools.registry import default_context, dispatch_call
+from bt.tools.registry import ToolFailure, default_context, dispatch_call
 from bt.transcript import changes
 from bt.transcript.attachments import MAX_PER_TURN
 from bt.transcript.actions import StaleActions
@@ -34,8 +34,11 @@ router = APIRouter()
 
 VERSION = 2
 MAX_REPLY_CHARS = 1_000_000
-# JSON takes at most six bytes a character; the rest of a frame is short. bt/main.py gives uvicorn this limit.
-MAX_FRAME_BYTES = MAX_REPLY_CHARS * 6 + 4_096
+# The app shortens to these too (Runtime/SavedStep.swift): a refused step would hold up the reply.
+MAX_STEPS = 500
+MAX_STEP_NAME_CHARS = 128
+# JSON takes at most six bytes a character, which makes a step 1 KB; the rest of a frame is short. bt/main.py gives uvicorn this limit.
+MAX_FRAME_BYTES = MAX_REPLY_CHARS * 6 + MAX_STEPS * 1_024 + 4_096
 
 # With every message, whose size the app checked before this was known. The reply's reserve leaves room for it.
 MAX_LIBRARY_CHARS = 12_000
@@ -73,6 +76,14 @@ class Begin(_Frame):
 	fork: ForkFrom | None = None  # send as a new branch, in place of the message after this turn
 
 
+# Something BT did for a reply. A kind this server doesn't know is kept; the app that reads it decides.
+class Step(BaseModel):
+	model_config = ConfigDict(strict=True, extra="forbid")
+	kind: str = Field(min_length=1, max_length=32)
+	name: str = Field(default="", max_length=MAX_STEP_NAME_CHARS)
+	worked: bool | None = None
+
+
 class Finish(_Frame):
 	type: Literal["finish"]
 	turn_id: Id
@@ -80,6 +91,7 @@ class Finish(_Frame):
 	status: Literal["completed", "failed", "interrupted"]
 	text: str = Field(max_length=MAX_REPLY_CHARS)
 	native_ref: Id | None
+	steps: Annotated[list[Step], Field(max_length=MAX_STEPS)] = []
 
 
 class Cancel(_Frame):
@@ -191,10 +203,15 @@ def _answer(store: TranscriptStore, profile_id: str, asked: dict[str, Any]) -> d
 				raise DirectError("invalid", "BT's tools are turned off.")
 			# This runs on a worker thread, which has no loop of its own.
 			text = asyncio.run(dispatch_call(request.tool, json.dumps(request.args), default_context(session_id, "text")))
+			if isinstance(text, ToolFailure):
+				raise DirectError("invalid", text)  # the app shows it as a step that didn't work
 			return _frame("read", turn_id=request.turn_id, text=text)
 		if isinstance(request, Cancel):
 			return _frame("receipt", **asdict(turns.cancel(request.turn_id)))
-		receipt = turns.finish(request.turn_id, request.revision, request.status, request.text, request.native_ref)
+		receipt = turns.finish(
+			request.turn_id, request.revision, request.status, request.text, request.native_ref,
+			tuple(step.model_dump() for step in request.steps),
+		)
 		return _frame("receipt", **asdict(receipt))
 	except ValidationError:
 		return _error("invalid", UNRECOGNIZED, asked)

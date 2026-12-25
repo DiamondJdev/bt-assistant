@@ -28,6 +28,7 @@ class ReplayTransport(Transport):
 		self.die_after_lines = die_after_lines
 		self.writes: list[dict[str, Any]] = []
 		self.tool_results: list[str] = []
+		self.tool_errors: list[bool] = []
 		self.permission_results: list[dict[str, Any]] = []
 		self._out: asyncio.Queue = asyncio.Queue()
 		self._users = asyncio.Semaphore(0)
@@ -108,6 +109,7 @@ class ReplayTransport(Transport):
 				params = {"name": line["name"], "arguments": line.get("arguments", {})}
 				reply = await self._mcp({"jsonrpc": "2.0", "id": number, "method": "tools/call", "params": params})
 				self.tool_results.append(_result_text(reply))
+				self.tool_errors.append(reply.get("response", {}).get("mcp_response", {}).get("result", {}).get("isError", False))
 			else:
 				self._out.put_nowait(line)
 

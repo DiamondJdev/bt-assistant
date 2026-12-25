@@ -442,7 +442,7 @@ public final class DirectTurnCoordinator {
         if var ended = active, !ended.asks.isEmpty { ended.asks = []; show(ended) }
         let steps = active?.steps ?? []
         active = nil
-        turn.result = .init(status: end.status, text: end.text, nativeRef: end.nativeRef)
+        turn.result = .init(status: end.status, text: end.text, nativeRef: end.nativeRef, steps: SavedStep.all(steps))
         // If the disk is full, the copy in memory still gets sent.
         try? keep(turn)
         ownsRecord = false
@@ -758,7 +758,8 @@ public final class DirectTurnCoordinator {
             return (try await receipt(for: reserved.turnID, .cancel(turnID: reserved.turnID)), .closed(sessionID: reserved.sessionID))
         }
         let saved = try await receipt(for: reserved.turnID, .finish(
-            turnID: reserved.turnID, revision: reserved.revision, status: result.status, text: result.text, nativeRef: result.nativeRef
+            turnID: reserved.turnID, revision: reserved.revision, status: result.status, text: result.text, nativeRef: result.nativeRef,
+            steps: result.steps
         ))
         return (saved, .saved(sessionID: reserved.sessionID))
     }

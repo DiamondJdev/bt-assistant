@@ -420,7 +420,8 @@ struct ChatMessages: View {
 
     private func message(_ turn: ChatTurn) -> some View {
         ChatMessageRow {
-            if let steps = chat.pastActivity[turn.id] { ChatActivityView(steps: steps, isThinking: false).padding(.bottom, 8) }
+            let steps = chat.steps(of: turn)
+            if !steps.isEmpty { ChatActivityView(steps: steps, isThinking: false).padding(.bottom, 8) }
             if !turn.files.isEmpty { SentFileRow(files: turn.files, chat: chat) }
             ChatBubble(text: turn.text, isOwner: turn.role == "user", note: chat.deliveryNote(turn.id))
         } actions: { isPointedAt in

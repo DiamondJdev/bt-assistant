@@ -18,7 +18,7 @@ from bt.llm.streaming import completion_kwargs, stream_complete
 from bt.llm.telemetry import CallMetrics, TurnMetrics
 from bt.llm.provider import Conversation, EventStream, Failure, TextDelta, ToolItem, TurnEnd, TurnInput, TurnIO
 from bt.personality.system_prompt import render_system_prompt, with_turn_note
-from bt.tools.registry import ToolContext, dispatch_call, openai_tools
+from bt.tools.registry import ToolContext, ToolFailure, dispatch_call, openai_tools
 
 from pipecat.processors.aggregators.llm_context import LLMContextMessage
 
@@ -92,7 +92,7 @@ async def respond(
 	ctx: ToolContext | None = None,
 	*,
 	on_delta: Callable[[str], Awaitable[None]] | None = None,
-	on_tool: Callable[[str], None] | None = None,
+	on_tool: Callable[[str, bool], None] | None = None,
 	client_tools: list[dict[str, Any]] | None = None,
 	call_client: Callable[[str, str, str], Awaitable[str]] | None = None,
 	telemetry: TurnMetrics | None = None,
@@ -154,7 +154,7 @@ async def respond(
 					if telemetry and active_call:
 						telemetry.tool_elapsed(active_call, (time.monotonic() - started) * 1000, client=name in client_names)
 				if on_tool:
-					on_tool(name)
+					on_tool(name, not isinstance(content, ToolFailure))
 				if telemetry:
 					await telemetry.publish()
 				working.append({"role": "tool", "tool_call_id": call.id, "content": content})
@@ -226,9 +226,9 @@ class OllamaSession:
 			offset += len(text)
 			emitted = True
 
-		def on_tool(name: str) -> None:
+		def on_tool(name: str, worked: bool) -> None:
 			nonlocal item, offset
-			self._events.put(ToolItem(name))
+			self._events.put(ToolItem(name, worked))
 			item, offset = item + 1, 0
 
 		try:

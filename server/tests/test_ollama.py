@@ -217,7 +217,7 @@ def test_session_turns_the_loop_into_provider_events(monkeypatch):
     async def respond(messages, note, ctx=None, *, on_delta, on_tool, **kw):
         await on_delta('Hel')
         await on_delta('lo')
-        on_tool('memory_search')
+        on_tool('memory_search', False)
         await on_delta('Done')
         return None
 
@@ -235,7 +235,7 @@ def test_session_turns_the_loop_into_provider_events(monkeypatch):
                 return events
 
     assert asyncio.run(run(respond)) == [
-        TextDelta('m0', 0, 'Hel'), TextDelta('m0', 3, 'lo'), ToolItem('memory_search'),
+        TextDelta('m0', 0, 'Hel'), TextDelta('m0', 3, 'lo'), ToolItem('memory_search', False),
         TextDelta('m1', 0, '\n\n'), TextDelta('m1', 2, 'Done'), TurnEnd('completed'),
     ]
     failed = asyncio.run(run(failing))[-1]
@@ -271,6 +271,7 @@ def test_session_drives_the_real_loop_and_reports_tools(monkeypatch):
         return result, seen
 
     result, seen = asyncio.run(go())
+    assert result.steps == ({'kind': 'tool', 'name': 'memory_search', 'worked': True},)
     assert result.tools_used == ('memory_search',)
     assert seen == ['Let me look.', '\n\n', 'Found it.']
     assert result.text == 'Let me look.\n\nFound it.'

@@ -13,7 +13,7 @@ struct ChatActivityView: View {
             DisclosureGroup(isExpanded: $isOpen) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
-                        if case .reasoning(_, let text) = step {
+                        if case .reasoning(_, let text) = step, !text.isEmpty {
                             Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         } else {
                             Text(ChatText.step(step)).foregroundStyle(.mac11(step.isProblem ? .warn : .suggest))

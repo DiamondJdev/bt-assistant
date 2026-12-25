@@ -2,8 +2,10 @@ import asyncio
 
 import pytest
 
-from bt.llm.provider import Conversation, Failure, TextDelta, ToolItem, TurnEnd, TurnFailed, TurnInput, TurnIO
-from bt.llm.turns import TurnResult, run_turn
+from bt.llm.provider import (
+    Compacted, Conversation, Declined, Failure, FileStep, Reasoning, TextDelta, ToolItem, TurnEnd, TurnFailed, TurnInput, TurnIO,
+)
+from bt.llm.turns import run_turn
 from fakes.provider import FakeProvider
 
 
@@ -32,7 +34,21 @@ def test_run_turn_streams_text_and_returns_the_result():
     _, go = _run([[TextDelta('m1', 0, 'Hel'), TextDelta('m1', 3, 'lo'), ToolItem('memory_search'), TurnEnd('completed')]], collect)
     result = asyncio.run(go())
     assert seen == ['Hel', 'lo']
-    assert result == TurnResult('Hello', 'fake', ('memory_search',))
+    assert (result.text, result.compute, result.tools_used) == ('Hello', 'fake', ('memory_search',))
+
+
+def test_run_turn_lists_the_steps_without_what_they_held():
+    _, go = _run([[
+        Reasoning('r1', 'private '), Reasoning('r1', 'thought'), ToolItem('memory_search', call='c1'), ToolItem('load_skill', True),
+        ToolItem('memory_search', False, 'c1'), Declined('command'), FileStep('edit', True, 'f1'), Compacted(), Reasoning('r2', 'more'),
+        TextDelta('m1', 0, 'Hi'), TurnEnd('completed'),
+    ]])
+    result = asyncio.run(go())
+    assert [(s['kind'], s['name'], s['worked']) for s in result.steps] == [
+        ('reasoning', '', None), ('tool', 'memory_search', False), ('tool', 'load_skill', True), ('declined', 'command', None),
+        ('file', 'edit', True), ('compacted', '', None), ('reasoning', '', None),
+    ]
+    assert result.tools_used == ('memory_search', 'load_skill')
 
 
 def test_reply_joins_the_text_of_every_item():

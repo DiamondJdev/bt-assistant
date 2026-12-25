@@ -12,6 +12,7 @@ from bt import config
 from bt.companion import direct, tools
 from bt.llm.codex import CodexProvider
 from bt.llm.codex_rpc import AppServer
+from bt.tools.registry import ToolFailure
 from fakes.codex_replay import read_log, sent, use_fixture
 from test_companion_direct import Claude, asked, claude_lines, codex_lines, root, sync  # noqa: F401
 
@@ -100,6 +101,19 @@ async def test_the_model_reads_a_refusal_from_the_app(run, selected):
     app = App({'ok': False, 'content': 'BT may not use that.'})
     _, read, _ = await run(selected, app)
     assert read == [f'{READ} failed: BT may not use that.']
+
+
+@pytest.mark.parametrize('reply', [{'ok': False, 'content': 'No.'}, {'ok': True, 'content': 3}, None])
+@sync
+async def test_every_failed_call_is_a_failure_to_the_provider(monkeypatch, reply):
+    monkeypatch.setattr(tools, 'CALL_SECONDS', 0.01)
+    app = App(reply)
+    if reply is None:
+        app.reply = None  # never answers
+    turn = tools.TurnTools('t1', (), app.send)
+    assert isinstance(await turn.call('c1', READ, '{}'), ToolFailure)
+    turn.close()
+    assert isinstance(await turn.call('c2', READ, '{}'), ToolFailure)
 
 
 # The replay calls the tool server without asking can_use_tool, as a CLI that skipped the prompt would.

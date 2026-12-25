@@ -219,7 +219,44 @@ async def test_tool_replay_runs_the_registry_tool(tmp_path):
 		await session.close()
 	assert 'The Pilot likes coffee black.' in transport.tool_results[0]
 	assert result.tools_used == ('memory_search',)
+	assert [s['worked'] for s in result.steps] == [True]
 	assert ctx.used == ['memory_search']
+
+
+@sync
+async def test_a_tool_that_fails_says_so_to_claude(monkeypatch, tmp_path):
+	ctx = context(tmp_path)
+
+	async def broken(*args, **kwargs):
+		raise OSError('disk')
+
+	monkeypatch.setattr('bt.tools.registry.call_tool', broken)
+	transport = ReplayTransport(FIXTURES / 'tool.ndjson')
+	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', ctx), None)
+	try:
+		await run_turn(session, 'claude', TurnInput('Search', 'note', []), TurnIO(), None)
+	finally:
+		await session.close()
+	assert transport.tool_errors == [True]
+
+
+@sync
+async def test_a_failed_tool_result_marks_its_step(tmp_path):
+	def content(role, block):
+		return {'type': role, 'parent_tool_use_id': None, 'session_id': SESSION, 'uuid': 'u', 'message': {
+			'model': 'm', 'id': 'msg_1', 'role': role, 'content': [block]}}
+
+	fixture = write_fixture(tmp_path / 'failed.ndjson', [
+		INIT, content('assistant', {'type': 'tool_use', 'id': 't1', 'name': 'mcp__bt__memory_search', 'input': {}}),
+		content('user', {'type': 'tool_result', 'tool_use_id': 't1', 'content': 'private words', 'is_error': True}),
+		*stream_text('Done.', 'msg_2'), result(),
+	])
+	session = await ClaudeProvider(lambda: ReplayTransport(fixture)).open_session(Conversation('s1', None), None)
+	try:
+		ended = await run_turn(session, 'claude', TurnInput('Check', 'note', []), TurnIO(), None)
+	finally:
+		await session.close()
+	assert ended.steps == ({'kind': 'tool', 'name': 'memory_search', 'worked': False},)
 
 
 @sync

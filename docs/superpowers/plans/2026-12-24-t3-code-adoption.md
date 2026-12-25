@@ -1,6 +1,6 @@
 # Adopting T3 Code's ideas
 
-**Status:** The owner approved the list on December 24, 2026. Steps 1 and 2 are built; the rest isn't started. The owner settled the scheduler's [open questions](#6-scheduler) the same day.
+**Status:** The owner approved the list on December 24, 2026. Steps 1 to 3 are built; the rest isn't started. The owner settled the scheduler's [open questions](#6-scheduler) the same day.
 
 **Goal:** Bring over the parts of [T3 Code](https://github.com/pingdotgg/t3code) that BT lacks. This plan comes from a review of T3 Code at `0401315` and BT at `7b112e0`.
 
@@ -50,12 +50,16 @@ Older chats and messages load by asking for a longer list, up to a `limit`, inst
 
 ## 3. Saved steps
 
-The list of what BT did disappears once a reply is saved, because the server doesn't store it ([placeholders](../../PLACEHOLDERS.md)).
+Before this step, the list of what BT did under a reply lasted only until the app restarted, because the server didn't store it.
 
-- [ ] Add steps to the `finish` frame and store them with the reply. Keep each step's kind, tool name and result, and leave out arguments, file contents and command text.
-- [ ] Store the same for replies that run on the server.
-- [ ] Return them with `/history` and show them under old replies the way new ones look.
-- [ ] Test an app that sends no steps, a repeated `finish`, a failed step and an unknown kind.
+The owner decided that a saved thinking step says only that BT thought, without the summary's text, because a summary can quote a file or command. The text shows until the app restarts.
+
+Steps describe a reply and don't decide whether it's saved. A repeated `finish` with different steps gets the same receipt, and the first steps stay. The server keeps a kind it doesn't know, and the app leaves it out of the list. Only completed replies have steps.
+
+- [x] Add steps to the `finish` frame and store them with the reply. Keep each step's kind, tool name and result, and leave out arguments, file contents and command text.
+- [x] Store the same for replies that run on the server. BT's tools now tell the provider when they fail; before, a failure looked like any other answer.
+- [x] Return them with `/history` and show them under old replies the way new ones look.
+- [x] Test an app that sends no steps, a repeated `finish`, a failed step and an unknown kind.
 
 ## 4. Model support as data
 

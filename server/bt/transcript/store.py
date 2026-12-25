@@ -5,6 +5,7 @@ Every turn's text, input mode, and processing info gets digested here
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -55,7 +56,8 @@ CREATE TABLE IF NOT EXISTS turns (
 	input_mode TEXT,             -- 'voice_wake' | 'voice_ptt' | 'text' (user turns)
 	compute TEXT,                -- 'claude' | 'ollama' | 'openai' (bt turns)
 	context TEXT,                -- app context sent with a user turn; a record, never replayed
-	branch_id TEXT NOT NULL DEFAULT 'main'
+	branch_id TEXT NOT NULL DEFAULT 'main',
+	steps TEXT                   -- what BT did for a reply, as JSON: kinds, tool names and results, nothing they held
 );
 
 CREATE INDEX IF NOT EXISTS idx_turns_session ON turns(session_id, ts);
@@ -137,6 +139,7 @@ class Turn:
 	context: str | None = None
 	branch_id: str = MAIN_BRANCH
 	attachments: tuple[dict[str, Any], ...] = ()  # filled in when read; begin claims them
+	steps: tuple[dict[str, Any], ...] = ()  # each with its kind, name and whether it worked
 
 
 @dataclass
@@ -183,7 +186,7 @@ class TranscriptStore:
 		self._conn.execute("PRAGMA foreign_keys=ON")
 		self._conn.execute("PRAGMA journal_mode=WAL")
 		self._conn.executescript(SCHEMA + branches.SCHEMA + pitches.SCHEMA + job_table.SCHEMA + attachments.SCHEMA)
-		self._add_columns("turns", context="TEXT")
+		self._add_columns("turns", context="TEXT", steps="TEXT")
 		self._add_columns("actions", job_id="TEXT")
 		self._migrate_providers()
 		self._migrate_branches()
@@ -328,6 +331,7 @@ class TranscriptStore:
 		input_mode: str | None = None,
 		compute: str | None = None,
 		context: str | None = None,
+		steps: tuple[dict[str, Any], ...] = (),
 	) -> Turn:
 		"""Add a turn to the active branch."""
 		with self.transaction() as conn:
@@ -341,6 +345,7 @@ class TranscriptStore:
 				compute=compute,
 				context=context,
 				branch_id=branches.active(conn, session_id),
+				steps=steps,
 			)
 			self.insert_turn(turn)
 		return turn
@@ -349,12 +354,13 @@ class TranscriptStore:
 	def insert_turn(self, turn: Turn) -> None:
 		self._conn.execute(
 			f"""INSERT INTO turns ({self._TURN_COLUMNS})
-					VALUES (:id, :session_id, :ts, :role, :text, :input_mode, :compute, :context, :branch_id)""", asdict(turn),
+					VALUES (:id, :session_id, :ts, :role, :text, :input_mode, :compute, :context, :branch_id, :steps)""",
+			asdict(turn) | {"steps": json.dumps(turn.steps) if turn.steps else None},
 		)
 		count = branches.revision(self._conn, turn.session_id, turn.branch_id)
 		changes.record(self._conn, "branch", changes.branch_key(turn.session_id, turn.branch_id), count)
 
-	_TURN_COLUMNS = "id, session_id, ts, role, text, input_mode, compute, context, branch_id"
+	_TURN_COLUMNS = "id, session_id, ts, role, text, input_mode, compute, context, branch_id, steps"
 
 	# Turns on a branch's path that match `where`, oldest first. Call under the lock.
 	def _on_path(self, session_id: str, branch_id: str, where: str, **values: int) -> list[Turn]:
@@ -363,7 +369,7 @@ class TranscriptStore:
 			{"session": session_id, "branch": branch_id, **values},
 		).fetchall()
 		files = attachments.of_turns(self._conn, [row[0] for row in rows if row[3] == "user"])
-		return [Turn(*row, files.get(row[0], ())) for row in rows]
+		return [Turn(*row[:-1], files.get(row[0], ()), tuple(json.loads(row[-1] or "[]"))) for row in rows]
 
 	# Everything below reads the active branch unless branch_id names another. It can't move while a conversation is leased.
 

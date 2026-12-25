@@ -17,6 +17,8 @@ final class FakeHub {
     /// Files that are ready, and the ones each message has.
     var uploads: [String: ChatFile] = [:]
     var turnFiles: [String: [ChatFile]] = [:]
+    /// The steps each reply was finished with.
+    var turnSteps: [String: JSONValue] = [:]
     var received: [String] = []
     var isUp = true
     /// Acts on the next request of this type, then loses the connection instead of answering.
@@ -67,7 +69,8 @@ final class FakeHub {
             let id = turnID(key, index)
             return ChatTurn(
                 id: id, ts: 1, role: turn.role, text: turn.text, compute: turn.role == "bt" ? "claude" : nil,
-                branchID: branch(String(id[..<id.lastIndex(of: "-")!])), alternatives: others.isEmpty ? [] : [origin] + others, attachments: turnFiles[id] ?? []
+                branchID: branch(String(id[..<id.lastIndex(of: "-")!])), alternatives: others.isEmpty ? [] : [origin] + others, attachments: turnFiles[id] ?? [],
+                steps: turnSteps[id].flatMap { try? JSONDecoder().decode([SavedStep].self, from: JSONEncoder().encode($0)) }
             )
         }
     }
@@ -170,7 +173,10 @@ final class FakeHub {
             if type == "finish" {
                 guard asked["revision"] == .number(Double(row.revision)) else { return error("conflict") }
                 (row.state, row.reply, row.ref) = (string("status"), string("text"), ref)
-                if row.state == "completed" { history[row.key]!.append(("bt", row.reply!)) }
+                if row.state == "completed" {
+                    history[row.key]!.append(("bt", row.reply!))
+                    turnSteps[turnID(row.key, history[row.key]!.count - 1)] = asked["steps"]
+                }
             } else { row.state = "cancelled" }
             row.final = history[row.key]!.count
             rows[id] = row
@@ -421,7 +427,10 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
             ),
             "read": .read(turnID: "turn-3", at: 1, count: 1, textOffset: 0), "status of a branch": .sessionStatus(sessionID: "session-1", branchID: "main"),
             "begin a new conversation": .begin(sessionID: "", branchID: "main", requestID: "req-1", revision: 0, provider: "claude", text: "Hello"),
-            "finish": .finish(turnID: "turn-1", revision: 1, status: "completed", text: "Hi there", nativeRef: "native-1"),
+            "finish": .finish(
+                turnID: "turn-1", revision: 1, status: "completed", text: "Hi there", nativeRef: "native-1",
+                steps: [SavedStep(kind: "reasoning"), SavedStep(kind: "tool", name: "memory_search", worked: false)]
+            ),
             "cancel": .cancel(turnID: "turn-2"), "status of a request": .requestStatus(requestID: "req-1"),
             "status of a conversation": .sessionStatus(sessionID: "session-1"),
             "first sync": .sync(epoch: "", after: 0), "status of a command": .commandStatus(requestID: "cmd-1"),
@@ -461,6 +470,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         // Finish needs the key even without a reference, and whole numbers must not gain a decimal point.
         let sent = String(decoding: try JSONEncoder().encode(DirectRequest.finish(turnID: "t", revision: 3, status: "failed", text: "", nativeRef: nil).json), as: UTF8.self)
         #expect(sent.contains(#""native_ref":null"#) && sent.contains(#""revision":3"#) && !sent.contains("3.0"))
+        #expect(!sent.contains("steps"))  // a server from before steps would refuse the reply
     }
 
     @Test func aTurnIsReservedRunAndSavedOnce() async throws {
@@ -810,6 +820,42 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         #expect(try await second.send(sessionID: "s-1", revision: 1, choice: setup.claude, text: "Again").status == "completed")
         #expect(hub.rows["turn-1"]?.state == "cancelled")
         sending.cancel()
+    }
+
+    @Test func stepsOutliveACrashBeforeTheReplyIsSaved() async throws {
+        let first = try await setup.connected()
+        provider.scripts = [[
+            RuntimeFrame(.activity, id: "t", body: ["step": "reasoning", "item": "a", "text": "private thought"]),
+            RuntimeFrame(.activity, id: "t", body: ["step": "file", "kind": "command", "worked": false, "call": "c1"]), FakeRuntime.ended(),
+        ]]
+        hub.dropRequest = "finish"
+        hub.isUp = false
+        _ = try await first.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        first.use(server: nil)
+        let steps = [SavedStep(kind: "reasoning"), SavedStep(kind: "file", name: "command", worked: false)]
+        #expect(setup.pending?.result?.steps == steps)
+        let file = setup.root.appendingPathComponent("BT Dev/direct/pending-turn.json")
+        #expect(try !String(contentsOf: file, encoding: .utf8).contains("private thought"))
+        hub.isUp = true
+        _ = try await setup.connected()
+        try await eventually { setup.pending == nil }
+        #expect(hub.turns("s-1").last?.steps == steps)
+    }
+
+    @Test func aResultFromBeforeStepsStillDecodes() throws {
+        let old = Data(#"{"status":"completed","text":"Hello!"}"#.utf8)
+        #expect(try JSONDecoder().decode(PendingTurn.Result.self, from: old) == .init(status: "completed", text: "Hello!", nativeRef: nil))
+    }
+
+    @Test func savedStepsStayWithinWhatTheServerTakes() {
+        #expect(SavedStep.all([]) == nil)
+        let long = SavedStep.all([.declined(String(repeating: "🙂", count: 200))] + Array(repeating: .compacted, count: 600))
+        #expect(long?.count == 500 && long?.first?.name?.unicodeScalars.count == 128)
+        let steps: [ActivityStep] = [
+            .tool(id: "", name: "x", worked: nil), .tool(id: "", name: "x", worked: true), .declined("command"),
+            .file(id: "", kind: "edit", worked: false), .refused(kind: "command"), .compacted, .reasoning(item: "", text: ""),
+        ]
+        #expect(SavedStep.all(steps)?.compactMap(\.step) == steps)
     }
 
     @Test func anUnreadableRecordBlocksInsteadOfVanishing() async throws {
