@@ -121,6 +121,11 @@ extension ChatModel: PicksModel {
     /// The model for the next message, and for new conversations from now on.
     func pick(_ choice: ModelChoice) {
         picked = choice.provider
+        keep(choice)
+    }
+
+    /// For new conversations only.
+    func keep(_ choice: ModelChoice) {
         selection.provider = choice.provider
         selection.models[choice.provider] = choice
         selection.save(defaults)
@@ -172,7 +177,7 @@ extension ChatModel: PicksModel {
     var choice: ModelChoice? { choice(from: answering) }
 
     /// What `key` would be asked for.
-    private func choice(from key: String) -> ModelChoice? {
+    func choice(from key: String) -> ModelChoice? {
         let kept = selection.models[key]
         guard let models = models(of: key).value else { return kept }
         guard let kept, let model = models.named(kept.model) else {
@@ -236,6 +241,21 @@ extension ChatModel: PicksModel {
         choose(offer.to)
         await send(offer.text, files: offer.files)
     }
+}
+
+/// The picks for the conversation Home's message starts, whichever one is open in Chat.
+@MainActor
+final class HomePicks: PicksModel {
+    private let chat: ChatModel
+    let contextUse: ContextUse? = nil
+
+    init(chat: ChatModel) { self.chat = chat }
+
+    var answering: String { chat.selection.provider.flatMap { ChatModel.directProviders.contains($0) ? $0 : nil } ?? "claude" }
+    var choice: ModelChoice? { chat.choice(from: answering) }
+    func pick(_ choice: ModelChoice) { chat.keep(choice) }
+    func pick(model id: String, of provider: String) { chat.keep(chat.chosen(id, of: provider, effort: choice?.effort)) }
+    func problem(of provider: String) -> String? { nil }
 }
 
 /// A row of the model picker.

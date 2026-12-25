@@ -81,8 +81,8 @@ struct Mac11PillStyle: ButtonStyle {
             configuration.label
                 .mac11(.body, semibold: true)
                 .foregroundStyle(.mac11(selected || hovering ? .ink : .muted))
-                .padding(.horizontal, 12)
-                .frame(minHeight: 32)
+                .padding(.horizontal, 13)
+                .frame(minHeight: 31)
                 .background(selected ? .mac11(.raise) : .clear, in: shape)
                 .contentShape(shape)
                 .contentShape(.focusEffect, shape)

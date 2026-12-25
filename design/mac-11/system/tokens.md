@@ -1,6 +1,6 @@
 # BT Mac 11 tokens and components
 
-`tokens.css` holds the values and `design-system.html` draws every component from them. When a screen mockup disagrees with this file, this file wins: the mockups were built before the values were consolidated.
+`tokens.css` holds the values and `design-system.html` draws every component from them. When a screen mockup disagrees with this file, this file wins: the mockups were built before the values were consolidated. Home is the exception: its mockups win.
 
 ## Color
 

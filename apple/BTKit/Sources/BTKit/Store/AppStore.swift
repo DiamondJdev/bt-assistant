@@ -241,13 +241,18 @@ public final class AppStore {
     /// Starts focus from a calendar block, pre-filled with its task and plan.
     public func startFocus(from event: CalendarEvent) {
         let minutes = event.focusPlan.flatMap(Self.sessionMinutes) ?? ActiveFocusSession.focusLength / 60
-        focus = ActiveFocusSession(
-            taskTitle: event.title, projectID: event.linkedProjectID, number: 1,
-            plannedCount: max(1, Int(event.duration) / (minutes * 60)),
-            plannedSeconds: minutes * 60, startedAt: now
+        startFocus(
+            on: event.title, projectID: event.linkedProjectID, seconds: minutes * 60,
+            plannedCount: max(1, Int(event.duration) / (minutes * 60))
         )
+    }
+
+    /// Starts focus on a task, for as long as a work phase lasts unless `seconds` says otherwise.
+    func startFocus(on title: String, projectID: String?, seconds: Int? = nil, plannedCount: Int = 4) {
+        let seconds = seconds ?? pomodoro.map { Int($0.durations.work) } ?? ActiveFocusSession.focusLength
+        focus = ActiveFocusSession(taskTitle: title, projectID: projectID, plannedCount: plannedCount, plannedSeconds: seconds, startedAt: now)
         if let pomodoro {
-            pomodoro.startWork(length: Double(minutes * 60), label: event.title)
+            pomodoro.startWork(length: Double(seconds), label: title)
             syncFocus()
         }
         route = .focus

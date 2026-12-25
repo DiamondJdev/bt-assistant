@@ -270,8 +270,9 @@ import Testing
     }
 
     @Test func theCountOnHomeNeverPassesOffUnknownAsClear() {
-        #expect(InboxText.home(.available(0)).title == "Inbox is clear")
+        let clear = InboxText.home(.available(0))
+        #expect(clear.number == "0" && clear.detail == "Nothing needs you.")
         #expect(InboxText.home(.available(2)).number == "2" && InboxText.home(.stale(2)).detail != nil)
-        for unknown in [SourceState<Int>.stale(0), .unavailable("Why."), .loading] { #expect(InboxText.home(unknown).title != "Inbox is clear") }
+        for unknown in [SourceState<Int>.stale(0), .unavailable("Why."), .loading] { #expect(InboxText.home(unknown).number == nil && InboxText.home(unknown).detail != clear.detail) }
     }
 }

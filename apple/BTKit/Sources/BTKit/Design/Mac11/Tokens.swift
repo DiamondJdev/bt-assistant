@@ -85,14 +85,15 @@ public enum Mac11 {
         static let opticalSize = 0x6F70_737A  // opsz
     }
 
+    static func ctFont(_ role: TypeRole, weight: Double, size: CGFloat) -> CTFont {
+        ctFont(weight: weight, width: role.isNumeral ? 75 : 100, opticalSize: role.isNumeral ? 96 : nil, size: size)
+    }
+
     /// The bundled variable font with every axis set. Its default instance is 96pt ExtraBold, so
     /// a plain lookup by name can't be trusted to give body text, and `Font.custom` can't set axes.
-    static func ctFont(_ role: TypeRole, weight: Double, size: CGFloat) -> CTFont {
-        let axes: [Int: Double] = [
-            Axis.weight: weight,
-            Axis.width: role.isNumeral ? 75 : 100,
-            Axis.opticalSize: role.isNumeral ? 96 : min(96, max(12, size)),
-        ]
+    /// Without an optical size it follows `size`, as in a browser.
+    static func ctFont(weight: Double, width: Double, opticalSize: Double?, size: CGFloat) -> CTFont {
+        let axes: [Int: Double] = [Axis.weight: weight, Axis.width: width, Axis.opticalSize: opticalSize ?? min(96, max(12, size))]
         let descriptor = CTFontDescriptorCreateWithAttributes([
             kCTFontFamilyNameAttribute: BTFont.bricolage, kCTFontVariationAttribute: axes,
         ] as CFDictionary)
@@ -107,6 +108,11 @@ public enum Mac11 {
     @MainActor static func font(_ role: TypeRole, weight: Double, size: CGFloat) -> Font {
         BTFont.register()
         return Font(ctFont(role, weight: weight, size: size)).monospacedDigit()
+    }
+
+    @MainActor static func font(weight: Double, width: Double, opticalSize: Double?, size: CGFloat) -> Font {
+        BTFont.register()
+        return Font(ctFont(weight: weight, width: width, opticalSize: opticalSize, size: size)).monospacedDigit()
     }
 
     /// Controls take 150ms, popovers and sheets 200ms, and nothing moves under Reduce Motion.
