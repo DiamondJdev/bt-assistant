@@ -288,7 +288,8 @@ struct CodexSignInTests {
         // The Settings scene removes its view on close; a bare NSWindow keeps it.
         window.contentView = nil
         window.close()
-        // A slow Mac can get one check in before this.
+        // A check that began before the close can still be on its way.
+        try await Task.sleep(for: .milliseconds(100))
         let calls = api.providerCalls
         try await Task.sleep(for: .seconds(3))
         #expect(api.providerCalls == calls)

@@ -170,7 +170,8 @@ struct RefreshAfterReset: ViewModifier {
         // More than one check, for a server clock behind this one or a network still down after sleep.
         for delay in [max(wait, 0) + 1, 5, 30, 60] {
             // A new reset time, or closing Settings, cancels this.
-            guard (try? await Task.sleep(for: .seconds(delay))) != nil else { return }
+            // On a busy Mac the wait can be over before this hears of the cancel, so that's checked too.
+            guard (try? await Task.sleep(for: .seconds(delay))) != nil, !Task.isCancelled else { return }
             // Its own task, so the first call's new reset time can't cancel the second.
             await Task { await refresh() }.value
         }
