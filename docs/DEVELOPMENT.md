@@ -150,10 +150,12 @@ Both commands run the real `claude` CLI on your plan, so run them by hand and ne
 
 ```sh
 uv run python scripts/smoke_provider.py claude   # or: ollama
-uv run python scripts/record_claude_fixture.py OUT.ndjson "prompt" ["prompt" ...]
+BT_CLAUDE_MODEL=haiku PYTHONPATH=. uv run python scripts/record_claude_fixture.py --out tests/fixtures/claude/text.ndjson --scenario text
 ```
 
-The smoke script uses a temporary database, sends one short prompt, and prints the provider status, reply, elapsed time and tools used. It exits 0 after a completed turn. The recorder writes a scrubbed replay fixture for `tests/test_claude.py`; read the output before committing it.
+The smoke script uses a temporary database, sends one short prompt, and prints the provider status, reply, elapsed time and tools used. It exits 0 after a completed turn. The recorder's scenarios are `text`, `tool`, `approval_declined`, `interrupt`, `crash_mid_turn` and `resume`. It removes paths and account details; read the output, and run the check under [Codex provider checks](#codex-provider-checks) on `tests/fixtures/claude/`, before committing it. `usage_limit` is written by hand.
+
+`tests/test_provider_contract.py` plays the same scenarios for Claude and Codex and expects the same behavior from both. A new provider has to pass it too.
 
 Temporary chat runs only on Claude versions that passed `scripts/audit_temporary_chat.py`. After a Claude update, [run the audit](research/mac-11/temporary-chat-audit.md#allowing-a-new-claude-version) before allowing the new version.
 

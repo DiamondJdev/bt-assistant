@@ -73,9 +73,9 @@ Steps describe a reply and don't decide whether it's saved. A repeated `finish` 
 
 Claude and Codex have separate tests, and only the companion's run the same cases over both.
 
-- [ ] Write one set of cases that both providers must pass: text, a tool call, a declined approval, an interrupt, a crash in the middle, a resume and a usage limit.
-- [ ] Record the Claude fixtures that are missing: a declined approval, an interrupt, a crash and a resume. Scrub them before committing.
-- [ ] Remove the older tests that the shared cases replace.
+- [x] Write one set of cases that both providers must pass: text, a tool call, a declined approval, an interrupt, a crash in the middle, a resume and a usage limit.
+- [x] Record the Claude fixtures that are missing: a declined approval, an interrupt, a crash and a resume. Scrub them before committing.
+- [x] Remove the older tests that the shared cases replace.
 
 ## 6. Scheduler
 

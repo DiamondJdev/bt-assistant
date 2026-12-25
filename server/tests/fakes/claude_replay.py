@@ -5,6 +5,9 @@ Fixture lines are what the CLI wrote to the SDK, plus directives:
   {"replay": "end_turn"}                                     wait for the next user message
   {"replay": "wait_interrupt"}                               wait until the SDK sends an interrupt
   {"replay": "can_use_tool", "tool_name": ..., "input": {...}} ask the SDK's can_use_tool callback
+  {"replay": "exit", "code": C}                              the process ends (a crash)
+  {"replay": "reconnect"}                                    BT closed the session and opened the next one
+A transport plays one connection: number `connection` of those that "reconnect" separates.
 """
 
 import asyncio
@@ -13,7 +16,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-from claude_agent_sdk import CLIConnectionError, Transport
+from claude_agent_sdk import CLIConnectionError, ProcessError, Transport
 
 _CLOSED = object()
 _MCP_INIT = {
@@ -22,9 +25,17 @@ _MCP_INIT = {
 
 
 class ReplayTransport(Transport):
-	def __init__(self, path: str | Path, die_after_lines: int | None = None, answers: dict[str, Any] | None = None):
+	def __init__(
+		self, path: str | Path, die_after_lines: int | None = None, answers: dict[str, Any] | None = None, connection: int = 0,
+	):
 		self._answers = answers or {}  # to control requests, by subtype
-		self._lines = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+		connections: list[list[dict[str, Any]]] = [[]]
+		for line in map(json.loads, filter(str.strip, Path(path).read_text().splitlines())):
+			if line.get("replay") == "reconnect":
+				connections.append([])
+			else:
+				connections[-1].append(line)
+		self._lines = connections[connection]
 		self.die_after_lines = die_after_lines
 		self.writes: list[dict[str, Any]] = []
 		self.tool_results: list[str] = []
@@ -94,11 +105,14 @@ class ReplayTransport(Transport):
 				await self._users.acquire()
 			elif directive == "wait_interrupt":
 				await self._interrupted.wait()
+			elif directive == "exit":
+				self._out.put_nowait(ProcessError("replay ended", exit_code=line["code"]))
+				return
 			elif directive == "can_use_tool":
 				reply = await self._control({
 					"subtype": "can_use_tool", "tool_name": line["tool_name"], "input": line.get("input", {}),
 					"permission_suggestions": line.get("suggestions"),
-					"tool_use_id": f"toolu_replay_{number}",
+					"tool_use_id": line.get("tool_use_id", f"toolu_replay_{number}"),
 				})
 				self.permission_results.append(reply.get("response", {}))
 			elif directive == "call_tool":
