@@ -227,7 +227,7 @@ private struct ChatSideList: View {
 
     private var deletionNote: String {
         let count = chat.direct?.deletions.waiting.count ?? 0
-        return count == 0 ? "" : " \(count == 1 ? "A chat you deleted goes" : "\(count) chats you deleted go") from it too when it's back."
+        return count == 0 ? "" : " \(count == 1 ? "The chat" : "The \(count) chats") you deleted will be removed there once it's back."
     }
 
     private func temporaryRow(_ temporary: TemporaryChat) -> some View {
