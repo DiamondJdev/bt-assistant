@@ -39,6 +39,7 @@ extension InboxModel {
     /// Oldest first.
     var jobs: [InboxJob] {
         direct.changes.cache.entries.filter { $0.kind == "job" && !$0.deleted }.compactMap(InboxJob.init)
+            .filter { !direct.deletions.hides($0.sessionID) }
             .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 

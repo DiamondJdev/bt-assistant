@@ -43,6 +43,9 @@ final class ChatPermissions {
         keep(Kept(access: access, ran: kept[sessionID]?.ran ?? [:]), in: sessionID)
     }
 
+    /// After the chat was deleted.
+    func forget(_ sessionID: String) { keep(Kept(), in: sessionID) }
+
     /// Where a provider's own copy of the conversation is. Claude keeps it by folder.
     func ran(in sessionID: String, by provider: String) -> FileAccess? { kept[sessionID]?.ran[provider] }
 

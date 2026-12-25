@@ -109,7 +109,7 @@ public final class InboxModel {
         let entries = direct.changes.cache.entries.filter { !$0.deleted }
         let actions = Dictionary(grouping: entries.filter { $0.kind == "action" }.compactMap(InboxAction.init), by: \.pitchID)
         let lengths = entries.filter { $0.kind == "branch" }.reduce(into: [String: Int]()) { $0[$1.id] = $1.revision }
-        return entries.filter { $0.kind == "pitch" }
+        return entries.filter { $0.kind == "pitch" && !direct.deletions.hides($0.id) }
             .compactMap { InboxPitch($0, actions: actions[$0.id] ?? [], length: lengths["\($0.id)/\(DirectRequest.mainBranch)"] ?? 1) }
             .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }

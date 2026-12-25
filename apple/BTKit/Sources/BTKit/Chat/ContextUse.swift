@@ -49,6 +49,12 @@ struct ContextReadings: Codable, Equatable {
         return new
     }
 
+    func removing(session: String) -> Self {
+        var new = self
+        new.kept = kept.filter { !$0.key.hasPrefix("\(session)#") }
+        return new
+    }
+
     /// What `choice` would start from. Nil when its provider has no copy here, or nobody has said how much the model holds.
     func use(for choice: ModelChoice, in session: String, _ branch: String) -> ContextUse? {
         guard let reading = kept[Self.key(session, branch, choice.provider)],

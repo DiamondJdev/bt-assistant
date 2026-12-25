@@ -99,3 +99,20 @@ extension ChatModel {
         await reloadHistory()
     }
 }
+
+extension ChatModel {
+    var currentSummary: ChatSessionSummary? { (sessions + [found].compactMap(\.self)).first { $0.id == selectedSessionID } }
+
+    public func select(_ id: String?) async { await open(id, branch: nil) }
+
+    /// Shows another version of this conversation. Only sending on it makes it the one other devices continue.
+    public func show(branch: String) async { await open(selectedSessionID, branch: branch) }
+
+    /// What BT did for a finished reply.
+    func steps(of turn: ChatTurn) -> [ActivityStep] { pastActivity[turn.id] ?? turn.steps?.compactMap(\.step) ?? [] }
+
+    func readLibrary() async throws -> ServerLibrary {
+        guard let endpoints else { throw URLError(.badURL) }
+        return try await makeAPI(endpoints).library()
+    }
+}

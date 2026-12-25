@@ -1,5 +1,19 @@
 import Foundation
 
+/// Who answers a turn, exactly as it was picked.
+public struct ModelChoice: Codable, Equatable, Sendable {
+    public let provider: String
+    public let model: String
+    /// Nil for the model's own default.
+    public let effort: String?
+
+    public init(provider: String, model: String, effort: String? = nil) {
+        self.provider = provider
+        self.model = model
+        self.effort = effort
+    }
+}
+
 /// One model a runtime on this Mac offers. Nil fields are ones the provider didn't report.
 public struct RuntimeModel: Decodable, Equatable, Sendable {
     public let id: String

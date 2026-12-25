@@ -273,6 +273,8 @@ final class FakeRuntime: DirectRuntime {
     var bodies: [[String: JSONValue]] = []
     var scripts: [[RuntimeFrame]] = []
     var hold = false, crash = false
+    /// An interrupted turn goes on until `finish`.
+    var stopsSlowly = false
     var ready = true
     var limited = false
     var signedOut: Set<String> = []
@@ -329,6 +331,7 @@ final class FakeRuntime: DirectRuntime {
 
     func interrupt(id: String) async {
         interrupts += 1
+        guard !stopsSlowly else { return }
         finish(Self.ended(["status": "interrupted", "text": "Hel"]))
     }
     func answerTool(id: String, ok: Bool, content: String) async { answers[id] = "\(ok) \(content)" }
