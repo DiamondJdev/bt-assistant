@@ -262,14 +262,18 @@ private struct ChatSideRow: View {
     /// Nil where chats can't be deleted.
     let delete: (() -> Void)?
     @State private var isHovering = false
+    @State private var isOnTrash = false
     @FocusState private var isFocused: Bool
 
+    private var showsTrash: Bool { delete != nil && (isHovering || isFocused) }
+    /// A hovered row is a little lighter than it was, selected or not.
+    private var tint: Color { isSelected ? .mac11(isHovering ? .bubble : .raise) : isHovering ? .mac11(.raise).opacity(0.75) : .clear }
     private var title: String { session.label.isEmpty ? "Untitled" : session.label }
 
     var body: some View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).lineLimit(1)
+                Text(title).lineLimit(1).padding(.trailing, showsTrash ? 24 : 0)
                 if let match = session.match {
                     Text(ChatText.marked(match.text, words)).lineLimit(2).mac11(.small).foregroundStyle(.mac11(.muted))
                 }
@@ -277,27 +281,29 @@ private struct ChatSideRow: View {
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isSelected ? .mac11(.raise) : .clear, in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
+            .background(tint, in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .overlay(alignment: .bottomTrailing) { if let delete { trash(delete) } }
+        .overlay(alignment: .topTrailing) { if let delete { trash(delete) } }
         .focused($isFocused)
         .onHover { isHovering = $0 }
         .contextMenu { if let delete { Button("Delete chat…", role: .destructive, action: delete) } }
     }
 
-    /// Beside the time, so the title keeps its room.
     private func trash(_ delete: @escaping () -> Void) -> some View {
         Button(action: delete) {
-            Image(systemName: "trash").mac11(.small).foregroundStyle(.mac11(.muted)).frame(width: 24, height: 24).contentShape(Rectangle())
+            Image(systemName: "trash").mac11(.small).foregroundStyle(.mac11(isOnTrash ? .danger : .muted)).frame(width: 24, height: 24)
+                .overlay { if isOnTrash { RoundedRectangle(cornerRadius: Mac11.Radius.s).strokeBorder(.mac11(.danger)) } }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { isOnTrash = $0 }
         .padding(4)
         .help("Delete chat")
         .accessibilityLabel("Delete “\(title)”")
-        .shows(isHovering || isFocused)
+        .shows(showsTrash)
     }
 }
 

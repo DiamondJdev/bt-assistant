@@ -24,6 +24,7 @@ Dark only. In SwiftUI, add these to an asset catalog (single dark appearance) an
 | act-hover | #2E5AE8 | Primary button hover; darker than act-fill so white text stays at 5.6:1 | `.btActHover` |
 | warn | #E9A53B | Needs attention, stale, time sensitive | `.btWarn` |
 | ok | #5FBF7F | Ready, done, connected | `.btOk` |
+| danger | #F0625A | Icon and outline while the pointer is on an icon that deletes | `.btDanger` |
 | suggest | #7D7A73 | BT proposal: dashed stroke over a hatch | `.btSuggest` |
 
 Rules:

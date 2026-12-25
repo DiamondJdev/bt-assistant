@@ -21,6 +21,7 @@
   --act-hover:#2E5AE8;
   --warn:#E9A53B;     /* needs attention, stale, time sensitive */
   --ok:#5FBF7F;       /* ready, done, connected */
+  --danger:#F0625A;   /* pointing at an icon that deletes */
   --suggest:#7D7A73;  /* BT proposal: dashed stroke over a hatch */
 
   /* type: Bricolage Grotesque */
