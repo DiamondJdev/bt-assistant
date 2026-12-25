@@ -264,10 +264,12 @@ private struct ChatSideRow: View {
     @State private var isHovering = false
     @FocusState private var isFocused: Bool
 
+    private var title: String { session.label.isEmpty ? "Untitled" : session.label }
+
     var body: some View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(session.label.isEmpty ? "Untitled" : session.label).lineLimit(1)
+                Text(title).lineLimit(1)
                 if let match = session.match {
                     Text(ChatText.marked(match.text, words)).lineLimit(2).mac11(.small).foregroundStyle(.mac11(.muted))
                 }
@@ -294,7 +296,7 @@ private struct ChatSideRow: View {
         .buttonStyle(.plain)
         .padding(4)
         .help("Delete chat")
-        .accessibilityLabel("Delete chat")
+        .accessibilityLabel("Delete “\(title)”")
         .shows(isHovering || isFocused)
     }
 }
