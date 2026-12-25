@@ -2,12 +2,11 @@
 
 ## What's left
 
-As of December 24, 2026, 12 of the 20 items are done and 8 are open. The open ones, in the order they'll be done:
+As of December 24, 2026, 13 of the 20 items are done and 7 are open. The open ones, in the order they'll be done:
 
-1. Chat 8: delete chats.
-2. Settings 1, 2 and 3, which also finish Chat 1.
-3. Home 1, then the second review in Home 2.
-4. Inbox 1, starting with a short design for approval.
+1. Settings 1, 2 and 3, which also finish Chat 1.
+2. Home 1, then the second review in Home 2.
+3. Inbox 1, starting with a short design for approval.
 
 ## Inbox
 
@@ -34,7 +33,7 @@ The UI should feel like an informal text conversation between me and the model. 
 7. UI says `context not reported` before a single message has ever been sent. Remove that and instead put the permissions mode there.
    - **Done.** The text is gone. The four modes control files and commands, with the same settings as the CLIs, working from a folder the owner picks for the chat. See the [design](superpowers/specs/2026-12-24-chat-permission-modes-design.md). It comes with "Always allow in this project" and the rules in Settings › Permissions.
 8. There's no option to delete chats, so add a right click interation and a trash icon that appears on hover to delete a chat.
-   - **Open.**
+   - **Done.** BT asks first, then stops anything still running in the chat and deletes it from Firefly with its files. Memories and copies made with Fork stay. If Firefly can't be reached, the chat leaves the list right away and is deleted there once Firefly is back. Models have no tool for this.
 9. Remove the `i` icon from the edit menu, the subtext already explains editing.
    - **Done.**
 10. Bug: BT doesn't find the context window from Codex in my tests.

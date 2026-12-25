@@ -42,6 +42,7 @@ Paths below are relative to `server/`.
 | `bt/transcript/direct.py`, `bt/gateway/direct.py` | Turns the Mac app runs itself: one reservation and one receipt each, over `/runtime/v1/ws` (protocol version 2; frames in `tests/fixtures/direct/v2.json`, shared with the Swift tests). A reply's steps are saved without arguments, contents or thinking (`SavedStep.swift`; `_step` in `turns.py` for server turns) |
 | `bt/transcript/attachments.py`, `bt/gateway/attachments.py`, `bt/llm/files.py` | Files on messages: records and stored bytes, upload and download, and how they reach a model. `ComposerFiles.swift` and `ChatDrafts.swift` keep the Mac's copies and the unsent draft |
 | `bt/transcript/branches.py` | Versions of one conversation: each branch's path, the active branch, and copying a path into a new conversation (`ChatBranches.swift` is the Mac side) |
+| `bt/transcript/deletions.py`, `bt/gateway/stopping.py` | Deleting a conversation with everything only it uses, after stopping its reply and job. `ChatDeletions.swift` hides it on the Mac and keeps the request until Firefly has done it |
 | `bt/transcript/search.py` | The chat list, and finding chats by title or message on the active branch (`ChatSearch.swift` is the Mac side) |
 | `bt/transcript/changes.py`, `bt/transcript/commands.py` | The change feed apps sync from (`ChangeFeed.swift` keeps the Mac's copy); app commands that happen once, with saved receipts |
 | `bt/voice/` | Streaming voice pipeline, WebSocket audio, and transcript persistence |
