@@ -300,10 +300,12 @@ public struct ChatTurn: Decodable, Identifiable, Equatable, Sendable {
     public var alternatives: [String]? = nil
     /// Nil from a server older than attachments.
     public var attachments: [ChatFile]? = nil
+    /// What BT did for this reply. Nil from a server older than saved steps.
+    public var steps: [SavedStep]? = nil
 
     var files: [ChatFile] { attachments ?? [] }
 
-    private enum CodingKeys: String, CodingKey { case id, ts, role, text, compute, branchID = "branchId", alternatives, attachments }
+    private enum CodingKeys: String, CodingKey { case id, ts, role, text, compute, branchID = "branchId", alternatives, attachments, steps }
 }
 
 /// URLs for one server address, such as `https://bt.example.ts.net`.

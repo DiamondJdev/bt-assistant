@@ -111,8 +111,10 @@ public final class ChatModel {
     public private(set) var streamingText: String?
     /// What BT has done so far for that reply.
     private(set) var activity: [ActivityStep] = []
-    /// The same for finished replies, by turn. Only since launch: the server doesn't keep it.
+    /// The same for replies finished since launch, by turn. Unlike the server's copy, it says what the model thought.
     private(set) var pastActivity: [String: [ActivityStep]] = [:]
+    /// What BT did for a finished reply.
+    func steps(of turn: ChatTurn) -> [ActivityStep] { pastActivity[turn.id] ?? turn.steps?.compactMap(\.step) ?? [] }
     /// The conversation whose provider is shortening its copy, and which one. Over only when it says so.
     var compacting: (sessionID: String, provider: String)?
     public internal(set) var errorMessage: String?

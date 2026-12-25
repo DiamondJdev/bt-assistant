@@ -10,6 +10,7 @@ from starlette.websockets import WebSocketDisconnect
 from bt.gateway import chat_ws, gateway
 from bt.llm.sessions import SESSIONS
 from bt.llm.provider import Failure, TextDelta, ToolItem, TurnEnd
+from bt.tools.registry import ToolFailure
 from bt.transcript.store import TranscriptStore
 from bt.llm import status as status_mod
 from bt.llm.status import STATUS, ProviderStatus
@@ -339,6 +340,22 @@ def test_failed_client_tool_is_reported_to_the_model(client, monkeypatch):
         ws.send_json({'type': 'tool_result', 'id': 'c1', 'ok': False, 'content': 'Calendar access is off'})
         done = _done(ws)
     assert done['text'] == 'calendar_list_events failed: Calendar access is off'
+
+
+def test_a_client_tool_that_fails_is_a_failure(client, monkeypatch):
+    seen = []
+
+    async def fake(turn, io):
+        seen.append(await io.call_client('c1', 'calendar_list_events', '{}'))
+        yield TextDelta('m1', 0, 'Sorry')
+        yield TurnEnd('completed')
+    _install(monkeypatch, fake)
+    with client.websocket_connect('/chat/ws') as ws:
+        _start(ws)
+        ws.receive_json()
+        ws.send_json({'type': 'tool_result', 'id': 'c1', 'ok': False, 'content': 'Calendar access is off'})
+        _done(ws)
+    assert isinstance(seen[0], ToolFailure)
 
 
 def test_unanswered_client_tool_times_out(client, monkeypatch):

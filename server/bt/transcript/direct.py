@@ -131,7 +131,10 @@ class DirectTurns:
 			)
 			return _ticket(conn, _get(conn, turn.id))
 
-	def finish(self, turn_id: str, revision: int, status: str, text: str, native_ref: str | None) -> Receipt:
+	def finish(
+		self, turn_id: str, revision: int, status: str, text: str, native_ref: str | None, steps: tuple[dict[str, Any], ...] = (),
+	) -> Receipt:
+		"""Store how a turn ended, once. `steps` describe a completed reply; a repeat may differ in them, and the first stay."""
 		if status not in RESULTS or (status == "completed" and not text.strip()):
 			raise DirectError("invalid", "A finished turn needs a known status and a reply.")
 		with self._store.transaction() as conn:
@@ -149,7 +152,7 @@ class DirectTurns:
 				self._store.insert_turn(
 					Turn(
 						reply_id, row["session_id"], time.time(), "bt", text,
-						compute=row["provider"], branch_id=row["branch_id"],
+						compute=row["provider"], branch_id=row["branch_id"], steps=steps,
 					)
 				)
 			receipt = _close(conn, row, status, reply_id, None if reply_id else text, native_ref)

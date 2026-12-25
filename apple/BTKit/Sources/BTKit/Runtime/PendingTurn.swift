@@ -4,7 +4,11 @@ import Foundation
 /// a crash the record says how far the turn can have got.
 struct PendingTurn: Codable, Equatable, Sendable {
     struct Reserved: Codable, Equatable, Sendable { let turnID: String, sessionID: String, revision: Int }
-    struct Result: Codable, Equatable, Sendable { let status: String, text: String, nativeRef: String? }
+    struct Result: Codable, Equatable, Sendable {
+        let status: String, text: String, nativeRef: String?
+        /// Nil when there were none, and in a record saved before steps.
+        var steps: [SavedStep]?
+    }
 
     let requestID: String
     /// The server that knows this turn. No other one is ever asked about it.

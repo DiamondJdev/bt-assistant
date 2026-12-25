@@ -120,6 +120,11 @@ def test_client_tool_relays_to_the_live_turn(client, db, monkeypatch):
     assert seen == [('calendar_list', {'day': 'today'})]
 
 
+def test_a_tool_that_could_not_run_is_an_error(client, db):
+    result = call(client, TOKENS.issue(db.new_session()), 'memory_search', {})
+    assert result['isError'] is True and text(result).startswith('memory_search requires')
+
+
 def test_agent_token_sees_no_client_tools(client, db, monkeypatch):
     sid = db.new_session()
     declared = {'type': 'function', 'function': {'name': 'calendar_list', 'description': '', 'parameters': {}}}

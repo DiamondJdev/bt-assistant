@@ -21,7 +21,7 @@ from bt.llm.handoff import READ_TOOL
 from bt.llm.provider import BothUnavailable, Conversation, Failure, Fallback, TurnFailed, TurnIO
 from bt.llm.status import STATUS, ProviderStatus
 from bt.llm.telemetry import TurnMetrics
-from bt.tools.registry import default_context, openai_tools
+from bt.tools.registry import ToolFailure, default_context, openai_tools
 from bt.transcript.store import get_store
 
 log = logging.getLogger("bt.gateway")
@@ -358,12 +358,12 @@ class _Connection:
 		except TimeoutError:
 			log.warning("client tool %s timed out", name)
 			await self.ws.send_json({"type": "tool_cancelled", "id": call_id})
-			return f"The app did not answer {name} in time."
+			return ToolFailure(f"The app did not answer {name} in time.")
 		finally:
 			self.pending.pop(call_id, None)
 			if not waiter.done():
 				waiter.cancel()
-		return result.content if result.ok else f"{name} failed: {result.content}"
+		return result.content if result.ok else ToolFailure(f"{name} failed: {result.content}")
 
 
 @router.websocket("/chat/ws")

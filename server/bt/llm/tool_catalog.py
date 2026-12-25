@@ -12,7 +12,7 @@ from uuid import uuid4
 from bt.approvals import APPROVALS
 from bt.llm.handoff import READ_MAX_COUNT, READ_TOOL, read_conversation
 from bt.llm.provider import Conversation, TurnIO
-from bt.tools.registry import ToolContext, ToolSpec, load_builtins, run_tool, specs
+from bt.tools.registry import ToolContext, ToolFailure, ToolSpec, load_builtins, run_tool, specs
 from bt.transcript.store import TranscriptStore, get_store
 
 SUMMARY_CHARS = 500
@@ -44,7 +44,7 @@ def _client_tool(declared: dict[str, Any], io: Callable[[], TurnIO]) -> CatalogT
 	async def run(args: dict[str, Any]) -> str:
 		call_client = io().call_client
 		if call_client is None:
-			return f"{name} is not available right now."
+			return ToolFailure(f"{name} is not available right now.")
 		return await call_client(str(uuid4()), name, json.dumps(args))
 
 	schema = fn.get("parameters") or {"type": "object", "properties": {}}
@@ -70,7 +70,7 @@ def reader_tool(
 		try:
 			at, count, offset = int(args["at"]), int(args["count"]), int(args.get("text_offset", 0))
 		except (KeyError, TypeError, ValueError):
-			return "at and count must be whole numbers."
+			return ToolFailure("at and count must be whole numbers.")
 		return await asyncio.to_thread(
 			read_conversation, store or get_store(), session_id, at, count, offset, branch_id=branch_id, last=last
 		)

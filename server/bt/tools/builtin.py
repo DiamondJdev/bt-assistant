@@ -16,7 +16,7 @@ import httpx
 from bt.config import CONFIG
 from bt.library import MEMORY_TYPES, recall
 from bt.skill_library import SkillError
-from bt.tools.registry import Readback, ToolContext, tool
+from bt.tools.registry import Readback, ToolContext, ToolFailure, tool
 
 log = logging.getLogger("bt.tools")
 
@@ -208,12 +208,12 @@ async def load_skill(ctx: ToolContext, name: str = "", file: str = "") -> str:
 		return "Available skills. " + " ".join(s.line for s in shown) if shown else "There are no skills."
 	skill = ctx.skills.get(name)
 	if skill is None:
-		return f"There is no skill named {name}. Available skills: {', '.join(s.name for s in shown) or 'none'}."
+		return ToolFailure(f"There is no skill named {name}. Available skills: {', '.join(s.name for s in shown) or 'none'}.")
 
 	try:
 		text = ctx.skills.read_file(skill, file) if file else skill.body
 	except SkillError as exc:
-		return str(exc)
+		return ToolFailure(exc)
 	if text in ctx.loaded_skills:
 		return f"{file or name} is already loaded. Its text is above."
 	ctx.loaded_skills.add(text)

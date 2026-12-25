@@ -53,6 +53,15 @@ async def test_second_turn_reuses_the_live_session(monkeypatch, db):
 
 
 @sync
+async def test_the_stored_reply_keeps_its_steps(monkeypatch, db):
+    _, manager = _install(monkeypatch, [ToolItem('memory_search', False), *_reply('One')])
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    assert [t.steps for t in db.shown_history(sid)] == [(), ({'kind': 'tool', 'name': 'memory_search', 'worked': False},)]
+    await manager.close_all()
+
+
+@sync
 async def test_idle_session_is_closed_and_resumed_by_ref(monkeypatch, db):
     provider, manager = _install(monkeypatch, _reply('One'), _reply('Two'), idle_secs=0.05)
     sid = db.new_session()

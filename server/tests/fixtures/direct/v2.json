@@ -23,7 +23,7 @@
     },
     {
       "name": "finish",
-      "send": {"v": 2, "type": "finish", "turn_id": "turn-1", "revision": 1, "status": "completed", "text": "Hi there", "native_ref": "native-1"},
+      "send": {"v": 2, "type": "finish", "turn_id": "turn-1", "revision": 1, "status": "completed", "text": "Hi there", "native_ref": "native-1", "steps": [{"kind": "reasoning"}, {"kind": "tool", "name": "memory_search", "worked": false}]},
       "receive": {"v": 2, "type": "receipt", "turn_id": "turn-1", "session_id": "session-1", "branch_id": "main", "status": "completed", "revision": 2, "reply_id": "reply-1"}
     },
     {

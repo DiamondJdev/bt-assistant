@@ -267,6 +267,8 @@ def test_a_manual_fork_is_a_separate_conversation(store, direct):
     sid = _talk(store, 'one', 'two', 'three', 'four')
     store.set_conversation_provider(sid, 'codex')
     branch = _edit(store, direct, sid, 3).branch_id
+    with store.transaction() as conn:
+        conn.execute("UPDATE turns SET steps = ? WHERE text = 'two'", ('[{"kind": "compacted"}]',))
     path = store.history(sid, branch_id=branch)
     args = {'session_id': sid, 'branch_id': branch, 'turn_id': path[2].id}
     done = Commands(store).run(MAC, 'fork-1', 'fork_conversation', args)
@@ -275,6 +277,7 @@ def test_a_manual_fork_is_a_separate_conversation(store, direct):
     copied = store.history(copy)
     assert [(t.role, t.text, t.ts, t.compute, t.branch_id) for t in copied] == [
         (t.role, t.text, t.ts, t.compute, 'main') for t in path[:3]]
+    assert [t.steps for t in copied] == [(), ({'kind': 'compacted'},), ()]
     assert not {t.id for t in copied} & {t.id for t in path}
     assert store.native_ref(copy, 'claude') is None and store.conversation_provider(copy) == ('claude', None)
     store.add_turn(copy, 'bt', 'only here')

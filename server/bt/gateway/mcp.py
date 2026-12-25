@@ -20,7 +20,7 @@ from bt.config import get_config
 from bt.llm.provider import TurnIO
 from bt.llm.tokens import TOKENS, Caller
 from bt.llm.tool_catalog import CatalogTool, catalog, run_for_agent
-from bt.tools.registry import default_context
+from bt.tools.registry import ToolFailure, default_context
 
 log = logging.getLogger("bt.mcp")
 
@@ -92,7 +92,7 @@ class McpEndpoint:
 			return _result(f"No tool named {params.name} is available.", error=True)
 		args = dict(params.arguments or {})
 		text = await (run_for_agent(tool, args) if caller.kind == "agent" else tool.run(args))
-		return _result(text)
+		return _result(text, error=isinstance(text, ToolFailure))
 
 	@asynccontextmanager
 	async def running(self) -> AsyncIterator[None]:

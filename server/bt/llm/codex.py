@@ -244,7 +244,7 @@ class CodexSession:
 		elif method == "item/completed":
 			item = params.get("item") or {}
 			if item.get("type") == "mcpToolCall":
-				self._events.put(ToolItem(str(item.get("tool", ""))))
+				self._events.put(ToolItem(str(item.get("tool", "")), item.get("status") == "completed"))
 			elif kind := _FILE_ITEMS.get(item.get("type")):
 				self._changes.pop(str(item.get("id")), None)
 				if item.get("status") != "declined":  # the app already shows that answer

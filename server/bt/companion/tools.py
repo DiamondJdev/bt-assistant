@@ -20,6 +20,7 @@ from bt.gateway.mcp import McpEndpoint
 from bt.llm.provider import Ask, Conversation, Reply, TurnIO
 from bt.llm.tokens import Caller
 from bt.llm.tool_catalog import client_catalog
+from bt.tools.registry import ToolFailure
 
 log = logging.getLogger("bt.companion")
 
@@ -63,7 +64,7 @@ class TurnTools:
 
 	async def call(self, call_id: str, name: str, raw: str) -> str:
 		if not self._open:
-			return f"{name} is not available: its turn has ended."
+			return ToolFailure(f"{name} is not available: its turn has ended.")
 		waiting: asyncio.Future[Body] = asyncio.get_running_loop().create_future()
 		_waiting[call_id] = (self.turn, waiting)
 		try:
@@ -72,13 +73,13 @@ class TurnTools:
 				body = await waiting
 		except TimeoutError:
 			log.warning("app tool timed out name=%s", name)
-			return f"The app did not answer {name} in time."
+			return ToolFailure(f"The app did not answer {name} in time.")
 		finally:
 			_waiting.pop(call_id, None)
 		content = body.get("content")
 		if not isinstance(content, str):
-			return f"{name} failed: the app's answer was not readable."
-		return content if body.get("ok") is True else f"{name} failed: {content}"
+			return ToolFailure(f"{name} failed: the app's answer was not readable.")
+		return content if body.get("ok") is True else ToolFailure(f"{name} failed: {content}")
 
 	async def ask(self, question: Ask) -> Reply:
 		"""Wait for the owner, however long that takes. Anything but a clear yes is a no."""

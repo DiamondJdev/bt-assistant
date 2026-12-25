@@ -317,6 +317,7 @@ class ClaudeSession:
 		self._offsets: dict[str, int] = {}
 		self._tool_ids: set[str] = set()
 		self._file_calls: dict[str, str] = {}  # the CLI's own calls that haven't finished, with their kind
+		self._tool_calls: dict[str, str] = {}  # the same for BT's tools, with their name
 		self._call: CallMetrics | None = None
 
 	async def connect(self, client: ClaudeSDKClient) -> None:
@@ -420,11 +421,17 @@ class ClaudeSession:
 					if kind := claude_kind(block.name):
 						self._file_calls[block.id] = kind
 					else:
-						self._events.put(ToolItem(block.name.removeprefix(PREFIX)))
+						# Before it's done, so a turn that dies in the middle still counts as one that did something.
+						self._tool_calls[block.id] = name = block.name.removeprefix(PREFIX)
+						self._events.put(ToolItem(name, call=block.id))
 		elif isinstance(message, UserMessage) and isinstance(message.content, list):
 			for block in message.content:
-				if isinstance(block, ToolResultBlock) and (kind := self._file_calls.pop(block.tool_use_id, None)):
+				if not isinstance(block, ToolResultBlock):
+					continue
+				if kind := self._file_calls.pop(block.tool_use_id, None):
 					self._events.put(FileStep(kind, not block.is_error, block.tool_use_id))
+				elif name := self._tool_calls.pop(block.tool_use_id, None):
+					self._events.put(ToolItem(name, not block.is_error, block.tool_use_id))
 		elif isinstance(message, RateLimitEvent):
 			info = message.rate_limit_info
 			if reading := usage_reading(info, time.time()):

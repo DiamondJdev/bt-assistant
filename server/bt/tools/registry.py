@@ -108,23 +108,28 @@ def default_context(session_id: str, surface: str) -> ToolContext:
 		session_id=session_id, memory=get_memory(), skills=get_skills(), surface=surface
 	)
 
+# What a tool said when it didn't work. Still prose for the model, but its caller can tell.
+class ToolFailure(str):
+	pass
+
+
 # What a tool said, as prose the model can act on whether it worked or not.
 async def run_tool(spec: ToolSpec, ctx: ToolContext, arguments: Mapping[str, Any]) -> str:
 	try:
 		return await call_tool(spec, ctx, arguments)
 	except asyncio.TimeoutError:
 		log.warning("tool %s timed out after %.1fs", spec.name, spec.timeout_secs)
-		return f"{spec.name} did not finish within {spec.timeout_secs:.0f} seconds."
+		return ToolFailure(f"{spec.name} did not finish within {spec.timeout_secs:.0f} seconds.")
 	except MissingArguments as exc:
-		return str(exc)
+		return ToolFailure(exc)
 	except ValueError as exc:
 		log.warning("tool %s rejected its arguments: %s", spec.name, exc)
-		return f"{spec.name} could not run: {exc}"
+		return ToolFailure(f"{spec.name} could not run: {exc}")
 	except UnusableResult as exc:
-		return str(exc)
+		return ToolFailure(exc)
 	except Exception as exc:
 		log.exception("tool %s failed", spec.name)
-		return f"{spec.name} failed: {exc}"
+		return ToolFailure(f"{spec.name} failed: {exc}")
 
 
 class MissingArguments(ValueError):
@@ -170,16 +175,16 @@ async def dispatch_call(name: str, raw_arguments: str | None, ctx: ToolContext) 
 	spec = _REGISTRY.get(name)
 	if spec is None:
 		log.warning("model called unknown tool %r", name)
-		return f"No tool named {name} is available."
+		return ToolFailure(f"No tool named {name} is available.")
 
 	try:
 		arguments = json.loads(raw_arguments or "{}")
 	except json.JSONDecodeError:
 		log.warning("tool %s got invalid JSON arguments: %r", name, raw_arguments)
-		return f"Arguments for {name} were not valid JSON. Call it again with valid arguments."
+		return ToolFailure(f"Arguments for {name} were not valid JSON. Call it again with valid arguments.")
 
 	if not isinstance(arguments, dict):
-		return f"Arguments for {name} must be an object."
+		return ToolFailure(f"Arguments for {name} must be an object.")
 	return await run_tool(spec, ctx, arguments)
 
 

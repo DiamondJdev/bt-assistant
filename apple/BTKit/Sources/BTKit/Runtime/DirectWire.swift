@@ -7,7 +7,7 @@ struct DirectFork: Codable, Equatable, Sendable { let turnID: String? }
 enum DirectRequest: Equatable, Sendable {
     case hello(profileID: String)
     case begin(sessionID: String, branchID: String, requestID: String, revision: Int, provider: String, text: String, attachmentIDs: [String] = [], fork: DirectFork? = nil)
-    case finish(turnID: String, revision: Int, status: String, text: String, nativeRef: String?)
+    case finish(turnID: String, revision: Int, status: String, text: String, nativeRef: String?, steps: [SavedStep]? = nil)
     case cancel(turnID: String)
     case requestStatus(requestID: String)
     /// Without a branch, the one the last message went to.
@@ -40,11 +40,12 @@ enum DirectRequest: Equatable, Sendable {
             ].merging(fork.map { ["fork": ["turn_id": $0.turnID.map(JSONValue.string) ?? .null]] } ?? [:]) { $1 }
                 // Left out when there are none, so a server from before attachments still takes the message.
                 .merging(attachmentIDs.isEmpty ? [:] : ["attachment_ids": .array(attachmentIDs.map(JSONValue.string))]) { $1 })
-        case .finish(let turnID, let revision, let status, let text, let nativeRef):
+        case .finish(let turnID, let revision, let status, let text, let nativeRef, let steps):
             frame("finish", [
                 "turn_id": .string(turnID), "revision": .number(Double(revision)), "status": .string(status),
                 "text": .string(text), "native_ref": nativeRef.map(JSONValue.string) ?? .null,
-            ])
+                // Left out when there are none, so a server from before steps still takes the reply.
+            ].merging(steps.map { ["steps": .array($0.map(\.json))] } ?? [:]) { $1 })
         case .cancel(let turnID): frame("cancel", ["turn_id": .string(turnID)])
         case .requestStatus(let requestID): frame("status", ["request_id": .string(requestID)])
         case .sessionStatus(let sessionID, let branchID):

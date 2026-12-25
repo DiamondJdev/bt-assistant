@@ -33,10 +33,12 @@ class TextDelta:
 	chunk: str
 
 
-# A finished tool call. Arguments and results are not carried.
+# A tool call. Arguments and results are not carried. One reported before it's done comes again with the same `call`.
 @dataclass(frozen=True)
 class ToolItem:
 	name: str
+	worked: bool | None = None
+	call: str = ""
 
 
 # Part of the summary of its thinking that a model wrote for people to read. An item is one thought.

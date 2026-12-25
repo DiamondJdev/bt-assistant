@@ -39,7 +39,7 @@ Paths below are relative to `server/`.
 | `bt/skill_library.py`, `bt/skill_drafts.py` | Packaged and imported skills (`BT_SKILLS_DIR`), read again on each use; drafts that wait in Inbox |
 | `bt/transcript/memory_edits.py`, `bt/gateway/library.py` | The owner's memory edits, saved with their receipt and then written to the file; `GET /library`, shown by `Library/` in Mac 11's Settings |
 | `bt/transcript/`, `bt/backup.py` | SQLite sessions and conversation history; consistent database backups |
-| `bt/transcript/direct.py`, `bt/gateway/direct.py` | Turns the Mac app runs itself: one reservation and one receipt each, over `/runtime/v1/ws` (protocol version 2; frames in `tests/fixtures/direct/v2.json`, shared with the Swift tests) |
+| `bt/transcript/direct.py`, `bt/gateway/direct.py` | Turns the Mac app runs itself: one reservation and one receipt each, over `/runtime/v1/ws` (protocol version 2; frames in `tests/fixtures/direct/v2.json`, shared with the Swift tests). A reply's steps are saved without arguments, contents or thinking (`SavedStep.swift`; `_step` in `turns.py` for server turns) |
 | `bt/transcript/attachments.py`, `bt/gateway/attachments.py`, `bt/llm/files.py` | Files on messages: records and stored bytes, upload and download, and how they reach a model. `ComposerFiles.swift` and `ChatDrafts.swift` keep the Mac's copies and the unsent draft |
 | `bt/transcript/branches.py` | Versions of one conversation: each branch's path, the active branch, and copying a path into a new conversation (`ChatBranches.swift` is the Mac side) |
 | `bt/transcript/search.py` | The chat list, and finding chats by title or message on the active branch (`ChatSearch.swift` is the Mac side) |
