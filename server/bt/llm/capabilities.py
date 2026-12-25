@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal, Protocol
 
 from bt.config import get_config
+from bt.llm import claude_models
 from bt.llm.status import CHECK_FAILED, CODEX_CHECK_FAILED, ProviderStatus
 
 log = logging.getLogger("bt.llm.capabilities")
@@ -206,6 +207,8 @@ async def _listed(provider: Subscription, status: ProviderStatus) -> tuple[tuple
 				log.warning("model list failed provider=%s error_type=%s", provider.key, type(error).__name__)
 				return None, Controls()
 		listed, controls = _LISTED[key]
+	if provider.key == "claude":
+		listed = claude_models.applied(listed)  # not cached: the server can send a new list any time
 	windows = provider.observed.windows  # turns report the size of models whose list doesn't
 	return tuple(replace(m, context=m.context or windows.get(m.native or m.id)) for m in listed), controls
 

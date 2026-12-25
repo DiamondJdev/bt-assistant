@@ -8,7 +8,7 @@ import pytest
 
 from bt import config
 from bt.companion import direct
-from bt.llm import capabilities
+from bt.llm import capabilities, claude_models
 from bt.llm.capabilities import Controls
 from bt.llm.claude import model_info
 from bt.llm.codex_rpc import AppServer
@@ -83,7 +83,7 @@ async def test_a_revoked_sign_in_is_refused_before_anything_is_sent(provider, ro
     assert await direct.compact({'provider': 'claude', 'session_id': 's1', 'resume_ref': 'r'}) == {'code': 'auth'}
 
 def test_only_checked_models_take_images():
-    checked, other = model_info(SONNET), model_info(OLD)
+    checked, other = claude_models.applied([model_info(SONNET), model_info(OLD)])
     assert checked.input_types == ('text', 'image') and checked.file_limits == {'image': 7_500_000}
     assert other.input_types is None and other.file_limits is None
     assert not {'native', 'image_tokens', 'summaries'} & checked.wire().keys()

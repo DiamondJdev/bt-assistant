@@ -139,7 +139,8 @@ struct DirectRefusal: Decodable, Error, Equatable, Sendable {
 }
 
 enum DirectReply: Decodable, Equatable, Sendable {
-    case ready(profileID: String)
+    /// The list is what each Claude model takes, for the runtime to go by. Nil from an older server.
+    case ready(profileID: String, claudeModels: JSONValue? = nil)
     case ticket(DirectTicket)
     case receipt(DirectReceipt)
     case status(DirectStatus)
@@ -148,7 +149,7 @@ enum DirectReply: Decodable, Equatable, Sendable {
     case changes(ChangePage)
     case error(DirectRefusal)
 
-    private enum CodingKeys: String, CodingKey { case v, type, text, profileID = "profile_id" }
+    private enum CodingKeys: String, CodingKey { case v, type, text, profileID = "profile_id", claudeModels = "claude_models" }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -158,7 +159,11 @@ enum DirectReply: Decodable, Equatable, Sendable {
             throw DecodingError.dataCorruptedError(forKey: .v, in: values, debugDescription: "Unsupported version")
         }
         self = switch type {
-        case "ready": .ready(profileID: try values.decode(String.self, forKey: .profileID))
+        case "ready":
+            .ready(
+                profileID: try values.decode(String.self, forKey: .profileID),
+                claudeModels: try values.decodeIfPresent(JSONValue.self, forKey: .claudeModels)
+            )
         case "ticket": .ticket(try DirectTicket(from: decoder))
         case "receipt": .receipt(try DirectReceipt(from: decoder))
         case "status": .status(try DirectStatus(from: decoder))

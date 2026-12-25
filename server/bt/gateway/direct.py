@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 from bt.config import get_config
 from bt.gateway.chat_ws import FAILED, UNRECOGNIZED, ChatText, ProviderKey
 from bt.job_runner import JOBS
+from bt.llm import claude_models
 from bt.llm.handoff import READ_MAX_COUNT, read_conversation
 from bt.personality.system_prompt import RECALL_TURNS, library_note
 from bt.tools.registry import ToolFailure, default_context, dispatch_call
@@ -347,7 +348,9 @@ async def _serve(websocket: WebSocket, store: TranscriptStore, feed: _Feed, conn
 			except ValidationError:
 				return await _refuse(websocket, _error("invalid", "Send hello first.", asked))
 			connected.enter_context(JOBS.mac(profile_id))
-			await websocket.send_json(_frame("ready", profile_id=profile_id, providers=list(get_args(ProviderKey))))
+			await websocket.send_json(_frame(
+				"ready", profile_id=profile_id, providers=list(get_args(ProviderKey)), claude_models=json.loads(claude_models.in_use()),
+			))
 			continue
 		if asked.get("type") == "sync":
 			await feed.sync(asked)

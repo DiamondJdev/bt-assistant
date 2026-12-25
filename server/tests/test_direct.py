@@ -14,6 +14,7 @@ from starlette.websockets import WebSocketDisconnect
 from websockets.sync.client import connect
 
 from bt.gateway import chat_ws, gateway
+from bt.llm import claude_models
 from bt.transcript import direct as direct_mod
 from bt.transcript.commands import COMMANDS, Command, CommandArgs
 from bt.transcript.direct import DirectError, DirectTurns
@@ -300,6 +301,7 @@ class Example(CommandArgs):
 
 def test_channel_matches_the_shared_fixture(client, monkeypatch):
     ids = iter(FIXTURE['ids'])
+    monkeypatch.setattr(claude_models, 'BUILT_IN', json.dumps(FIXTURE['exchanges'][0]['receive']['claude_models']))
     monkeypatch.setitem(COMMANDS, 'example', Command(Example, lambda conn, profile, args: {'noted': args.note}))
     with gateway.store.transaction() as conn:
         conn.execute("UPDATE feed SET epoch = 'epoch-1'")
