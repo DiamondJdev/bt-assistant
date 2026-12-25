@@ -152,7 +152,7 @@ struct CodexSignInUpkeep: ViewModifier {
     }
 }
 
-/// Checks a provider again once the limit on screen has reset.
+/// Checks a provider again once a limit on screen has reset.
 struct RefreshAfterReset: ViewModifier {
     let resetAt: Date?
     let refresh: () async -> Void

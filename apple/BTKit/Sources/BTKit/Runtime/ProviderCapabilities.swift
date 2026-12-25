@@ -161,7 +161,7 @@ struct UsageLevel: Equatable {
         }
         // The percentage was for the window that ended.
         guard !reading.hasReset(by: now) else {
-            (label, fraction, isHigh) = ("Unknown since reset", nil, false)
+            (label, fraction, isHigh) = ("Limit starts with your first message", nil, false)
             return
         }
         let used = BTFormat.percent(percent / 100)

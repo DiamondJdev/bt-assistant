@@ -120,6 +120,7 @@ struct Mac11Menu<Value: Hashable>: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
+            .toggleStyle(.automatic)  // the options are toggles, and `Mac11SwitchStyle` draws no label
         } label: {
             HStack(spacing: 8) {
                 Text(current)

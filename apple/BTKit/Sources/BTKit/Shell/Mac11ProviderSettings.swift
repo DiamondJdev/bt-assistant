@@ -65,6 +65,7 @@ struct Mac11ProviderSettings: View {
                     let limits = UsageCardState.limits(of: state?.value?.capabilities)
                     ForEach(limits, id: \.title) { limit in
                         UsageCard(provider: key, title: limit.title, state: UsageCardState(limit.reading, now: Date(), calendar: .current))
+                            .modifier(RefreshAfterReset(resetAt: limit.reading?.resetsAt) { await chat.loadLocalProviders() })
                     }
                     if limits.isEmpty { Mac11Section { Mac11NoteRow(text: state == nil || state == .loading ? "Checking usage…" : "Usage not reported") } }
                 }
@@ -238,7 +239,7 @@ struct UsageCard: View {
                 Text(title).mac11(.meta).lineLimit(1)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let percent = state.percent { Text(percent).mac11(.large).foregroundStyle(.mac11(.ink)) }
-                    Text(state.caption).mac11(.meta).lineLimit(1)
+                    Text(state.caption).mac11(.meta).lineLimit(state.percent == nil ? 2 : 1)
                     if let pace = state.pace { Image(systemName: pace == .ahead ? "arrow.up.right" : "arrow.down.right").mac11(.small) }
                 }
                 .foregroundStyle(.mac11(.muted))

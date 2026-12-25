@@ -54,7 +54,7 @@ struct ProviderSettingsTests {
         let missing = Self.card(nil)
         #expect(missing.percent == nil && missing.caption == "Not reported" && missing.fraction == nil)
         let reset = Self.card(Self.reading(resetsIn: -1))
-        #expect(reset.percent == nil && reset.caption == "Unknown since reset" && reset.elapsed == nil && reset.resetsIn == nil)
+        #expect(reset.percent == nil && reset.caption == "Limit starts with your first message" && reset.elapsed == nil && reset.resetsIn == nil)
         let old = Self.card(Self.reading(80, checkedAgo: 600))
         #expect(old.percent == "80%" && old.caption.hasPrefix("used at ") && !old.isHigh && old.pace == nil)
     }

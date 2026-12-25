@@ -247,25 +247,10 @@ public struct Mac11Settings: View {
     }
 
     @ViewBuilder private var homeSchedule: some View {
-        let schedule = store.homeSchedule
-        Mac11Section("When Home changes") {
-            hours("Morning", note: "The whole day, and your projects", period: .morning, value: schedule.morning, in: 0...(schedule.afternoon - 1))
-            hours("Afternoon", note: "The rest of today", period: .afternoon, value: schedule.afternoon, in: (schedule.morning + 1)...(schedule.evening - 1))
-            hours("Evening", note: "Your projects, and what's due", period: .evening, value: schedule.evening, in: (schedule.afternoon + 1)...23)
+        Mac11Section("When Home changes", footer: "Drag a hand, or click it and use the arrow keys.") {
+            HomeClockCard(schedule: store.homeSchedule) { store.setHomeHour($0, for: $1) }
         }
         Mac11Section("Briefings") { Mac11NoteRow(text: "Scheduled briefings are unavailable.") }
-    }
-
-    private func hours(_ label: String, note: String, period: HomePeriod, value: Int, in range: ClosedRange<Int>) -> some View {
-        Mac11SettingRow(title: label, note: note) {
-            Mac11Menu(
-                label: label, selection: Binding(get: { value }, set: { store.setHomeHour($0, for: period) }),
-                options: range.map { hour in
-                    let date = Calendar.current.date(from: DateComponents(hour: hour, minute: 0)) ?? .now
-                    return (hour, date.formatted(.dateTime.hour().minute()))
-                }
-            )
-        }
     }
 
     @ViewBuilder private var providers: some View {

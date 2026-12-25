@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>BT · Settings · Home schedule clock</title>
+<link rel="stylesheet" href="../system/tokens.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bar);color:var(--ink);font-family:"Bricolage Grotesque",sans-serif;font-variant-numeric:tabular-nums;font-size:var(--t-body);line-height:1.3;padding:var(--s8) 0 var(--s12)}
+.page{width:960px;margin:0 auto}
+.page>h2{font-size:var(--t-head);margin:var(--s12) 0 var(--s4)}
+.page>p{color:var(--muted);font-size:var(--t-meta);margin-bottom:var(--s4)}
+/* settings window, 960 x 700 */
+.win{width:960px;height:700px;display:grid;grid-template-columns:233px 1fr;background:var(--ground);border-radius:var(--r-l);overflow:hidden;outline:1px solid var(--edge)}
+.sb{background:var(--panel);border-right:1px solid var(--line);padding:var(--s2)}
+.tl{display:flex;gap:9px;padding:1px 1px 0;margin-bottom:29px}.tl i{width:14px;height:14px;border-radius:50%;background:var(--strong)}
+.find{height:32px;margin:0 4px var(--s4);border-radius:var(--r-m);background:var(--raise);color:var(--muted);padding:7px 10px}
+.nav{height:36px;margin-bottom:2px;border-radius:var(--r-m);display:flex;align-items:center;padding:0 var(--s3);font-weight:600}
+.nav.on{background:var(--bubble)}
+.pane{padding:24px 32px}
+.pane h1{font-size:var(--t-title);margin-bottom:var(--s6)}
+.st{font-size:var(--t-meta);font-weight:600;color:var(--muted);padding:0 4px;margin-bottom:var(--s2)}
+.foot{font-size:var(--t-small);font-weight:500;color:var(--muted);padding:0 4px;margin:var(--s2) 0 var(--s6)}
+.box{width:662px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-l)}
+.note{height:44px;padding:12px 16px;color:var(--muted)}
+/* the control */
+.clock{height:360px;padding:20px 16px;display:flex;align-items:center;gap:var(--s6)}
+.list{width:254px;flex:none}
+.per{height:72px;display:flex;align-items:center;gap:var(--s3)}
+.per+.per{border-top:1px solid var(--line)}
+.per>svg{width:28px;height:28px;flex:none}
+.per>div{flex:1;min-width:0}
+.per .top{display:flex;align-items:baseline;justify-content:space-between}
+.per b{font-weight:600}
+.per .time{font-size:var(--t-title);font-weight:700;line-height:26px}
+.per small{display:block;font-size:var(--t-small);font-weight:500;color:var(--muted);line-height:16px;white-space:nowrap}
+.per small.limit{color:var(--ink)}
+.dial{width:352px;height:320px;flex:none;display:block;touch-action:none;user-select:none}
+.dial text{font-size:var(--t-axis);font-weight:500;fill:var(--muted);text-anchor:middle;dominant-baseline:central}
+.dial .turn{transition:transform var(--m-fast) ease-out}
+.dial .arc{transition:transform var(--m-fast) ease-out,stroke-dasharray var(--m-fast) ease-out;fill:none;stroke-width:4}
+.hand{outline:none}
+.disc{fill:var(--ink)}.line{stroke:var(--ink);stroke-width:4;stroke-linecap:round}
+.glyph{fill:var(--ground);stroke:var(--ground);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.disc,.line,.ring{transition:fill var(--m-fast) ease-out,stroke var(--m-fast) ease-out}
+.ring{fill:none;stroke:transparent;stroke-width:2}
+.hover .ring{stroke:var(--strong)}
+.focus .ring{stroke:var(--act)}
+.drag .disc{fill:var(--act)}.drag .line{stroke:var(--act)}.drag .glyph{fill:var(--ink);stroke:var(--ink)}
+/* spec */
+.frames{display:grid;gap:var(--s6)}
+.frames h3{font-size:var(--t-body);font-weight:600}.frames p{color:var(--muted);font-size:var(--t-meta);margin:2px 0 var(--s2)}
+table{width:100%;border-collapse:collapse;font-size:var(--t-meta)}
+td,th{text-align:left;vertical-align:top;padding:var(--s2) var(--s3) var(--s2) 0;border-top:1px solid var(--line)}
+th{width:190px;font-weight:600}td{color:var(--ink)}
+</style></head><body><div class="page">
+
+<div class="win">
+ <aside class="sb"><div class="tl"><i></i><i></i><i></i></div><div class="find">Search</div>
+  <div class="nav">General</div><div class="nav on">Home schedule</div><div class="nav">Providers</div><div class="nav">Integrations</div><div class="nav">Permissions</div><div class="nav">Memory</div><div class="nav">Skills</div></aside>
+ <main class="pane"><h1>Home schedule</h1>
+  <div class="st">When Home changes</div><div id="live"></div>
+  <div class="foot">Drag a hand, or click it and use the arrow keys.</div>
+  <div class="st">Briefings</div><div class="box note">Scheduled briefings are unavailable.</div></main>
+</div>
+
+<h2>States</h2><div class="frames" id="frames"></div>
+
+<h2>Layout, in points</h2>
+<table>
+<tr><th>Card</th><td>662 × 360, panel fill, line border, radius l. Padding 16 at the sides, 20 above and below. List 254, gap 24, dial frame 352 × 320.</td></tr>
+<tr><th>List row</th><td>72 tall, line hairline between rows. Disc 28, gap 12, then the name (body, semibold) and the time (title, bold, right-aligned) on one baseline. The note is below in small, muted. The list is centered on the dial.</td></tr>
+<tr><th>Label to hand</th><td>The same disc and icon is on the row and on the end of the hand. Both turn act while the hand is dragged.</td></tr>
+</table>
+<h2>Dial, measured from its center</h2>
+<table>
+<tr><th>Scale</th><td>24 hours, 15° an hour, clockwise. Noon at the top, midnight at the bottom. Angle from the top = (hour − 12) × 15°, from −180° to 165°.</td></tr>
+<tr><th>Face</th><td>Circle, radius 124, ground fill.</td></tr>
+<tr><th>Ticks</th><td>Every hour from radius 104 to 110, 1.5 wide, strong. Every third hour from 100 to 110, 2 wide, muted.</td></tr>
+<tr><th>Numerals</th><td>Every third hour with AM or PM (just the number in 24-hour time), axis type, muted, outside the rim where no hand covers them. Centers at x = 161 × sin, y = −153 × cos.</td></tr>
+<tr><th>Period arcs</th><td>On the rim, centered on radius 124, 4 wide, butt ends. Each runs from its hand to the next: Morning muted, Afternoon ink, Evening strong.</td></tr>
+<tr><th>Hands</th><td>Line 4 wide with round ends, ink, from the center to radius 110. Disc 28 across, ink, centered on radius 124. Icon 14, ground, always upright.</td></tr>
+<tr><th>Icons</th><td>sunrise.fill, sun.max.fill, moon.fill. The drawings here stand in for them.</td></tr>
+<tr><th>Hub</th><td>Circle 12 across, ink, above the lines.</td></tr>
+</table>
+<h2>Behavior</h2>
+<table>
+<tr><th>Hover</th><td>Ring in strong, 2 wide, radius 17 (a 2 pt gap from the disc). Open-hand cursor.</td></tr>
+<tr><th>Focus</th><td>The same ring in act.</td></tr>
+<tr><th>Dragging</th><td>Line and disc in act, icon in ink, focus ring stays. Closed-hand cursor.</td></tr>
+<tr><th>At a limit</th><td>The hand stops. Its note becomes the limit message, in ink, until the pointer comes back, the button is released, another key moves it, or focus leaves.</td></tr>
+<tr><th>Picking a hand</th><td>The hand whose line (radius 24 to 124) is nearest the pointer, if within 16. That gives a 32 pt target. Anywhere else on the dial does nothing.</td></tr>
+<tr><th>Moving a hand</th><td>Pressing never moves a hand. Add up the change in the pointer's angle, round to the hour, then clamp. Ignore the pointer within 16 of the center.</td></tr>
+<tr><th>Midnight</th><td>Morning stops at 0 and Evening at 23. Because the angle is added up, a hand never jumps to the other side.</td></tr>
+<tr><th>Keys</th><td>Tab: Morning, Afternoon, Evening. Right or Up: an hour later. Left or Down: an hour earlier. Holding a key repeats.</td></tr>
+<tr><th>Motion</th><td>One hour step takes 150 ms, ease-out. With Reduce Motion on, it changes at once.</td></tr>
+<tr><th>VoiceOver</th><td>Each hand is one adjustable element: label "Morning", value "5:00 AM", hint "The whole day, and your projects". Increment is an hour later, decrement an hour earlier. A blocked step speaks the limit message. The list is hidden from VoiceOver because the hands say the same thing.</td></tr>
+</table>
+<h2>Wording</h2>
+<table>
+<tr><th>Footer</th><td>Drag a hand, or click it and use the arrow keys.</td></tr>
+<tr><th>Limit, next to a hand</th><td>At least an hour before Afternoon. At least an hour after Morning. (No period on screen; the name is the neighbor's.)</td></tr>
+<tr><th>Limit, at midnight</th><td>12:00 AM is the earliest. 11:00 PM is the latest. (No period on screen; the time follows the locale.)</td></tr>
+</table>
+</div>
+<script>
+const NAMES=['Morning','Afternoon','Evening'],NOTES=['The whole day, and your projects','The rest of today',"Your projects, and what's due"];
+const TONES=['--muted','--ink','--strong'],R=124,CIRC=2*Math.PI*R;
+const GLYPH=['<path d="M4 9.5a4 4 0 018 0z"/><path d="M1.5 12.5h13M8 1.8v1.7M2.7 4.7l1.1 1.1M13.3 4.7l-1.1 1.1" fill="none"/>',
+ '<circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.4M8 13.1v1.4M1.5 8h1.4M13.1 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1" fill="none"/>',
+ '<path d="M13 9.8A5.6 5.6 0 016.2 3a5.6 5.6 0 106.8 6.8z"/>'];
+const angle=h=>(h-12)*15;
+const time=(h,h24)=>h24?`${String(h).padStart(2,'0')}:00`:`${h%12||12}:00 ${h<12?'AM':'PM'}`;
+const numeral=(h,h24)=>h24?`${h}`:`${h%12||12} ${h<12?'AM':'PM'}`;
+/* rules, pure */
+const range=(s,p)=>[p?s[p-1]+1:0,p<2?s[p+1]-1:23];
+const clamp=(v,[lo,hi])=>Math.min(hi,Math.max(lo,v));
+const hourAt=(x,y)=>12+Math.atan2(x,-y)*12/Math.PI;
+function pick(s,x,y){
+ const d=s.map(h=>{const a=angle(h)*Math.PI/180,ux=Math.sin(a),uy=-Math.cos(a),t=Math.min(R,Math.max(24,x*ux+y*uy));return Math.hypot(x-t*ux,y-t*uy)});
+ const m=Math.min(...d);return m<=16?d.indexOf(m):-1;
+}
+const limitText=(p,side,h24)=>side<0?(p?`At least an hour after ${NAMES[p-1]}`:`${time(0,h24)} is the earliest`):(p<2?`At least an hour before ${NAMES[p+1]}`:`${time(23,h24)} is the latest`);
+
+const disc=p=>`<circle class="disc" r="14"/><g class="glyph" transform="translate(-7 -7) scale(.875)">${GLYPH[p]}</g>`;
+function clock(el,s,{h24=false,live=false,hover=-1,focus=-1,drag=-1,limit=0}={}){
+ const ticks=[...Array(24).keys()].map(h=>`<line y1="${h%3?-104:-100}" y2="-110" stroke="var(${h%3?'--strong':'--muted'})" stroke-width="${h%3?1.5:2}" transform="rotate(${angle(h)})"/>`).join('');
+ const nums=[0,3,6,9,12,15,18,21].map(h=>{const a=angle(h)*Math.PI/180;return `<text x="${161*Math.sin(a)}" y="${-153*Math.cos(a)}">${numeral(h,h24)}</text>`}).join('');
+ el.innerHTML=`<div class="box clock"><div class="list" aria-hidden="true">${NAMES.map((n,p)=>`<div class="per"><svg viewBox="-14 -14 28 28">${disc(p)}</svg><div><div class="top"><b>${n}</b><span class="time"></span></div><small></small></div></div>`).join('')}</div>
+ <svg class="dial" viewBox="-176 -160 352 320" role="group" aria-label="When Home changes"><circle r="${R}" fill="var(--ground)"/>${ticks}${nums}
+ ${TONES.map(t=>`<circle class="arc" r="${R}" stroke="var(${t})"/>`).join('')}
+ ${NAMES.map((n,p)=>`<g class="hand" ${live?'tabindex="0"':''} role="slider" aria-label="${n}" aria-description="${NOTES[p]}"><g class="turn"><line class="line" y2="-110"/><g transform="translate(0 -${R})"><g class="turn up"><circle class="ring" r="17"/>${disc(p)}</g></g></g></g>`).join('')}
+ <circle r="6" fill="var(--ink)" pointer-events="none"/></svg></div>`;
+ const q=c=>[...el.querySelectorAll(c)],dial=el.querySelector('.dial'),hands=q('.hand'),rows=q('.per'),arcs=q('.arc');
+ const draw=()=>{
+  s.forEach((h,p)=>{
+   const g=hands[p],on=p===drag||p===focus,len=(s[(p+1)%3]-h+24)%24;
+   g.firstChild.style.transform=`rotate(${angle(h)}deg)`;g.querySelector('.up').style.transform=`rotate(${-angle(h)}deg)`;
+   arcs[p].style.transform=`rotate(${angle(h)-90}deg)`;arcs[p].style.strokeDasharray=`${CIRC*len/24} ${CIRC}`;
+   g.setAttribute('class','hand'+(p===hover?' hover':'')+(p===focus?' focus':'')+(p===drag?' drag':''));
+   const [lo,hi]=range(s,p);g.setAttribute('aria-valuemin',lo);g.setAttribute('aria-valuemax',hi);g.setAttribute('aria-valuenow',h);g.setAttribute('aria-valuetext',time(h,h24));
+   rows[p].classList.toggle('drag',p===drag);rows[p].querySelector('.time').textContent=time(h,h24);
+   const small=rows[p].querySelector('small'),lim=on&&limit;small.textContent=lim?limitText(p,limit,h24):NOTES[p];small.classList.toggle('limit',!!lim);
+  });
+  if(live)dial.style.cursor=drag>=0?'grabbing':hover>=0?'grab':'default';
+ };
+ draw();if(!live)return;
+ const move=(p,want)=>{const h=clamp(want,range(s,p));limit=Math.sign(want-h);s=s.map((v,i)=>i===p?h:v);el.dataset.hours=s.join();draw()};
+ const at=e=>{const b=dial.getBoundingClientRect();return [e.clientX-b.left-176,e.clientY-b.top-160]};
+ let raw=0,last=0;
+ dial.addEventListener('pointerdown',e=>{const [x,y]=at(e),p=pick(s,x,y);e.preventDefault();if(e.button||p<0)return;
+  hands[p].focus();drag=p;raw=s[p];last=hourAt(x,y);dial.setPointerCapture(e.pointerId);draw()});
+ dial.addEventListener('pointermove',e=>{const [x,y]=at(e);
+  if(drag<0){const p=pick(s,x,y);if(p!==hover){hover=p;draw()}return}
+  if(Math.hypot(x,y)<16)return;
+  const h=hourAt(x,y);let d=h-last;if(d>12)d-=24;if(d<-12)d+=24;raw+=d;last=h;move(drag,Math.round(raw))});
+ const end=()=>{if(drag<0)return;drag=-1;limit=0;draw()};
+ dial.addEventListener('pointerup',end);dial.addEventListener('pointercancel',end);
+ dial.addEventListener('pointerleave',()=>{if(drag<0){hover=-1;draw()}});
+ hands.forEach((g,p)=>{
+  g.addEventListener('focus',()=>{focus=p;limit=0;draw()});
+  g.addEventListener('blur',()=>{focus=-1;limit=0;draw()});
+  g.addEventListener('keydown',e=>{const d={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[e.key];if(!d||drag>=0)return;e.preventDefault();move(p,s[p]+d)});
+ });
+}
+clock(document.getElementById('live'),[5,12,17],{live:true});
+[['At rest, default hours','',[5,12,17],{}],
+ ['Hover','The pointer is on Morning.',[5,12,17],{hover:0}],
+ ['Keyboard focus','Afternoon has focus.',[5,12,17],{focus:1}],
+ ['Dragging','Evening, on its way to 8:00 PM.',[5,12,20],{focus:2,drag:2}],
+ ['Hands an hour apart, at the limit','Afternoon is pulled past Evening and stops.',[15,16,17],{focus:1,drag:1,limit:1}],
+ ['Near midnight','Morning at the earliest hour and Evening at the latest.',[0,12,23],{focus:2,limit:1}],
+ ['24-hour time','For a Mac set to 24-hour time.',[6,13,18],{h24:true}]
+].forEach(([t,d,s,o],i)=>{const f=document.createElement('div');f.id='f'+i;f.innerHTML=`<h3>${t}</h3>${d?`<p>${d}</p>`:'<p>&nbsp;</p>'}<div></div>`;document.getElementById('frames').append(f);clock(f.lastChild,s,o)});
+</script></body></html>

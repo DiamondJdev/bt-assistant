@@ -79,6 +79,7 @@ Each entry lists the views to build, the states to support and the mockup states
 
 - **Layout:** a sidebar with search and icon rows, and grouped forms on the right. An amber dot marks a section that needs attention.
 - **Sections:** General, Home schedule, Providers, Integrations, Permissions, Notifications, Automations, Memory, Skills, Backup and updates. Developer appears in BT Dev builds only.
+- **Home schedule (owner, 2026-12-25):** a 24-hour clock with noon at the top and one hand each for Morning, Afternoon and Evening. Drag a hand, or click it and use the arrow keys. Mockup and measurements: [home-schedule-clock.html](settings/home-schedule-clock.html).
 - **Providers (owner, 2026-12-24):** each subscription has its logo, plan, CLI version and status, then a card per usage limit, after [usage_design.png](../../docs/usage_design.png) in Mac 11's colors. The marker on the bar is how much of the window has passed. Amber means over 60% used. This replaces the mockup's Subscriptions group.
 - **Integrations:** one row per service with Read, Change and Watch switches. A dash marks an action that isn't available, such as Gmail sending.
 - **Rules that can't be turned off:** calendar approval, isolated temporary chats, and skills and automations never adding permissions. Each shows a lock and "Required".
