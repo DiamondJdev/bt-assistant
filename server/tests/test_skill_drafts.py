@@ -231,6 +231,13 @@ def _note(store, pitch, readable=lambda _: True):
 		return actions_note(linked(conn, pitch, readable))
 
 
+def test_the_chat_that_drafted_a_skill_hears_what_became_of_it(store, skills):
+	sid = store.new_session()
+	_draft(skills, session=sid)
+	_decide(store, 'decline')
+	assert '- declined: Add the skill lab-report' in _note(store, sid)
+
+
 def test_the_next_model_reads_the_version_that_is_waiting(store, skills):
 	_draft(skills)
 	[pitch], _ = _pitches(store)

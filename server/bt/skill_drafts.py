@@ -70,6 +70,11 @@ def _ask(conn: sqlite3.Connection, session_id: str, proposal: Proposal, title: s
 		actions.insert_action(conn, session_id, here[0] + 1, proposal, now)
 		return "this conversation"
 	actions.insert_pitch(conn, "bt", title, text, [proposal], now)
+	# So the conversation that asked, or the one its job came from, hears what became of it.
+	for asker, branch in conn.execute(
+		"SELECT id, active_branch FROM sessions WHERE id = ?1 UNION ALL SELECT session_id, branch_id FROM jobs WHERE id = ?1", (session_id,)
+	).fetchall():
+		pitches.link(conn, asker, [{"id": proposal.id, "branch_id": branch}])
 	return "Inbox"
 
 

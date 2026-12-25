@@ -6,10 +6,10 @@ import pytest
 from bt.approvals import AGENT_SESSION
 from bt.tools import builtin
 from bt.tools.registry import ToolContext
-from bt.transcript import actions
+from bt.transcript import actions, jobs
 from bt.transcript.commands import Commands
 from bt.transcript.direct import DirectError
-from test_skill_drafts import DRAFT, _decide, _draft, _pitches, _restarted, path, skills, store  # noqa: F401 (fixtures)
+from test_skill_drafts import DRAFT, _decide, _draft, _note, _pitches, _restarted, path, skills, store  # noqa: F401 (fixtures)
 
 
 def _ask(skills, name='lab-report', session='s1'):
@@ -40,6 +40,27 @@ def test_a_skill_stays_until_the_owner_accepts_its_deletion(store, skills, folde
 	_decide(store, 'approve')
 	_restarted(store)
 	assert _states(store) == ['succeeded'] and list(skills.root.iterdir()) == []
+
+
+def test_the_chat_that_asked_hears_what_became_of_it(store, skills, folder):
+	sid = store.new_session()
+	_ask(skills, session=sid)
+	assert '- proposed: Delete the skill lab-report' in _note(store, sid)
+	(folder / 'new.md').write_text('Synced.')
+	_decide(store, 'approve')
+	_restarted(store)
+	_decide(store, 'approve', 'd2')  # the one BT asked again
+	_restarted(store)
+	assert '- succeeded: Delete the skill lab-report' in _note(store, sid)
+
+
+def test_the_chat_a_job_came_from_hears_it_too(store, skills, folder):
+	sid = store.new_session()
+	turn = store.add_turn(sid, 'user', 'Clean up my skills').id
+	with store.transaction() as conn:
+		job = jobs.delegate(conn, sid, 'main', turn, 'Clean up', 'claude', None)['job_id']
+	_ask(skills, session=job)
+	assert 'Delete the skill lab-report' in _note(store, sid)
 
 
 def test_a_declined_deletion_keeps_the_skill(store, skills, folder):

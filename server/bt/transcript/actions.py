@@ -210,6 +210,10 @@ def supersede(store: TranscriptStore, action: Action, source_revision: str) -> N
 		old = _find(conn, action.id)
 		again = Proposal(action.kind, action.arguments, action.summary, old["group_name"], source_revision)
 		insert_action(conn, action.pitch_id, old["position"], again, time.time(), action.job_id)
+		conn.execute(
+			"INSERT INTO action_links (session_id, action_id, branch_id) SELECT session_id, ?, branch_id FROM action_links WHERE action_id = ?",
+			(again.id, action.id),
+		)
 
 
 def _find(conn: sqlite3.Connection, action_id: str) -> dict[str, Any]:

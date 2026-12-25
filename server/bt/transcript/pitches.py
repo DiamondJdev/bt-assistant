@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS actions (
 	job_id TEXT                  -- the delegated job that asked for it
 );
 
--- Actions a copied conversation took over from its source.
+-- Actions of another conversation's pitch: those a copy took over from its source, and those asked for from here.
 CREATE TABLE IF NOT EXISTS action_links (
 	session_id TEXT NOT NULL REFERENCES sessions(id),
 	action_id TEXT NOT NULL REFERENCES actions(id),
