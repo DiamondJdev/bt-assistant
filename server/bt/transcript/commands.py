@@ -157,11 +157,24 @@ class DraftSkill(CommandArgs):
 
 
 def _draft_skill(conn: sqlite3.Connection, profile_id: str, args: DraftSkill) -> dict[str, Any]:
-	if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (args.session_id,)).fetchone() is None:
+	return _propose_skill(conn, args.session_id, lambda: skill_drafts.draft(conn, args.session_id, args.name, args.description, args.body))
+
+
+class ProposeSkillDeletion(CommandArgs):
+	session_id: str  # the conversation BT asks in
+	name: str
+
+
+def _propose_skill_deletion(conn: sqlite3.Connection, profile_id: str, args: ProposeSkillDeletion) -> dict[str, Any]:
+	return _propose_skill(conn, args.session_id, lambda: skill_drafts.draft_deletion(conn, args.session_id, args.name))
+
+
+def _propose_skill(conn: sqlite3.Connection, session_id: str, propose: Callable[[], str]) -> dict[str, Any]:
+	if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
 		raise DirectError("not_found", "BT doesn't have that conversation.")
 	_require_tools()
 	try:
-		return {"message": skill_drafts.draft(conn, args.session_id, args.name, args.description, args.body)}
+		return {"message": propose()}
 	except SkillError as exc:
 		raise DirectError("invalid", str(exc)) from exc
 
@@ -171,6 +184,7 @@ COMMANDS: dict[str, Command] = {
 	"fork_conversation": Command(ForkConversation, _fork),
 	"delegate": Command(Delegate, _delegate),
 	"draft_skill": Command(DraftSkill, _draft_skill),
+	"propose_skill_deletion": Command(ProposeSkillDeletion, _propose_skill_deletion),
 	"cancel_job": Command(CancelJob, _cancel_job),
 	"save_memory": Command(SaveMemory, _save_memory, memory_edits.settling, memory_edits.confirm),
 	"correct_memory": Command(CorrectMemory, _correct_memory, memory_edits.settling, memory_edits.confirm),

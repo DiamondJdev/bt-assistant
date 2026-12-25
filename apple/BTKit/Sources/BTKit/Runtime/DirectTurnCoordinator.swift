@@ -343,9 +343,9 @@ public final class DirectTurnCoordinator {
 
     /// The tools made for one turn, which work on its own conversation.
     private func ownTools(sessionID: String, revision: Int, turnID: String) -> [any ToolModule] {
-        let drafting = SkillDrafting { [weak self] words in
+        let drafting = SkillDrafting { [weak self] tool, words in
             guard let self else { throw DirectChannel.Lost() }
-            let result = try await command("draft_skill", words.mapValues(JSONValue.string).merging(["session_id": .string(sessionID)]) { $1 })
+            let result = try await command(tool, words.mapValues(JSONValue.string).merging(["session_id": .string(sessionID)]) { $1 })
             guard case .string(let message)? = result["message"] else { throw DirectChannel.Lost() }
             return message
         }

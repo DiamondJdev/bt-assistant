@@ -283,6 +283,7 @@ enum ChatText {
         case ConversationReader.name: "Read earlier messages"
         case "roadmap_get": "Read a project's roadmap"
         case SkillDrafting.name: "Drafted a skill"
+        case SkillDrafting.deletion: "Asked to delete a skill"
         case "memory_search", "memory_read": "Looked through BT's memories"
         case "load_skill": "Opened a skill"
         case LibraryTools.save: "Saved a memory"

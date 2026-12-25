@@ -245,6 +245,23 @@ async def draft_skill(ctx: ToolContext, name: str, description: str, body: str) 
 	return await skill_drafts.propose(ctx, name, description, body)
 
 
+@tool(
+	name="propose_skill_deletion",
+	description=(
+		"Ask the Pilot to delete one of their skills, when they want one gone. It goes to their Inbox, and the skill "
+		"stays until they accept there. Built-in skills can't be deleted."
+	),
+	properties={"name": {"type": "string", "description": "The skill's exact name."}},
+	required=("name",),
+	manifest="You can ask the Pilot to delete one of their skills with propose_skill_deletion, when they want one gone.",
+	timeout_secs=5.0,
+)
+async def propose_skill_deletion(ctx: ToolContext, name: str) -> str:
+	from bt import skill_drafts  # as above
+
+	return await skill_drafts.propose_deletion(ctx, name)
+
+
 def _truncate(text: str, limit: int) -> str:
 	if len(text) <= limit:
 		return text
