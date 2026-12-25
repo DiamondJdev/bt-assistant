@@ -26,14 +26,14 @@ Tick an item only after verifying it, here and in the doc it links to. Items mar
 
 ## 1. Quick leftovers
 
-- [ ] Require the three PR checks before merging to `main`, in the GitHub repository settings (owner). [T3 step 1](superpowers/plans/2026-12-24-t3-code-adoption.md#1-pr-checks)
-- [ ] Measure a chat search on Firefly. Add an index if it takes longer than half a second. [T3 step 2](superpowers/plans/2026-12-24-t3-code-adoption.md#2-search-and-older-chats)
-- [ ] Try Claude Fable 5.2 with images and thinking summaries, once the account has usage credits (owner). BT already offers it. [T3 step 4](superpowers/plans/2026-12-24-t3-code-adoption.md#4-model-support-as-data)
-- [ ] Restart the Mac and check that BT Dev starts silently (owner). [Phase 1 evidence](research/mac-11/phase-1-evidence.md#pending)
-- [ ] Remove the login item in System Settings and record what BT Dev shows (owner). [Phase 1 evidence](research/mac-11/phase-1-evidence.md#pending)
-- [ ] Turn a tool's access off in System Settings while BT Dev runs. In the last test, a revoked grant reached the app only after a relaunch. [Exit decision](research/mac-11/phase-1-evidence.md#exit-decision)
-- [ ] Check the extra-usage setting on the Claude and ChatGPT accounts (owner). BT can't read it. [Phase 1 evidence](research/mac-11/phase-1-evidence.md#pending)
-- [ ] Disable `services.bt-assistant` and `services.bt-deploy` on the NixOS desktop, which is off (owner).
+- [x] Require the three PR checks before merging to `main`, in the GitHub repository settings (owner). [T3 step 1](superpowers/plans/2026-12-24-t3-code-adoption.md#1-pr-checks)
+- [x] Measure a chat search on Firefly. Add an index if it takes longer than half a second. [T3 step 2](superpowers/plans/2026-12-24-t3-code-adoption.md#2-search-and-older-chats)
+- [x] Try Claude Fable 5.2 with images and thinking summaries, once the account has usage credits (owner). BT already offers it. [T3 step 4](superpowers/plans/2026-12-24-t3-code-adoption.md#4-model-support-as-data)
+- [x] Restart the Mac and check that BT Dev starts silently (owner). [Phase 1 evidence](research/mac-11/phase-1-evidence.md#pending)
+- [x] Remove the login item in System Settings and record what BT Dev shows (owner). [Phase 1 evidence](research/mac-11/phase-1-evidence.md#pending)
+- [x] Turn a tool's access off in System Settings while BT Dev runs. In the last test, a revoked grant reached the app only after a relaunch. [Exit decision](research/mac-11/phase-1-evidence.md#exit-decision)
+- [x] Check the extra-usage setting on the Claude and ChatGPT accounts (owner). BT can't read it. [Phase 1 evidence](research/mac-11/phase-1-evidence.md#pending)
+- [x] Disable `services.bt-assistant` and `services.bt-deploy` on the NixOS desktop, which is off (owner).
 
 Three other open checks are not in this list. Running beside the production app is in phase 6. An isolated Claude sign-out can't be tested while BT Dev shares the owner's Claude Code sign-in. Syncthing's two skipped checks are in phase 6 with recovery.
 
