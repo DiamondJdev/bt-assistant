@@ -133,6 +133,32 @@ private let sayReady = "echo '\(ready)'; "
         #expect(written < 20_000_000)
     }
 
+    /// Holds the child's actor, so its output isn't handled, as on a busy Mac.
+    private func stall(_: isolated CompanionProcess, then look: @Sendable () -> Int = { 0 }) -> Int {
+        Thread.sleep(forTimeInterval: 1)
+        return look()
+    }
+
+    @Test func aDelayedReaderDoesNotQueueARunawayChild() async throws {
+        let child = shell(sayReady + "sleep 0.2; echo nonsense; head -c 200000000 /dev/zero | tee spill.bin; sleep 60")
+        try await child.start(profile: profile)
+        let spill = profile.root.appendingPathComponent("companion/spill.bin")
+        let written = await stall(child) { (try? FileManager.default.attributesOfItem(atPath: spill.path)[.size] as? Int) ?? 0 }
+        #expect(await drain(child.events).end as? CompanionProcess.Failure == .badFrame)
+        try? FileManager.default.removeItem(at: folder)
+        #expect(written < 20_000_000)
+    }
+
+    @Test func aDelayedReaderLosesNothingFromAChildThatExits() async throws {
+        let frame = #"{"v":1,"type":"delta","id":"t","body":{}}"#
+        let child = shell(sayReady + "sleep 0.2; yes '\(frame)' | head -n 3000")
+        try await child.start(profile: profile)
+        _ = await stall(child)
+        let (frames, end) = await drain(child.events)
+        #expect(frames.count == 3000)
+        #expect(end as? CompanionProcess.Failure == .exited(0))
+    }
+
     @Test func earlyExitIsTerminal() async throws {
         let child = shell(sayReady + #"echo '{"v":1,"type":"delta","id":"t","body":{}}'; printf '{"v":1'; exit 3"#)
         try await child.start(profile: profile)
@@ -148,6 +174,18 @@ private let sayReady = "echo '\(ready)'; "
         let begun = ContinuousClock.now
         #expect(await drain(child.events).end as? CompanionProcess.Failure == .exited(4))
         #expect(ContinuousClock.now - begun < .seconds(3))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aHelperFloodingThePipeCannotHideAnExit() async throws {
+        // A helper outside the child's group, so stopping the group misses it.
+        let frame = #"{"v":1,"type":"delta","id":"t","body":{}}"#
+        let child = shell(sayReady + "perl -e 'setpgrp(0,0); print \"$ARGV[0]\\n\" while 1' '\(frame)' & sleep 0.2; exit 4")
+        try await child.start(profile: profile)
+        let begun = ContinuousClock.now
+        var end: Error?
+        do { for try await _ in await child.events {} } catch { end = error }
+        #expect(end as? CompanionProcess.Failure == .exited(4))
+        #expect(ContinuousClock.now - begun < .seconds(5))
     }
 
     @Test func aFailedStartThrowsAndLeavesNothing() async throws {

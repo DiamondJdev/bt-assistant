@@ -35,6 +35,11 @@ public actor CompanionProcess {
         var failure: Failure?
         var termination: Task<Void, Never>?
         var reader: Task<Void, Never>?
+        /// Signalled for each chunk handled. The pipe isn't read again until then, so one chunk at most is
+        /// queued and a child that writes faster than BT reads blocks.
+        let handled = DispatchSemaphore(value: 0)
+        /// Held while a chunk is between the pipe and the queue, where the drain check would miss it.
+        let reading = NSLock()
 
         init(input: FileHandle, output: FileHandle, events: AsyncThrowingStream<RuntimeFrame, Error>.Continuation) {
             self.input = input
@@ -129,24 +134,7 @@ public actor CompanionProcess {
         // Never kept or logged, because it can hold private text. The null device can't fill up and block the child.
         run.process.standardError = FileHandle.nullDevice
 
-        let (chunks, chunkContinuation) = AsyncStream<Data>.makeStream()
-        run.output.readabilityHandler = { handle in
-            let data = handle.availableData
-            guard !data.isEmpty else {
-                handle.readabilityHandler = nil
-                return chunkContinuation.finish()
-            }
-            chunkContinuation.yield(data)
-        }
-        run.process.terminationHandler = { [grace] _ in
-            // The end of the output normally follows at once. A helper that kept the pipe open can't hold it back.
-            Task {
-                await self.terminate(run)
-                try? await Task.sleep(for: min(grace, .milliseconds(200)))
-                run.output.readabilityHandler = nil
-                chunkContinuation.finish()
-            }
-        }
+        let chunks = pipeOutput(of: run)
         do {
             try run.process.run()
         } catch {
@@ -155,8 +143,52 @@ public actor CompanionProcess {
         }
         current = run
         events = stream
-        run.reader = Task { await read(chunks, from: run) }
+        run.reader = Task {
+            await read(chunks, from: run)
+            // Lets the pipe's handler go if it is waiting on a chunk that will never be handled.
+            run.output.readabilityHandler = nil
+            run.handled.signal()
+        }
         return run
+    }
+
+    /// The child's output in chunks. It also sets what happens when the child exits.
+    private func pipeOutput(of run: Run) -> AsyncStream<Data> {
+        let (chunks, continuation) = AsyncStream<Data>.makeStream()
+        run.output.readabilityHandler = { handle in
+            let queued = run.reading.withLock { () -> Bool in
+                let data = handle.availableData
+                guard !data.isEmpty else {
+                    handle.readabilityHandler = nil
+                    continuation.finish()
+                    return false
+                }
+                if case .enqueued = continuation.yield(data) { return true }
+                return false
+            }
+            if queued { run.handled.wait() }
+        }
+        run.process.terminationHandler = { [grace] _ in
+            // The end of the output normally follows at once. A helper that kept the pipe open can't hold it back.
+            Task {
+                await self.terminate(run)
+                // What the child wrote last may still be in the pipe. The limit is for a helper that keeps writing.
+                let deadline = ContinuousClock.now + .seconds(2)
+                repeat { try? await Task.sleep(for: min(grace, .milliseconds(200))) }
+                while Self.hasUnread(run) && ContinuousClock.now < deadline
+                run.output.readabilityHandler = nil
+                continuation.finish()
+            }
+        }
+        return chunks
+    }
+
+    private static func hasUnread(_ run: Run) -> Bool {
+        run.reading.withLock {
+            // On macOS a pipe's size is what it holds unread.
+            var status = stat()
+            return fstat(run.output.fileDescriptor, &status) == 0 && status.st_size > 0
+        }
     }
 
     private func read(_ chunks: AsyncStream<Data>, from run: Run) async {
@@ -167,6 +199,7 @@ public actor CompanionProcess {
                 for line in try buffer.lines(adding: chunk) {
                     try receive(decoder.decode(RuntimeFrame.self, from: line), from: run)
                 }
+                run.handled.signal()
             }
         } catch {
             run.failure = run.failure ?? .badFrame
