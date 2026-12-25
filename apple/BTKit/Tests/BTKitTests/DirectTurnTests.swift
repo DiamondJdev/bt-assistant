@@ -32,6 +32,8 @@ final class FakeHub {
     /// Answers the next request of this type with an error of this code.
     var refuse: (type: String, code: String)?
     var version = 2
+    /// Sent with `ready`. Nil is a server from before the list.
+    var claudeModels: JSONValue?
     /// On every ticket and status.
     var actions: [JSONValue]?
     /// Every `library` request, and what a ticket says of the library.
@@ -120,7 +122,7 @@ final class FakeHub {
         case "hello":
             if version != 2 { return error("unsupported_version") }
             socket.profile = string("profile_id")
-            return ["type": "ready", "profile_id": .string(socket.profile), "providers": ["claude", "codex"]]
+            return ["type": "ready", "profile_id": .string(socket.profile), "providers": ["claude", "codex"]].merging(claudeModels.map { ["claude_models": $0] } ?? [:]) { $1 }
         case "sync":
             syncs.append(.object(asked))
             if !pages.isEmpty, case .object(let page) = pages.removeFirst() { return page }
@@ -442,7 +444,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
             let reply = try JSONDecoder().decode(DirectReply.self, from: JSONEncoder().encode(exchange.receive))
             if let request = ours[exchange.name] { #expect(request.json == exchange.send); checked += 1 }
             switch exchange.name {
-            case "hello": #expect(reply == .ready(profileID: "mac-dev-1"))
+            case "hello": #expect(reply == .ready(profileID: "mac-dev-1", claudeModels: ["claude-new-1": ["images": ["bytes": 7_500_000, "tokens": 4784], "summaries": true]]))
             case "begin again, resuming":
                 guard case .ticket(let ticket) = reply else { Issue.record("not a ticket"); break }
                 #expect(ticket.branchID == "main" && ticket.resumeRef == "native-1" && ticket.seenRevision == 2 && ticket.history.count == 3 && ticket.library == "About: Hello And now?")
@@ -556,6 +558,29 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         await #expect(throws: DirectChannel.Lost.self) { try await channel.connect(to: setup.url, profileID: "p") }
         try await eventually { !socket.isOpen }
         #expect(!channel.isReady)
+    }
+
+    /// `bt/llm/claude_models.py` reads the file, strictly: a number there has to be a whole one.
+    @Test func theServersModelListIsKeptForTheRuntime() async throws {
+        let file = setup.root.appendingPathComponent("BT Dev/companion/claude-models.json")
+        hub.claudeModels = ["claude-new-1": ["images": ["bytes": 7_500_000, "tokens": 4784], "summaries": true]]
+        let turns = try setup.coordinator()
+        var changes = 0
+        turns.onModels = { changes += 1 }
+        turns.use(server: setup.url)
+        try await eventually { turns.isConnected && changes == 1 }
+        let kept = #"{"claude-new-1":{"images":{"bytes":7500000,"tokens":4784},"summaries":true}}"#
+        #expect(try String(contentsOf: file, encoding: .utf8) == kept)
+
+        // The same list again, then a server that sends none.
+        for models in [hub.claudeModels, nil] {
+            hub.claudeModels = models
+            let before = hub.count("hello")
+            hub.goDown()
+            hub.isUp = true
+            try await eventually { hub.count("hello") > before && turns.isConnected }
+            #expect(try String(contentsOf: file, encoding: .utf8) == kept && changes == 1)
+        }
     }
 
     /// A reconnect that looked just before a send began must not settle, and so cancel, the turn being sent.

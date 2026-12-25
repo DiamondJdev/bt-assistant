@@ -70,13 +70,6 @@ USAGE_LIMIT = "Claude's usage limit was reached."
 USAGE_READ_SECS = 10.0
 AUTH_FAILED = "Claude rejected the sign-in."
 OTHER_ERROR = "Claude returned an error."
-# Models that read all four image kinds and sent reasoning summaries when BT tried them (docs/research/mac-11/
-# r5-capabilities.md). The CLI doesn't say, so the others get neither until they're tried.
-CHECKED = frozenset({
-	"claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
-})
-IMAGE_TOKENS = 4_784  # Anthropic's most for one image on these models
-IMAGE_BYTES = 7_500_000  # 10 MB once encoded, Anthropic's most
 # The CLI's own memory would keep facts from BT's chats outside BT.
 NO_AUTO_MEMORY_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 # Back to the folder after each command, so that is where the next one runs, as its card says.
@@ -226,17 +219,14 @@ def _failure(result: ResultMessage, reset_at: float | None, limited: bool) -> Fa
 	return Failure("other", OTHER_ERROR, True)
 
 
-# The CLI doesn't say which effort is the default, what input a model takes or how large a file may be.
+# The CLI doesn't say which effort is the default. What input a model takes comes from claude_models.py.
 def model_info(model: dict[str, Any]) -> Model:
 	efforts = model.get("supportedEffortLevels")
 	if efforts is None and model.get("supportsEffort") is False:
 		efforts = []
-	checked = model.get("resolvedModel") in CHECKED
 	return Model(
 		model["value"], model.get("displayName") or model["value"], model["value"] == "default",
 		efforts=None if efforts is None else tuple(efforts), native=model.get("resolvedModel"),
-		input_types=("text", "image") if checked else None, file_limits={"image": IMAGE_BYTES} if checked else None,
-		image_tokens=IMAGE_TOKENS if checked else None, summaries=checked,
 		auto=model.get("supportsAutoMode") is True,
 	)
 

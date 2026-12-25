@@ -1,0 +1,8 @@
+{
+  "claude-opus-5-6": {"images": {"bytes": 7500000, "tokens": 4784}, "summaries": true},
+  "claude-sonnet-5-6": {"images": {"bytes": 7500000, "tokens": 4784}, "summaries": true},
+  "claude-fable-5-2": {"images": {"bytes": 7500000, "tokens": 4784}, "summaries": true},
+  "claude-opus-5-5": {"images": {"bytes": 7500000, "tokens": 4784}, "summaries": true},
+  "claude-sonnet-5-5": {"images": {"bytes": 7500000, "tokens": 4784}, "summaries": true},
+  "claude-haiku-5-5": {"images": {"bytes": 7500000, "tokens": 4784}, "summaries": true}
+}

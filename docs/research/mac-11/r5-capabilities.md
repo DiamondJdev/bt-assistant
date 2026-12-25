@@ -52,6 +52,7 @@ Claude's `get_context_usage` gives the tokens in use without calling the model. 
 
 These are still unverified:
 
+- Claude Fable 5.2. It needs usage credits, which the account didn't have on December 24, so BT has never had a reply from it. BT offers it with images and summaries because Anthropic's documentation says it takes images, always uses adaptive thinking and has a 1M-token window. Its image limits are assumed to match the models above. [Models](https://platform.claude.com/docs/en/about-claude/models/overview) · [Vision](https://platform.claude.com/docs/en/build-with-claude/vision)
 - Other Claude models the CLI lists. They get text files, but no images or summaries.
 - Codex. BT Dev was signed in on December 24, but only text turns, tools and context use have been tried. Its images and manual compaction are off. Text files go in as message text, and summaries show if Codex sends them. Only fakes cover images and compaction.
 - A compaction that fails, an attached text file on a live turn, and a session that holds more than 20 images, where Anthropic's size limit is stricter.

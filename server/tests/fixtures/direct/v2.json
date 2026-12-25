@@ -5,7 +5,7 @@
     {
       "name": "hello",
       "send": {"v": 2, "type": "hello", "profile_id": "mac-dev-1"},
-      "receive": {"v": 2, "type": "ready", "profile_id": "mac-dev-1", "providers": ["claude", "codex"]}
+      "receive": {"v": 2, "type": "ready", "profile_id": "mac-dev-1", "providers": ["claude", "codex"], "claude_models": {"claude-new-1": {"images": {"bytes": 7500000, "tokens": 4784}, "summaries": true}}}
     },
     {
       "name": "begin a new conversation",
