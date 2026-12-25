@@ -5,13 +5,14 @@ Every turn's text, input mode, and processing info gets digested here
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -181,7 +182,7 @@ class TranscriptStore:
 		# pipeline), so every statement below runs under _lock. WAL lets readers
 		# proceed while a write is in flight.
 		self._lock = threading.Lock()
-		self._busy: set[str] = set()
+		self._busy: dict[str, asyncio.Task | None] = {}  # each leased conversation, and the task that holds it
 		self._listeners: tuple[Callable[[], None], ...] = ()
 		self._conn.execute("PRAGMA foreign_keys=ON")
 		self._conn.execute("PRAGMA journal_mode=WAL")
@@ -264,19 +265,29 @@ class TranscriptStore:
 			"SELECT 1 FROM direct_turns WHERE session_id = ? AND state = 'running'", (session_id,)
 		).fetchone() is not None
 
+	def is_leased(self, session_id: str) -> bool:
+		return session_id in self._busy
+
+	def holder(self, session_id: str) -> asyncio.Task | None:
+		"""The task to cancel to end a reply on this server."""
+		return self._busy.get(session_id)
+
 	@contextmanager
 	def conversation(self, session_id: str):
+		task = None
+		with suppress(RuntimeError):  # no event loop on this thread
+			task = asyncio.current_task()
 		# shortcut: leases are process-local; run one server worker.
 		with self._lock:
 			self._require_session(session_id)
 			if self.is_busy(session_id):
 				raise RuntimeError("Conversation is busy")
-			self._busy.add(session_id)
+			self._busy[session_id] = task
 		try:
 			yield
 		finally:
 			with self._lock:
-				self._busy.discard(session_id)
+				self._busy.pop(session_id, None)
 			self.wake()
 
 	def _require_session(self, session_id: str) -> None:

@@ -12,7 +12,7 @@ import time
 import uuid
 from contextlib import suppress
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any, Literal
 
@@ -90,8 +90,9 @@ class Approvals:
 		before, self._shown = self._shown, self._calls()
 		for row in [each for each in before.values() if each.id not in self._shown]:
 			action = actions.get(self.store, row.id)
-			if action:
-				self._notify("resolved", _call_row(action, row.provider))
+			# One that is gone was deleted with its conversation.
+			gone = replace(row, status="cancelled", decision="cancel")
+			self._notify("resolved", _call_row(action, row.provider) if action else gone)
 		for row in [each for each in self._shown.values() if each.id not in before]:
 			self._notify("request", row)
 		self.actions.kick()

@@ -31,6 +31,7 @@ from bt.personality.system_prompt import render_system_prompt, turn_note
 from bt.tools.registry import MissingArguments, ToolSpec, check_required, default_context, specs
 from bt.transcript import attachments, branches, jobs
 from bt.transcript.actions import Proposal
+from bt.transcript.direct import DirectError
 from bt.transcript.jobs import Job
 from bt.transcript.store import TranscriptStore, get_store
 
@@ -127,7 +128,7 @@ class JobRunner:
 		if self._stop_watching is None:
 			return
 		for job_id, deadline in list(self._deadlines.items()):
-			if not deadline.expired() and self._unwanted(self._job(job_id)):
+			if not deadline.expired() and self._is_stopped(job_id):
 				self._deadlines.pop(job_id).reschedule(0)  # stops the attempt
 		for job_id in jobs.open_ids(self._store()):
 			self._again.add(job_id)
@@ -164,6 +165,12 @@ class JobRunner:
 
 	def _away(self, job: Job) -> bool:
 		return job.mac_profile is not None and not self._macs[job.mac_profile]
+
+	def _is_stopped(self, job_id: str) -> bool:
+		try:
+			return self._unwanted(self._job(job_id))
+		except DirectError:
+			return True  # deleted with its conversation
 
 	def _unwanted(self, job: Job) -> bool:
 		return bool(job.cancel_requested) or job.state not in jobs.OPEN or self._away(job)
