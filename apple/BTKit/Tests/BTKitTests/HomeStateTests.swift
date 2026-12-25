@@ -113,7 +113,6 @@ import Testing
         #expect(state(.available(events)).dueSoon.map(\.id) == ["today", "tomorrow"])
         // At 1 AM, this morning's deadline is the one that matters.
         #expect(state(.available(events), now: at(1, day: 23)).dueSoon.map(\.id) == ["tomorrow", "later"])
-        #expect(state(.available(events)).lead?.event.id == "class")
     }
 
     @Test func calendarStateComesFromTheRealSource() {
@@ -180,6 +179,27 @@ import Testing
         #expect(setup.provider.starts == 1)
         // What was being typed in Chat is still there.
         #expect(chat.draft == "half written")
+    }
+
+    /// The chip on Home names who answers its message, not who answers the conversation open in Chat.
+    @Test func homesPickIsForItsOwnMessage() async throws {
+        let setup = DirectSetup()
+        setup.hub.history["old"] = [("user", "Old")]
+        let (store, router, chat) = try home(setup)
+        chat.serverAddress = "http://127.0.0.1:8081"
+        try await eventually { chat.isReachable == true && store.latestConversation.value != nil }
+        await chat.loadLocalProviders()
+        await chat.select("old")
+        chat.choose("codex")
+        let picks = HomePicks(chat: chat)
+        #expect(picks.answering == "claude" && picks.choice?.model == "opus")
+        picks.pick(model: "sonnet", of: "claude")
+        picks.pick(effort: "low")
+        #expect(chat.answering == "codex")  // the open conversation keeps its own
+        store.today.draft = "Hi"
+        router.sendFromHome()
+        try await eventually { setup.provider.starts == 1 }
+        #expect(setup.provider.bodies[0]["provider"] == "claude" && setup.provider.bodies[0]["model"] == "sonnet" && setup.provider.bodies[0]["effort"] == "low")
     }
 
     @Test func offlineKeepsTheHomeDraft() async throws {

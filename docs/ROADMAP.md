@@ -1,7 +1,7 @@
 <!-- bt-project: bt -->
 # Roadmap
 
-Updated 2026-12-24. This is the one list of BT's open work. Work from top to bottom. The linked docs hold the details, tests and design for each item. [issues.md](issues.md) is an unordered list of issues, so the order of its items is set here.
+Updated 2026-12-25. This is the one list of BT's open work. Work from top to bottom. The linked docs hold the details, tests and design for each item. [issues.md](issues.md) is an unordered list of issues, so the order of its items is set here.
 
 **Now:** the [quick leftovers](#1-quick-leftovers), then the first item in [Mac 11 phase 2](#2-mac-11-phase-2-chat-and-durable-work).
 
@@ -49,7 +49,7 @@ The [phase 2 plan](superpowers/plans/2026-12-22-mac-11-phase-2.md) covers all of
 ### Settings and Home from the UI review
 
 - [x] Restyle Settings to match Mac 11, with the new usage cards, a refresh icon, the same detail for Claude and Codex, and the real logos. [Settings 1 to 3 and Chat 1](issues.md#settings)
-- [ ] Match Home to its mockups. [Home 1](issues.md#home)
+- [x] Match Home to its mockups. [Home 1](issues.md#home)
 - [ ] Review Home a second time (owner). [Home 2](issues.md#home)
 
 ### Chat behavior from the T3 Code list

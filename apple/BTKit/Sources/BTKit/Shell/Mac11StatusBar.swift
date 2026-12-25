@@ -114,14 +114,15 @@ struct Mac11StatusBar: View {
     private func focusPill(_ focus: Mac11StatusFacts.Timer) -> some View {
         Button { router.open(.focus) } label: {
             HStack(spacing: 8) {
-                Image(systemName: "timer")
+                Image(nsImage: HomeIcon.timer).homeIcon()
                 if !compact { Text(focus.label) }
-                Text(focus.clock)
+                Text(focus.clock).home(13, 700)
             }
             .mac11(.meta, semibold: true)
             .fixedSize()  // or it wraps when the bar is tight
             .foregroundStyle(.mac11(.ink))
-            .padding(.horizontal, 12)
+            .padding(.leading, 11)
+            .padding(.trailing, 13)
             .frame(minHeight: 28)
             .background(.mac11(.raise), in: Capsule())
             .overlay(Capsule().strokeBorder(.mac11(.line)))

@@ -28,16 +28,23 @@ struct ModelChip: View {
     let chat: ChatModel
     let picks: any PicksModel
     @Bindable var router: Mac11Router
+    /// Home has no effort chip beside this one, and draws it with a border.
+    var isOnHome = false
 
     var body: some View {
-        let name = chat.model(for: picks.choice)?.name ?? picks.choice?.model ?? BTLive.providerName(picks.answering) ?? picks.answering
-        Button { router.pickerOwnsDigits.toggle() } label: {
+        let model = chat.model(for: picks.choice)
+        let effort = isOnHome ? (picks.choice?.effort ?? model?.defaultEffort).map(ChatText.effort) : nil
+        let name = [model?.name ?? picks.choice?.model ?? BTLive.providerName(picks.answering) ?? picks.answering, effort]
+            .compactMap { $0 }.joined(separator: " · ")
+        let button = Button { router.pickerOwnsDigits.toggle() } label: {
             HStack(spacing: 8) {
                 ProviderMark(provider: picks.answering)
                 Text(name).lineLimit(1).foregroundStyle(.mac11(.ink))
             }
         }
-        .buttonStyle(.mac11(.ghost))
+        Group {
+            if isOnHome { button.buttonStyle(HomeChipStyle()) } else { button.buttonStyle(.mac11(.ghost)) }
+        }
         .help("Choose a model")
         .accessibilityLabel("Model, \(name)")
         // At its start, so the picker stays put while the name in the chip changes.

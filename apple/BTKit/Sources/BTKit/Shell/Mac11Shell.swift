@@ -62,16 +62,27 @@ public struct Mac11Shell: View {
     }
 
     private var titleBar: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 28) {
             // The window's own traffic lights sit here, on every tab.
             Color.clear.frame(width: 56, height: 12).accessibilityHidden(true)
-            Text("BT").mac11(.head).accessibilityHidden(true)
+            Text("BT").home(18, 800, tracking: 0.01).padding(.trailing, 8).accessibilityHidden(true)
             HStack(spacing: 4) {
                 ForEach(Mac11Tab.allCases, id: \.self) { tab in
                     let selected = router.selected == tab
-                    Button(title(tab)) { router.select(tab) }
-                        .buttonStyle(Mac11PillStyle(selected: selected))
-                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    let count = tab == .inbox ? waiting : 0
+                    Button { router.select(tab) } label: {
+                        HStack(spacing: 6) {
+                            Text(tab.title)
+                            if count > 0 {
+                                Text("\(count)").home(11, 700).foregroundStyle(.mac11(.ink))
+                                    .padding(.horizontal, 6).padding(.vertical, 1)
+                                    .background(.mac11(.line), in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
+                            }
+                        }
+                    }
+                    .buttonStyle(Mac11PillStyle(selected: selected))
+                    .accessibilityLabel(count > 0 ? "\(tab.title), \(count) waiting" : tab.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
             .fixedSize()
@@ -79,7 +90,7 @@ public struct Mac11Shell: View {
             Mac11StatusBar(store: store, router: router, compact: width < Self.compactWidth)
         }
         .padding(.leading, 16)
-        .padding(.trailing, 24)
+        .padding(.trailing, 28)
         .frame(height: 56)
         .background(.mac11(.bar))
         .overlay(alignment: .bottom) { Rectangle().fill(.mac11(.line)).frame(height: 1) }
@@ -124,10 +135,7 @@ public struct Mac11Shell: View {
     }
 
     /// How many things wait, once that's known.
-    private func title(_ tab: Mac11Tab) -> String {
-        guard tab == .inbox, case .available(let count) = store.inboxWaiting, count > 0 else { return tab.title }
-        return "\(tab.title) \(count)"
-    }
+    private var waiting: Int { if case .available(let count) = store.inboxWaiting { count } else { 0 } }
 
     /// An empty grid would look like a free day, so a calendar BT can't read says so instead.
     @ViewBuilder private var calendar: some View {

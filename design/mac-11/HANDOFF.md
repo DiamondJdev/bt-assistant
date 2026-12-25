@@ -28,6 +28,7 @@ Each entry lists the views to build, the states to support and the mockup states
 - **Layout:** full width. A lead number with its meaning, then sections that change with the time of day: morning 5 AM to noon, afternoon noon to 5 PM, evening 5 PM to 5 AM. The owner sets these hours in Settings › Home schedule.
 - **Data:** the briefing (made on Firefly at the configured hour), today's events, commitments and free intervals, active projects with time spent and next milestones, tomorrow's deadlines.
 - **States:** morning with the briefing unread and read, afternoon, evening, a stale source (an unavailable calendar must never look like a free day).
+- **Type and color (owner, 2026-12-24):** Home follows its mockups exactly, including type sizes and colors that differ from the tokens. They're in `HomeStyle.swift`.
 - **Mockups:** `home/home-morning.html`, `home/home.html` (sections `#chat`, `#changes`, `#job`), `home/home-evening.html`.
 
 ### Inbox

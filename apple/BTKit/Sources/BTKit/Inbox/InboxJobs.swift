@@ -23,6 +23,8 @@ struct InboxJob: Identifiable, Equatable, Sendable {
     let steps: Int
     let lastTool: String?
     let createdAt: Double
+    /// When it last changed, so for one that's over, when it ended.
+    var updatedAt: Double = 0
 
     var isOver: Bool { [.completed, .failed, .cancelled].contains(state) }
     /// A stopped job whose change nobody can confirm still needs the owner to end it.
@@ -100,7 +102,7 @@ extension InboxJob {
             id: entry.id, revision: entry.revision, sessionID: sessionID, branchID: branchID, instruction: instruction,
             state: State(rawValue: state) ?? .unknown, reason: entry.string("reason"), isStopping: entry.number("cancel_requested") == 1,
             resultTurnID: entry.string("result_turn_id"), steps: Int(entry.number("steps") ?? 0), lastTool: entry.string("last_tool"),
-            createdAt: entry.number("created_at") ?? 0
+            createdAt: entry.number("created_at") ?? 0, updatedAt: entry.number("updated_at") ?? 0
         )
     }
 }

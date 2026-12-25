@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The message box on Home, in Chat and for Inbox replies: only the message, Attach and Send.
+/// The message box in Chat and for Inbox replies: only the message, Attach and Send.
 struct ConversationComposer: View {
     @Binding var text: String
-    /// Whose draft takes the files. Nil on Home, where the message isn't Chat's yet.
+    /// Whose draft takes the files. Nil in a temporary chat, which takes none.
     var chat: ChatModel?
     var placeholder = "Message BT…"
     /// Why nothing can be sent now. The text stays.

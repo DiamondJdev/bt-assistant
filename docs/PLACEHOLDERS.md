@@ -36,11 +36,11 @@ Existing roadmaps have an "Edit" sheet for renaming, adding, removing and reorde
 
 Home in BT Dev shows no sample data. Each part comes from a real source or says what is missing:
 
-- The countdown, today's timeline and free time come from the calendar. While the calendar can't be read, Home gives the reason and shows no free time.
-- Projects and time spent come from BT Dev's own coding history, and the next milestone from the project's roadmap.
-- Deadlines come only from calendar events BT saved as deadlines, and Home says the list is partial. Assignments need a source before an empty list can mean nothing is due.
-- The latest conversation comes from the server. If the server stops answering, Home keeps the last one it knew and says so.
-- The morning briefing says it isn't available yet. Change the hours Home uses under Settings › Home schedule.
+- The countdown, the day's timeline and free time come from the calendar. While the calendar can't be read, Home gives the reason and shows no free time.
+- Suggested steps come from the calendar, the current roadmap stage of projects worked on in the last week, and Inbox. The time beside a project comes from BT Dev's own coding history.
+- Deadlines come only from calendar events BT saved as deadlines. The parts under a deadline are the tasks of its project's current stage. Assignments still need a source.
+- Finished and running jobs, Inbox and the latest conversation come from the server. A running job shows its steps, because the server doesn't know how far along it is. If the server stops answering, Home keeps what it last knew and says so.
+- Nothing writes a morning briefing yet, so its box says so and counts only events and projects. Priorities, important mail and weather show a dash. Change the hours Home uses under Settings › Home schedule.
 
 ## Mac 11 Chat
 

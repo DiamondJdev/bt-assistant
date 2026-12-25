@@ -23,6 +23,8 @@ public struct InboxAction: Identifiable, Equatable, Sendable {
     var jobID: String?
     /// All of what it would add, when the summary can't say that.
     var detail: String?
+    /// When it last changed, so for one that succeeded, when it did.
+    var updatedAt: Double = 0
 
     /// A failed action is known not to have happened, so the owner may ask for it again.
     var canApprove: Bool { state == .proposed || state == .failed }
@@ -230,7 +232,7 @@ private extension InboxAction {
             id: entry.id, pitchID: pitchID, revision: entry.revision, group: entry.string("group") ?? "",
             position: entry.number("position").map { Int($0) } ?? 0, summary: summary, state: State(rawValue: state) ?? .unknown,
             outcome: entry.string("outcome"), createdAt: entry.number("created_at") ?? 0, jobID: entry.string("job_id"),
-            detail: entry.string("detail")
+            detail: entry.string("detail"), updatedAt: entry.number("updated_at") ?? 0
         )
     }
 }

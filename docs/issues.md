@@ -2,9 +2,9 @@
 
 ## What's left
 
-As of December 24, 2026, 17 of the 20 items are done and 3 are open. The open ones, in the order they'll be done:
+As of December 25, 2026, 18 of the 20 items are done and 2 are open. The open ones, in the order they'll be done:
 
-1. Home 1, then the second review in Home 2.
+1. Home 2, the owner's second review.
 2. Inbox 1, starting with a short design for approval.
 
 ## Inbox
@@ -49,7 +49,7 @@ The UI should feel like an informal text conversation between me and the model. 
 ## Home
 
 1. The home page looks completely different from the design mockups. Review `design/mac-11/home/` and use the mockups there as the source-of-truth for the home page. Drift is not allowed.
-   - **Open.** Keep the layout of the mockups. Short empty states are fine, sample data isn't.
+   - **Done.** Morning, afternoon and evening each follow their mockup. Parts BT has no data for yet, such as the briefing and the weather, show a dash or a short note.
 2. Another review will be needed after the drift is fixed.
    - **Open.**
 

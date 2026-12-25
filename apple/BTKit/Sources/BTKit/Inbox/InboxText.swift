@@ -27,14 +27,14 @@ enum InboxText {
         "\(jobAge(date, now: now, calendar: calendar)) You can decide when it's back."
     }
 
-    /// Only a count Firefly stands behind now may say that nothing waits.
-    static func home(_ waiting: SourceState<Int>) -> (number: String?, title: String, detail: String?) {
+    /// Only a count Firefly stands behind now may say that nothing waits. Nil when BT doesn't know one.
+    static func home(_ waiting: SourceState<Int>) -> (number: String?, detail: String?) {
         switch waiting {
-        case .available(0): (nil, "Inbox is clear", nil)
-        case .available(let count): ("\(count)", "Waiting in Inbox", nil)
-        case .stale(let count): ("\(count)", "Waiting in Inbox", "BT's server isn't answering, so there may be more.")
-        case .loading: (nil, "Checking Inbox…", nil)
-        case .unavailable(let why), .denied(let why): (nil, "Inbox unavailable", why)
+        case .available(let count): ("\(count)", count == 0 ? "Nothing needs you." : nil)
+        case .stale(0): (nil, "BT's server isn't answering, so something may be waiting.")
+        case .stale(let count): ("\(count)", "BT's server isn't answering, so there may be more.")
+        case .loading: (nil, "Checking Inbox…")
+        case .unavailable(let why), .denied(let why): (nil, why)
         }
     }
 }
