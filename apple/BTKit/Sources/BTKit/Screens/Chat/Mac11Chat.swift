@@ -344,12 +344,16 @@ private struct ChatUsage: View {
                     HStack(spacing: 8) {
                         Text(name).frame(width: 64, alignment: .leading)
                         if let fraction = level.fraction { bar(fraction, isHigh: level.isHigh) }
-                        Text(level.label).lineLimit(1).fixedSize().frame(minWidth: 40, alignment: level.fraction == nil ? .leading : .trailing)
+                        // Without a bar, the text has the room to wrap.
+                        Text(level.label).fixedSize(horizontal: level.fraction != nil, vertical: true)
+                            .frame(minWidth: 40, alignment: level.fraction == nil ? .leading : .trailing)
                     }
                     .foregroundStyle(.mac11(.muted))
                 }
             }
         }
+        .modifier(RefreshAfterReset(resetAt: record?.session?.resetsAt) { await chat.loadLocalProviders() })
+        .modifier(RefreshAfterReset(resetAt: record?.week?.resetsAt) { await chat.loadLocalProviders() })
         .mac11(.small)
     }
 

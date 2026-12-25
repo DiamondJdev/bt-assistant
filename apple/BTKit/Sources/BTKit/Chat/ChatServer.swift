@@ -37,9 +37,15 @@ extension ChatAPI {
 /// Provider status and the Codex device-code sign-in, for the settings window.
 public protocol CodexSignInAPI: Sendable {
     func providers() async throws -> [ProviderStatus]
+    /// `refresh` asks for a new check, not the last one's answer.
+    func providers(refresh: Bool) async throws -> [ProviderStatus]
     func startCodexLogin() async throws -> CodexLogin
     func codexLogin() async throws -> CodexLogin
     func cancelCodexLogin() async throws -> CodexLogin
+}
+
+extension CodexSignInAPI {
+    public func providers(refresh: Bool) async throws -> [ProviderStatus] { try await providers() }
 }
 
 public struct URLSessionChatAPI: ChatAPI, CodexSignInAPI {
@@ -84,6 +90,10 @@ public struct URLSessionChatAPI: ChatAPI, CodexSignInAPI {
 
     public func providers() async throws -> [ProviderStatus] {
         try await get(endpoints.providersURL)
+    }
+
+    public func providers(refresh: Bool) async throws -> [ProviderStatus] {
+        try await get(endpoints.providersURL(refresh: refresh))
     }
 
     public func startCodexLogin() async throws -> CodexLogin {

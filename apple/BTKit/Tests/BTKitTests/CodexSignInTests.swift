@@ -202,6 +202,33 @@ struct CodexSignInTests {
         #expect(model.login == nil)
     }
 
+    /// Claude's row on the same screen comes from the same answer, which was fine.
+    @Test func aFailedSignInDoesNotMakeTheStatusesOld() async {
+        let api = FakeSignInAPI()
+        let model = CodexSignInModel(api: api)
+        await model.refresh()
+        api.startError = ChatServerError(status: 503, body: Data())
+        await model.signIn()
+        #expect(model.error != nil && model.statusError == nil)
+        api.providersError = URLError(.notConnectedToInternet)
+        await model.refresh()
+        #expect(model.statusError != nil)
+        api.providersError = nil
+        await model.refresh()
+        #expect(model.statusError == nil)
+    }
+
+    @Test func noSignInWithoutTheCLI() {
+        let missing = ProviderStatus(key: "codex", installed: false, version: nil, signedIn: false, accountLabel: nil, status: "error", resetAt: nil, message: nil)
+        #expect(!CodexSignInControls.offersSignIn(missing))
+    }
+
+    @Test func onlyARefreshAsksTheServerToCheckAgain() {
+        let endpoints = ChatEndpoints(serverAddress: "http://127.0.0.1:8081")
+        #expect(endpoints?.providersURL(refresh: true).absoluteString == "http://127.0.0.1:8081/providers?refresh=true")
+        #expect(endpoints?.providersURL(refresh: false) == endpoints?.providersURL)
+    }
+
     // MARK: The limit's reset time, with Settings open
 
     @Test func fetchesAgainOnceTheLimitResets() async throws {
@@ -261,7 +288,8 @@ struct CodexSignInTests {
         // The Settings scene removes its view on close; a bare NSWindow keeps it.
         window.contentView = nil
         window.close()
-        // A slow Mac can get one check in before this.
+        // A check that began before the close can still be on its way.
+        try await Task.sleep(for: .milliseconds(100))
         let calls = api.providerCalls
         try await Task.sleep(for: .seconds(3))
         #expect(api.providerCalls == calls)

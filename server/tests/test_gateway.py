@@ -215,6 +215,17 @@ def test_providers_lists_both(client, monkeypatch, fake_codex):
     assert all('email' not in p for p in body)
 
 
+def test_providers_check_again_only_when_asked(client, monkeypatch, fake_codex, tmp_path):
+    monkeypatch.setenv('BT_CLAUDE_BIN', FAKE_CLAUDE)
+    monkeypatch.setattr(config, '_config', None)
+    claude = lambda path: client.get(path).json()[0]['installed']
+    assert claude('/providers') is True
+    monkeypatch.setenv('BT_CLAUDE_BIN', str(tmp_path / 'missing'))
+    monkeypatch.setattr(config, '_config', None)
+    assert claude('/providers') is True
+    assert claude('/providers?refresh=true') is False
+
+
 def test_post_chat_accepts_provider_and_reports_fallback(client, monkeypatch):
     limit = Failure('usage_limit', 'limit', True, 1_900_000_000.0)
     monkeypatch.setitem(SESSIONS._providers, 'claude', FakeProvider([[TurnEnd('failed', limit)]], key='claude'))

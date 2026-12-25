@@ -1,6 +1,6 @@
 import Foundation
 
-enum HomePeriod: Equatable, Sendable { case morning, afternoon, evening }
+enum HomePeriod: CaseIterable, Sendable { case morning, afternoon, evening }
 
 /// The local hours at which Home changes.
 struct HomeSchedule: Codable, Equatable, Sendable {

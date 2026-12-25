@@ -48,7 +48,7 @@ The [phase 2 plan](superpowers/plans/2026-12-22-mac-11-phase-2.md) covers all of
 
 ### Settings and Home from the UI review
 
-- [ ] Restyle Settings to match Mac 11, with the new usage cards, a refresh icon, the same detail for Claude and Codex, and the real logos. [Settings 1 to 3 and Chat 1](issues.md#settings)
+- [x] Restyle Settings to match Mac 11, with the new usage cards, a refresh icon, the same detail for Claude and Codex, and the real logos. [Settings 1 to 3 and Chat 1](issues.md#settings)
 - [ ] Match Home to its mockups. [Home 1](issues.md#home)
 - [ ] Review Home a second time (owner). [Home 2](issues.md#home)
 
@@ -165,7 +165,7 @@ Nothing here is scheduled, so these have no checkboxes.
 - [x] Triage 1: project notes in the vault have an `id` and the agreed frontmatter, and active and paused projects have a roadmap. Done 2026-12-20.
 - [x] Triage 2: Syncthing keeps the Obsidian vault in sync between the Mac and the Pi (PR #40). Done 2026-12-20 ([plan](superpowers/plans/2026-12-18-triage-2-syncthing.md)).
 - [x] Mac 11 phase 1, apart from the open checks above: local turns with both providers and safe reconnection, in the installed BT Dev and against an isolated Pi pod ([evidence](research/mac-11/phase-1-evidence.md)).
-- [x] Mac 11 phase 2, so far: 11 of the 20 [UI review](issues.md) items, and T3 steps 1 to 5 except the leftovers above.
+- [x] Mac 11 phase 2, so far: 17 of the 20 [UI review](issues.md) items, and T3 steps 1 to 5 except the leftovers above.
 
 ## Decisions
 

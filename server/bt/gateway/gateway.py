@@ -153,7 +153,10 @@ async def ready() -> dict | JSONResponse:
 
 
 @app.get("/providers")
-async def providers() -> list[dict]:
+async def providers(refresh: bool = False) -> list[dict]:
+	if refresh:  # the owner asked, as in the Mac runtime's status()
+		for key in PROVIDERS:
+			STATUS.clear_rejected(key)
 	return [status.wire() for status in await STATUS.all()]
 
 

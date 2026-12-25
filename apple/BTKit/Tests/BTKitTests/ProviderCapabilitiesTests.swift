@@ -69,7 +69,7 @@ import Testing
         // 1900000000 is 5:46 PM UTC.
         #expect(shown(reading(61), after: 301).label == "61% at 5:46 PM" && shown(reading(61), after: 301).isStale)
         #expect(!shown(reading(61), after: 301).isHigh)
-        #expect(shown(reading(61, resets: 10), after: 11).label == "Unknown since reset" && shown(reading(61, resets: 10), after: 11).fraction == nil)
+        #expect(shown(reading(61, resets: 10), after: 11).label == "Limit starts with your first message" && shown(reading(61, resets: 10), after: 11).fraction == nil)
     }
 
     @Test func eachLimitAndWindowHasAName() {

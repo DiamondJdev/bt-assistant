@@ -4,9 +4,13 @@ import Observation
 /// Codex's status and the device-code sign-in shown in the settings window.
 @MainActor @Observable
 public final class CodexSignInModel {
-    public private(set) var codex: ProviderStatus?
+    /// Everything the last answer listed, not only Codex.
+    public private(set) var providers: [ProviderStatus] = []
+    public var codex: ProviderStatus? { providers.first { $0.key == "codex" } }
     public private(set) var login: CodexLogin?
     public private(set) var error: String?
+    /// Why the last status check failed, so `providers` may be old. `error` also covers the sign-in.
+    public private(set) var statusError: String?
 
     private let api: CodexSignInAPI
     private let pollInterval: Duration
@@ -24,13 +28,15 @@ public final class CodexSignInModel {
 
     public var isPending: Bool { login?.state == "pending" }
 
-    public func refresh() async {
+    public func refresh(checkAgain: Bool = false) async {
         do {
-            codex = try await api.providers().first { $0.key == "codex" }
+            providers = try await api.providers(refresh: checkAgain)
+            statusError = nil
             // A pending sign-in that nothing polls ended on an error; keep it.
             if !isPending || polling != nil { error = nil }
         } catch {
-            self.error = Self.message(error)
+            statusError = Self.message(error)
+            self.error = statusError
         }
     }
 

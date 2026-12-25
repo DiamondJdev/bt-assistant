@@ -129,8 +129,8 @@ import Testing
         let model = try await model(Server(Self.library()))
         let library = try #require(model.library.value)
         let views: [(String, AnyView)] = [
-            ("memory", AnyView(Form { Mac11MemorySettings(library: model) }.formStyle(.grouped))),
-            ("skills", AnyView(Form { Mac11SkillSettings(library: model) }.formStyle(.grouped))),
+            ("memory", AnyView(ScrollView { VStack { Mac11MemorySettings(library: model) } })),
+            ("skills", AnyView(ScrollView { VStack { Mac11SkillSettings(library: model) } })),
             ("edit", AnyView(MemoryEditor(memory: library.memories[0], library: model))),
         ]
         for (name, view) in views {

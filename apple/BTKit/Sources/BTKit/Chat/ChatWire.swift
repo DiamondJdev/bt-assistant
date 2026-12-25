@@ -342,6 +342,10 @@ public struct ChatEndpoints: Equatable, Sendable {
     public var libraryURL: URL { url(path: "/library") }
     public var requestsURL: URL { url(path: "/requests") }
     public var providersURL: URL { url(path: "/providers") }
+    /// `refresh` makes the server check again instead of answering from its last check.
+    func providersURL(refresh: Bool) -> URL {
+        url(path: "/providers", query: refresh ? [URLQueryItem(name: "refresh", value: "true")] : [])
+    }
     public var codexLoginURL: URL { url(path: "/providers/codex/login") }
 
     /// Where the Mac app reserves the turns it runs itself.
