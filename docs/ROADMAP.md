@@ -50,7 +50,7 @@ The [phase 2 plan](superpowers/plans/2026-12-22-mac-11-phase-2.md) covers all of
 
 - [x] Restyle Settings to match Mac 11, with the new usage cards, a refresh icon, the same detail for Claude and Codex, and the real logos. [Settings 1 to 3 and Chat 1](issues.md#settings)
 - [x] Match Home to its mockups. [Home 1](issues.md#home)
-- [ ] Review Home a second time (owner). [Home 2](issues.md#home)
+- [x] Review Home a second time (owner). [Home 2](issues.md#home)
 
 ### Chat behavior from the T3 Code list
 
