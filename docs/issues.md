@@ -2,9 +2,9 @@
 
 ## What's left
 
-As of December 24, 2026, 11 of the 20 items are done and 9 are open. The open ones, in the order they'll be done:
+As of December 24, 2026, 12 of the 20 items are done and 8 are open. The open ones, in the order they'll be done:
 
-1. Chat 8 and 14: delete chats, and let models propose deleting a skill.
+1. Chat 8: delete chats.
 2. Settings 1, 2 and 3, which also finish Chat 1.
 3. Home 1, then the second review in Home 2.
 4. Inbox 1, starting with a short design for approval.
@@ -46,7 +46,7 @@ The UI should feel like an informal text conversation between me and the model. 
 13. Make the `edit`, `retry`, and `fork` icons only appear under messages on hover.
     - **Done.**
 14. Bugs: models cannot suggest/propose deletion of skills, even upon request. They need this functionality.
-    - **Open.**
+    - **Done.** Ask in any chat, with Claude or ChatGPT. The request waits in Inbox with a list of the skill's files, and the skill goes only when you accept. If the skill changes in the meantime, BT asks again. Skills that come with BT can't be deleted.
 
 ## Home
 
