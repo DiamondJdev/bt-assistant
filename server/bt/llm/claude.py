@@ -237,6 +237,7 @@ def model_info(model: dict[str, Any]) -> Model:
 		efforts=None if efforts is None else tuple(efforts), native=model.get("resolvedModel"),
 		input_types=("text", "image") if checked else None, file_limits={"image": IMAGE_BYTES} if checked else None,
 		image_tokens=IMAGE_TOKENS if checked else None, summaries=checked,
+		auto=model.get("supportsAutoMode") is True,
 	)
 
 

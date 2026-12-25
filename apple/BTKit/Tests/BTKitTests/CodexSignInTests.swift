@@ -217,6 +217,17 @@ struct CodexSignInTests {
         #expect(api.providerCalls == 2 && shared == 1)
     }
 
+    /// A busy Mac can take longer to show the answer than the limit had left.
+    @Test func aLimitThatResetsBeforeItIsShownIsCheckedAgain() async throws {
+        let api = FakeSignInAPI()
+        api.limit = .init(resetsIn: -5, answers: 1)
+        let model = CodexSignInModel(api: api)
+        let window = Self.show(model, api)
+        defer { window.close() }
+        try await eventually { model.codex?.status == "ready" }
+        #expect(api.providerCalls == 2)
+    }
+
     /// The server's clock can be behind, and the network can still be down after sleep.
     @Test(arguments: [false, true])
     func checksAgainWhenTheFirstCheckDoesNotHelp(fails: Bool) async throws {

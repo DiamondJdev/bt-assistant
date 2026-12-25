@@ -14,13 +14,15 @@ public struct RuntimeModel: Decodable, Equatable, Sendable {
     public let context: Int?
     /// The largest file it takes in bytes, by input type.
     public let fileLimits: [String: Int]?
+    /// Whether it can run in Auto.
+    public let auto: Bool?
 
     /// The levels that can be offered. An unknown list offers none.
     public var efforts: [String] { reportedEfforts ?? [] }
 
     init(
         id: String, name: String, isDefault: Bool, efforts: [String]?, defaultEffort: String? = nil,
-        inputTypes: [String]? = nil, context: Int?, fileLimits: [String: Int]? = nil
+        inputTypes: [String]? = nil, context: Int?, fileLimits: [String: Int]? = nil, auto: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -30,10 +32,11 @@ public struct RuntimeModel: Decodable, Equatable, Sendable {
         self.inputTypes = inputTypes
         self.context = context
         self.fileLimits = fileLimits
+        self.auto = auto
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, isDefault = "default", reportedEfforts = "efforts", defaultEffort, inputTypes, context, fileLimits
+        case id, name, isDefault = "default", reportedEfforts = "efforts", defaultEffort, inputTypes, context, fileLimits, auto
     }
 }
 

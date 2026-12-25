@@ -67,10 +67,10 @@ These are the settings T3 Code passes to each CLI, except that Bypass permission
 | --- | --- | --- | --- | --- |
 | Read-only | Ask | Ask | `default` | `read-only` sandbox, `untrusted` |
 | Auto-accept edits | Yes | Claude asks. Codex runs them in its sandbox and asks to go beyond it | `acceptEdits` | `workspace-write` sandbox, `on-request` |
-| Auto | Yes | The provider's review decides | `auto`; what it leaves open is asked | `workspace-write` sandbox, `on-request`, `auto_review` |
+| Auto | Yes | The provider's review decides | `auto`; what it leaves open is asked | `workspace-write` sandbox, `on-request`, `auto_review`, which answers for the owner |
 | Bypass permissions | Yes | Never ask | `bypassPermissions` | `danger-full-access`, `never` |
 
-Claude runs commands that only read without asking in every mode. Codex 0.175.0 asks about every command under `untrusted`, even `cat`, so Read-only asks more often with Codex.
+Claude runs commands that only read without asking in every mode. Codex 0.175.0 asks about every command under `untrusted`, even `cat`, so Read-only asks more often with Codex. Codex may also pick its own reviewer when none is named, so BT names the owner in every mode but Auto.
 
 The two CLIs differ in ways the owner will notice:
 

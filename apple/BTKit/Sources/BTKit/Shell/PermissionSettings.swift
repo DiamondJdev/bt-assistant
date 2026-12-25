@@ -59,11 +59,11 @@ struct PermissionSettings: View {
                 let name = (folder.path as NSString).abbreviatingWithTildeInPath
                 LabeledContent {
                     Button("Remove") { permissions.removeFolder(folder.path) }
-                        .help("Takes it from these chats, with what is always allowed there")
+                        .help("Takes it from these chats, with what you allowed there")
                         .accessibilityLabel("Remove \(name)")
                 } label: {
                     Text(name).lineLimit(1).truncationMode(.middle)
-                    Text(folder.chats == 1 ? "1 chat" : "\(folder.chats) chats")
+                    Text((folder.chats == 1 ? "1 chat" : "\(folder.chats) chats") + (permissions.bypassFolders.contains(folder.path) ? " · Bypass permissions confirmed" : ""))
                 }
             }
         }

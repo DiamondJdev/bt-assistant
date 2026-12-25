@@ -110,6 +110,52 @@ import Testing
         #expect(chat.selectedSessionID == "s-1" && chat.fileAccess?.folder == (removes ? nil : other.path))
     }
 
+    // MARK: Auto and Bypass permissions
+
+    @Test func bypassIsConfirmedOnceInEachFolder() async throws {
+        let chat = try await connected()
+        #expect(chat.turnOn(.bypass) && chat.fileAccess == nil)  // no folder, nothing to turn on
+        chat.work(in: folder)
+        #expect(!chat.turnOn(.bypass) && chat.fileAccess?.mode == .readOnly)
+        chat.agreeToBypass()
+        #expect(chat.fileAccess?.mode == .bypass)
+        await send("Hi", in: chat)
+        #expect(provider.bodies.last?["files"] == ["folder": .string(folder.path), "mode": "bypass"])
+        #expect(chat.turnOn(.readOnly) && chat.turnOn(.bypass) && chat.fileAccess?.mode == .bypass)
+        chat.choose(folder.appendingPathComponent("other"))
+        #expect(chat.fileAccess?.mode == .readOnly && !chat.turnOn(.bypass))
+        // Kept after a restart, until the folder is removed.
+        let again = ChatPermissions(defaults: defaults)
+        #expect(again.bypassFolders == [folder.path])
+        again.set(nil, in: "s-1")
+        #expect(again.folders.map(\.path) == [folder.path] && again.folders.map(\.chats) == [0])  // or there'd be no way to take it back
+        again.removeFolder(folder.path)
+        #expect(ChatPermissions(defaults: defaults).bypassFolders.isEmpty)
+    }
+
+    @Test func aModelWithoutAutoPutsTheChatInReadOnly() async throws {
+        provider.extraModels = [RuntimeModel(id: "old", name: "Old", isDefault: false, efforts: [], context: nil, auto: false)]
+        let chat = try await connected()
+        chat.work(in: folder)
+        #expect(chat.turnOn(.auto) && chat.fileAccess?.mode == .auto)
+        chat.dropModeModelCannotRun()
+        #expect(chat.fileAccess?.mode == .auto && chat.notice == nil)
+        chat.pick(model: "old", of: "claude")
+        #expect(chat.problem(with: .auto) == "Old can't run Auto." && chat.problem(with: .bypass) == nil)
+        // Even when no screen has noticed yet.
+        await send("Hi", in: chat)
+        #expect(provider.bodies.last?["files"] == ["folder": .string(folder.path), "mode": "read-only"])
+        #expect(chat.fileAccess?.mode == .readOnly)
+        _ = chat.turnOn(.auto)
+        #expect(chat.fileAccess?.mode == .readOnly)
+        // What the row under the box does as soon as the model changes.
+        chat.pick(model: "opus", of: "claude")
+        _ = chat.turnOn(.auto)
+        chat.pick(model: "old", of: "claude")
+        chat.dropModeModelCannotRun()
+        #expect(chat.fileAccess?.mode == .readOnly && chat.notice == "Old can't run Auto. This chat is in Read-only from your next message.")
+    }
+
     // MARK: Questions
 
     @Test func eachQuestionGetsItsOwnAnswerOnce() async throws {

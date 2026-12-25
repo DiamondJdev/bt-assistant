@@ -100,11 +100,33 @@ Probed on 2026-12-24 with Claude Code 2.1.358 and Codex 0.175.0:
 - [x] With both providers: an edit without a card, a command that asks, "Always allow", the same command again without a card, Remove, and the card back. (With Codex, the card after Remove was checked through the bundled runtime.)
 - [x] Back to Read-only: the next edit asks. (Codex through the bundled runtime.)
 - [x] Inbox and Settings › Permissions against their mockups.
-- [ ] The notification and its buttons. macOS has to be allowed to show it first.
+- [x] The notification. The owner tried it on 2026-12-24. Its Deny button is covered by tests only.
 
 ## Part 3: Auto and Bypass permissions
 
-Adds both modes, the reason shown when a provider can't run Auto, and the one-time confirmation for Bypass permissions in a folder.
+Tried on 2026-12-24 with Claude Code 2.1.358 and Codex 0.175.0, through the bundled runtime:
+
+- Claude lists `supportsAutoMode` for each model and leaves it out for Haiku 4.5, which then asks as in Read-only. Codex says nothing per model.
+- In Auto, neither provider asked about an edit, `git add`, `curl` or a force push the message asked for. No reviewer refused anything, so how a refusal looks has only been tested with made-up events.
+- In Bypass permissions both wrote outside the folder without asking. Claude's skill script was declined; Codex ran it.
+- Going back to Read-only made the next command ask with both.
+
+### Task 9: The runtime
+
+- [x] Modes `auto` and `bypass`, with the spec's settings for each CLI and the owner named as Codex's reviewer in the other modes.
+- [x] The capability record says whether a model has Auto.
+- [x] A command Codex's reviewer refuses shows as a step that didn't work.
+
+### Task 10: The app
+
+- [x] Both modes in the menu. Auto is disabled with the reason, and a chat in Auto drops to Read-only with a notice when its model can't run it.
+- [x] Bypass permissions asks once in each folder and turns the chip amber. Removing the folder in Settings forgets the answer.
+
+### Task 11: Live checks in BT Dev
+
+- [x] With both providers: Auto runs a command without a card, and Bypass permissions writes outside the folder without one.
+- [x] The confirmation appears once, Cancel changes nothing, and the chip is amber until the mode changes.
+- [x] Switching to Haiku 4.5 in Auto drops to Read-only and says so.
 
 ## Most likely to go wrong
 

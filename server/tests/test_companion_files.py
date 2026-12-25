@@ -406,7 +406,7 @@ async def test_codex_never_accepts_what_it_cannot_show(monkeypatch, tmp_path, fo
     ({'type': 'commandExecution', 'status': 'completed', 'exitCode': 0}, FileStep('command', True)),
     ({'type': 'commandExecution', 'status': 'failed'}, FileStep('command', False)),
     ({'type': 'fileChange', 'status': 'completed'}, FileStep('edit', True)),
-    ({'type': 'commandExecution', 'status': 'declined'}, None),
+    ({'type': 'commandExecution', 'status': 'declined'}, FileStep('command', False)),  # by Codex's reviewer
 ])
 @sync
 async def test_codex_steps(monkeypatch, tmp_path, folder, item, step):
@@ -414,7 +414,24 @@ async def test_codex_steps(monkeypatch, tmp_path, folder, item, step):
     put = []
     monkeypatch.setattr(session._events, 'put', put.append)
     session.on_notification('item/completed', {'threadId': THREAD, 'turnId': TURN, 'item': item})
-    assert put == ([step] if step else [])
+    assert put == [step]
+    await server.close()
+
+
+@sync
+async def test_the_owners_no_is_not_shown_twice(monkeypatch, tmp_path, folder):
+    server, session, _ = await codex_session(monkeypatch, tmp_path, folder, Reply(False))
+    await session.on_request('item/commandExecution/requestApproval', {'itemId': 'i1', 'command': 'make test', 'cwd': str(folder)})
+    put = []
+    monkeypatch.setattr(session._events, 'put', put.append)
+    session.on_notification('item/completed', {'threadId': THREAD, 'turnId': TURN, 'item': {'type': 'commandExecution', 'id': 'i1', 'status': 'declined'}})
+    assert put == []
+    # Nor in a chat without files, where BT says no by itself.
+    session._files = None
+    await session.on_request('item/fileChange/requestApproval', {'itemId': 'i2'})
+    put.clear()
+    session.on_notification('item/completed', {'threadId': THREAD, 'turnId': TURN, 'item': {'type': 'fileChange', 'id': 'i2', 'status': 'declined'}})
+    assert put == []
     await server.close()
 
 
@@ -431,19 +448,27 @@ def suggest(*rules, kind='addRules', behavior='allow'):
     return [{'type': kind, 'destination': 'localSettings', 'behavior': behavior, 'rules': [{'toolName': t, 'ruleContent': c} for t, c in rules]}]
 
 
+# Codex may pick its own reviewer when nobody names one, so the owner is named in every mode but Auto.
+@pytest.mark.parametrize('mode, claude, codex, note', [
+    ('read-only', 'default', ('read-only', 'untrusted', 'user'), 'asked before anything changes'),
+    ('accept-edits', 'acceptEdits', ('workspace-write', 'on-request', 'user'), 'edit files there without asking'),
+    ('auto', 'auto', ('workspace-write', 'on-request', 'auto_review'), 'reviewer'),
+    ('bypass', 'bypassPermissions', ('danger-full-access', 'never', 'user'), 'outside that folder too'),
+])
 @sync
-async def test_auto_accept_edits_uses_each_clis_own_settings(monkeypatch, tmp_path, folder):
+async def test_each_mode_uses_the_clis_own_settings(monkeypatch, tmp_path, folder, mode, claude, codex, note):
     seen = options(monkeypatch)
     provider = use_claude(monkeypatch, tmp_path, claude_lines(text='x'))
-    await run(files=files(folder, 'accept-edits'))
-    assert seen[0].permission_mode == 'acceptEdits' and seen[0].setting_sources == []
+    await run(files=files(folder, mode))
+    assert seen[0].permission_mode == claude and seen[0].setting_sources == []
+    assert seen[0].hooks['PreToolUse']  # skills' scripts are declined in every mode
     message = next(w for w in provider.transports[0].writes if w.get('type') == 'user')['message']['content']
-    assert 'without asking' in message
+    assert note in message
     log = use_fixture(monkeypatch, tmp_path, codex_lines(text='x'))
     server = AppServer(files_argv)
-    await CodexProvider(AppServer(), server).open_session(Conversation('s1', None, files=FileAccess(str(folder), 'accept-edits')), None)
+    await CodexProvider(AppServer(), server).open_session(Conversation('s1', None, files=FileAccess(str(folder), mode)), None)
     params = sent(log, 'thread/start')[0]['params']
-    assert (params['sandbox'], params['approvalPolicy']) == ('workspace-write', 'on-request')
+    assert (params['sandbox'], params['approvalPolicy'], params['approvalsReviewer']) == codex
     await server.close()
 
 

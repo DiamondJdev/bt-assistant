@@ -38,6 +38,7 @@ class Model:
 	input_types: tuple[str, ...] | None = None
 	context: int | None = None  # tokens
 	file_limits: dict[str, int] | None = None  # bytes, by input type
+	auto: bool | None = None  # whether it can run in the CLI's auto mode
 	native: str | None = None  # the name turns report it by, when `id` is an alias; never sent
 	image_tokens: int | None = None  # the most one image can cost; without it the model gets no images; never sent
 	summaries: bool = False  # known to send reasoning summaries when asked; never sent

@@ -128,11 +128,14 @@ struct CodexSignInControls: View {
     /// The status on screen.
     private var codex: ProviderStatus? { known ?? model.codex }
 
-    /// Waits out the limit on screen, then checks until it's gone, a few times at most. A reset time already past isn't waited for.
+    /// A limit can reset between the answer and this screen showing it, which still needs a check.
+    private static let justReset: TimeInterval = 30
+
+    /// Waits out the limit on screen, then checks until it's gone, a few times at most. A reset time long past isn't waited for.
     private func refreshAfterReset() async {
-        guard let wait = codex?.resetAt?.timeIntervalSinceNow, wait > 0 else { return }
+        guard let wait = codex?.resetAt?.timeIntervalSinceNow, wait > -Self.justReset else { return }
         // More than one check, for a server clock behind this one or a network still down after sleep.
-        for delay in [wait + 1, 5, 30, 60] {
+        for delay in [max(wait, 0) + 1, 5, 30, 60] {
             // A new reset time, or closing Settings, cancels this.
             guard (try? await Task.sleep(for: .seconds(delay))) != nil else { return }
             // Its own task, so the first call's new reset time can't cancel the second.

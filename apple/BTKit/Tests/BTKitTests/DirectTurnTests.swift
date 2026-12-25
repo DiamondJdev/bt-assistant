@@ -275,6 +275,7 @@ final class FakeRuntime: DirectRuntime {
     /// What the runtime says against a temporary chat, by provider.
     var temporaryProblems: [String: String] = [:]
     var listsNoModels: Set<String> = []
+    var extraModels: [RuntimeModel] = []
     var onReport: (() async -> Void)?
     var fit = RuntimeFit(fits: true, needed: 1, window: 2)
     var interrupts = 0
@@ -297,7 +298,7 @@ final class FakeRuntime: DirectRuntime {
         ), models: ready && !listsNoModels.contains(provider) ? [
             RuntimeModel(id: "opus", name: "Opus", isDefault: true, efforts: ["low", "high", "max"], context: nil),
             RuntimeModel(id: "sonnet", name: "Sonnet", isDefault: false, efforts: ["low", "high"], context: nil),
-        ] : nil, capabilities: capabilities, temporaryProblem: temporaryProblems[provider])
+        ] + extraModels : nil, capabilities: capabilities, temporaryProblem: temporaryProblems[provider])
     }
 
     var fitted: [[String: JSONValue]] = [], compacted: [[String: JSONValue]] = []
