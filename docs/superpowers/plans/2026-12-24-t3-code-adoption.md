@@ -1,6 +1,6 @@
 # Adopting T3 Code's ideas
 
-**Status:** The owner approved the list on December 24, 2026. Steps 1 to 4 are built; the rest isn't started. The owner settled the scheduler's [open questions](#6-scheduler) the same day.
+**Status:** The owner approved the list on December 24, 2026. Steps 1 to 5 are built, apart from their unticked checks; steps 6 to 9 aren't started. The owner settled the scheduler's [open questions](#6-scheduler) the same day.
 
 **Goal:** Bring over the parts of [T3 Code](https://github.com/pingdotgg/t3code) that BT lacks. This plan comes from a review of T3 Code at `0401315` and BT at `7b112e0`.
 
