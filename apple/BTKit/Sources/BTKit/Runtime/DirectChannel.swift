@@ -43,6 +43,8 @@ final class DirectChannel {
     private var closed: [CheckedContinuation<Void, Never>] = []
     /// True once Firefly has answered `hello`.
     private(set) var isReady = false
+    /// What it sent with that answer. Nil from an older server.
+    private(set) var claudeModels: JSONValue?
     /// Every page of changes, asked for or live, in the order Firefly sent them.
     var onChanges: ((ChangePage) -> Void)?
 
@@ -71,7 +73,9 @@ final class DirectChannel {
         }
         switch try await exchange(.hello(profileID: profileID), on: socket) {
         // The connection may have gone since the answer came.
-        case .ready(profileID) where self.socket === socket: isReady = true
+        case .ready(profileID, let models) where self.socket === socket:
+            claudeModels = models
+            isReady = true
         case .error(let refusal):
             drop(socket)
             throw refusal

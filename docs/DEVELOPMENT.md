@@ -106,6 +106,8 @@ BT Dev's Chat runs every turn this way; the installed BT still sends messages to
 
 `bt/llm/capabilities.py` makes one record per host, profile, provider and CLI version: the models and what they take, whether compaction and reasoning summaries are supported, and how much of each usage limit is spent. Anything the CLI doesn't report is `null` or `"unknown"`. The Mac's runtime sends its record with the provider's status, and the model picker and Settings read it. The server returns records for its own subscriptions at `GET /providers/capabilities`, with `null` in place of a record while a provider is signed out. BT never merges the two hosts' records.
 
+The Claude CLI doesn't say which models take images or send reasoning summaries, so `bt/llm/claude_models.json` does. A model that isn't in it gets text only. To add one, edit that file and update the server; the app doesn't need a new build. The server sends the list each time BT Dev connects, and BT Dev saves it as `companion/claude-models.json` in its data folder. The runtime uses that copy even when its built-in one is newer, so update the server first. Without a valid saved copy it uses the built-in one. To see an edit without a server, delete the saved copy and run `make companion`.
+
 A usage reading is current for 5 minutes, or until its window resets, and stale after that. BT asks each CLI for usage when something needs the record, at most every 5 minutes (30 seconds after a failed read) unless you press **Refresh provider status**, and updates it from your own turns. Sending a message doesn't wait for a read when BT already has a reading. It never starts a turn to find out. For Claude it starts the CLI and sends `get_usage` through a private call in the Python SDK, which has no public one, so check that usage still shows after updating the SDK.
 
 ### The pending turn
@@ -150,10 +152,12 @@ Both commands run the real `claude` CLI on your plan, so run them by hand and ne
 
 ```sh
 uv run python scripts/smoke_provider.py claude   # or: ollama
-uv run python scripts/record_claude_fixture.py OUT.ndjson "prompt" ["prompt" ...]
+BT_CLAUDE_MODEL=haiku PYTHONPATH=. uv run python scripts/record_claude_fixture.py --out tests/fixtures/claude/text.ndjson --scenario text
 ```
 
-The smoke script uses a temporary database, sends one short prompt, and prints the provider status, reply, elapsed time and tools used. It exits 0 after a completed turn. The recorder writes a scrubbed replay fixture for `tests/test_claude.py`; read the output before committing it.
+The smoke script uses a temporary database, sends one short prompt, and prints the provider status, reply, elapsed time and tools used. It exits 0 after a completed turn. The recorder's scenarios are `text`, `tool`, `approval_declined`, `interrupt`, `crash_mid_turn` and `resume`. It removes paths and account details; read the output, and run the check under [Codex provider checks](#codex-provider-checks) on `tests/fixtures/claude/`, before committing it. `usage_limit` is written by hand.
+
+`tests/test_provider_contract.py` plays the same scenarios for Claude and Codex and expects the same behavior from both. A new provider has to pass it too.
 
 Temporary chat runs only on Claude versions that passed `scripts/audit_temporary_chat.py`. After a Claude update, [run the audit](research/mac-11/temporary-chat-audit.md#allowing-a-new-claude-version) before allowing the new version.
 

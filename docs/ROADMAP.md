@@ -28,6 +28,7 @@ Tick an item only after verifying it, here and in the doc it links to. Items mar
 
 - [ ] Require the three PR checks before merging to `main`, in the GitHub repository settings (owner). [T3 step 1](superpowers/plans/2026-12-24-t3-code-adoption.md#1-pr-checks)
 - [ ] Measure a chat search on Firefly. Add an index if it takes longer than half a second. [T3 step 2](superpowers/plans/2026-12-24-t3-code-adoption.md#2-search-and-older-chats)
+- [ ] Try Claude Fable 5.2 with images and thinking summaries, once the account has usage credits (owner). BT already offers it. [T3 step 4](superpowers/plans/2026-12-24-t3-code-adoption.md#4-model-support-as-data)
 - [ ] Restart the Mac and check that BT Dev starts silently (owner). [Phase 1 evidence](research/mac-11/phase-1-evidence.md#pending)
 - [ ] Remove the login item in System Settings and record what BT Dev shows (owner). [Phase 1 evidence](research/mac-11/phase-1-evidence.md#pending)
 - [ ] Turn a tool's access off in System Settings while BT Dev runs. In the last test, a revoked grant reached the app only after a relaunch. [Exit decision](research/mac-11/phase-1-evidence.md#exit-decision)
@@ -53,11 +54,10 @@ The [phase 2 plan](superpowers/plans/2026-12-22-mac-11-phase-2.md) covers all of
 
 ### Chat behavior from the T3 Code list
 
-- [ ] Add models without a new app build, and try Claude Fable 5.2. [T3 step 4](superpowers/plans/2026-12-24-t3-code-adoption.md#4-model-support-as-data)
 - [ ] List the steps BT took under spoken replies and the results of Firefly jobs too. [Placeholders](PLACEHOLDERS.md#mac-11-chat)
-- [ ] Hold Claude and Codex to one shared test suite. [T3 step 5](superpowers/plans/2026-12-24-t3-code-adoption.md#5-one-provider-contract-suite)
+- [x] Hold Claude and Codex to one shared test suite. [T3 step 5](superpowers/plans/2026-12-24-t3-code-adoption.md#5-one-provider-contract-suite)
 - [ ] Answer several chats at once, with one queued follow-up in each. [T3 step 7](superpowers/plans/2026-12-24-t3-code-adoption.md#7-several-chats-at-once-and-a-queued-follow-up)
-- [ ] Name chats from what they're about, and add renaming. Needs T3 step 4. [T3 step 8](superpowers/plans/2026-12-24-t3-code-adoption.md#8-chat-titles)
+- [ ] Name chats from what they're about, and add renaming. [T3 step 8](superpowers/plans/2026-12-24-t3-code-adoption.md#8-chat-titles)
 
 ### Proactive Inbox
 
@@ -165,7 +165,7 @@ Nothing here is scheduled, so these have no checkboxes.
 - [x] Triage 1: project notes in the vault have an `id` and the agreed frontmatter, and active and paused projects have a roadmap. Done 2026-12-20.
 - [x] Triage 2: Syncthing keeps the Obsidian vault in sync between the Mac and the Pi (PR #40). Done 2026-12-20 ([plan](superpowers/plans/2026-12-18-triage-2-syncthing.md)).
 - [x] Mac 11 phase 1, apart from the open checks above: local turns with both providers and safe reconnection, in the installed BT Dev and against an isolated Pi pod ([evidence](research/mac-11/phase-1-evidence.md)).
-- [x] Mac 11 phase 2, so far: 11 of the 20 [UI review](issues.md) items, and T3 steps 1 to 3 except the leftovers above.
+- [x] Mac 11 phase 2, so far: 11 of the 20 [UI review](issues.md) items, and T3 steps 1 to 4 except the leftovers above.
 
 ## Decisions
 

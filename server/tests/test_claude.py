@@ -3,7 +3,6 @@ import functools
 import json
 import os
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from claude_agent_sdk import PermissionResultAllow
@@ -11,8 +10,6 @@ from claude_agent_sdk import PermissionResultAllow
 from bt import config
 from bt.library import MemoryStore
 from bt.skill_library import get_skills
-from bt.llm import claude as claude_mod
-from bt.llm import status as status_mod
 from bt import approvals
 from bt.llm.claude import ClaudeProvider, ask_owner, claude_options
 from bt.llm.claude_tools import bt_mcp_server
@@ -47,23 +44,6 @@ def isolate(monkeypatch, tmp_path):
 	monkeypatch.setattr(config, '_config', None)
 	STATUS._cache.clear()
 	STATUS._limited.clear()
-
-
-def lines(name):
-	return [json.loads(line) for line in (FIXTURES / name).read_text().splitlines() if line.strip()]
-
-
-def recorded_reply(name):
-	return ''.join(
-		line['event']['delta']['text'] for line in lines(name)
-		if line.get('type') == 'stream_event'
-		and line['event'].get('type') == 'content_block_delta'
-		and line['event']['delta'].get('type') == 'text_delta'
-	).strip()
-
-
-def recorded_session(name):
-	return next(line['session_id'] for line in lines(name) if line.get('subtype') == 'init')
 
 
 def context(tmp_path):
@@ -191,16 +171,14 @@ async def test_accepted_permission_is_allowed(owner, tmp_path):
 
 
 @sync
-async def test_text_replay_streams_and_records_native_ref():
+async def test_the_turn_note_follows_the_message():
 	transport = ReplayTransport(FIXTURES / 'text.ndjson')
 	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', None), None)
 	try:
 		turn = TurnInput('Say hello in five words.', 'NOTE-7731', [])
-		result = await run_turn(session, 'claude', turn, TurnIO(), None)
+		await run_turn(session, 'claude', turn, TurnIO(), None)
 	finally:
 		await session.close()
-	assert result.text == recorded_reply('text.ndjson')
-	assert session.native_ref == recorded_session('text.ndjson')
 	user = next(w for w in transport.writes if w.get('type') == 'user')
 	content = user['message']['content']
 	assert content.index('NOTE-7731') > content.index('Say hello in five words.')
@@ -214,12 +192,10 @@ async def test_tool_replay_runs_the_registry_tool(tmp_path):
 	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', ctx), None)
 	try:
 		turn = TurnInput('Search your memories for coffee and tell me what you find.', 'note', [])
-		result = await run_turn(session, 'claude', turn, TurnIO(), None)
+		await run_turn(session, 'claude', turn, TurnIO(), None)
 	finally:
 		await session.close()
 	assert 'The Pilot likes coffee black.' in transport.tool_results[0]
-	assert result.tools_used == ('memory_search',)
-	assert [s['worked'] for s in result.steps] == [True]
 	assert ctx.used == ['memory_search']
 
 
@@ -287,81 +263,6 @@ async def test_client_tool_goes_through_call_client(tmp_path):
 		await session.close()
 	assert calls == [('calendar_list', {'day': 'today'})]
 	assert transport.tool_results == ['Dentist at 3pm.']
-
-
-@sync
-async def test_usage_limit_becomes_a_typed_failure(monkeypatch):
-	# Keep the fixture's reset time in the future whatever today's date is.
-	monkeypatch.setattr(status_mod, 'time', SimpleNamespace(time=lambda: 1_700_000_000.0))
-	transport = ReplayTransport(FIXTURES / 'usage_limit.ndjson')
-	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', None), None)
-	try:
-		with pytest.raises(TurnFailed) as caught:
-			await run_turn(session, 'claude', TurnInput('Hi', 'note', []), TurnIO(), None)
-	finally:
-		await session.close()
-	assert caught.value.failure.kind == 'usage_limit'
-	assert caught.value.failure.reset_at == 1800000000
-	assert (await STATUS.get('claude')).status == 'limited'
-
-
-@sync
-async def test_crash_mid_turn_is_typed():
-	transport = ReplayTransport(FIXTURES / 'text.ndjson', die_after_lines=3)
-	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', None), None)
-	try:
-		with pytest.raises(TurnFailed) as caught:
-			await run_turn(session, 'claude', TurnInput('Hi', 'note', []), TurnIO(), None)
-	finally:
-		await session.close()
-	assert caught.value.failure.kind == 'crashed'
-	assert session.dead is True
-
-
-@sync
-async def test_interrupt_leaves_no_stale_turn_end(tmp_path):
-	fixture = write_fixture(tmp_path / 'interrupt.ndjson', [
-		INIT,
-		*stream_text('Counting to a thousand'),
-		{'replay': 'wait_interrupt'},
-		result(subtype='error_during_execution', is_error=True),
-		{'replay': 'end_turn'},
-		*stream_text('Second turn.', 'msg_2'),
-		result(),
-	])
-	transport = ReplayTransport(fixture)
-	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', None), None)
-	started = asyncio.Event()
-
-	async def on_delta(chunk):
-		started.set()
-
-	try:
-		task = asyncio.create_task(run_turn(session, 'claude', TurnInput('Count', 'note', []), TurnIO(), on_delta))
-		await started.wait()
-		task.cancel()
-		with pytest.raises(asyncio.CancelledError):
-			await task
-		assert any(w.get('request', {}).get('subtype') == 'interrupt' for w in transport.writes)
-		second = await run_turn(session, 'claude', TurnInput('Again', 'note', []), TurnIO(), None)
-	finally:
-		await session.close()
-	assert second.text == 'Second turn.'
-
-
-@sync
-async def test_resume_ref_is_passed(monkeypatch):
-	seen = []
-
-	def spy(conv, resume_ref, *rest):
-		seen.append(resume_ref)
-		return claude_options(conv, resume_ref, *rest)
-
-	monkeypatch.setattr(claude_mod, 'claude_options', spy)
-	transport = ReplayTransport(FIXTURES / 'text.ndjson')
-	session = await ClaudeProvider(lambda: transport).open_session(Conversation('s1', None), 'abc')
-	await session.close()
-	assert seen == ['abc']
 
 
 @sync

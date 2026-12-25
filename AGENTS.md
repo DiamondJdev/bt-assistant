@@ -30,6 +30,7 @@ Paths below are relative to `server/`.
 | `bt/llm/handoff.py` | What a provider gets of turns it hasn't seen (per-provider markers, 64 KB budget) and the `bt_conversation_read` tool |
 | `bt/llm/status.py` | `STATUS`: provider readiness from the CLI, cached |
 | `bt/llm/capabilities.py` | One provider's record on this host (models, controls, usage readings), for the Mac's runtime and `GET /providers/capabilities`; `ProviderCapabilities.swift` decodes it |
+| `bt/llm/claude_models.json`, `bt/llm/claude_models.py` | Which Claude models take images and send reasoning summaries. The server sends its list to the Mac's runtime |
 | `bt/llm/tool_catalog.py`, `bt/llm/tokens.py` | One conversation's tools for every MCP server; `/mcp` bearer tokens |
 | `bt/approvals.py` | `APPROVALS`: saved approval requests, live waits and queued agent calls (one-action pitches) |
 | `bt/transcript/pitches.py`, `bt/transcript/actions.py`, `bt/action_runner.py` | Inbox's pitches and actions: tables and feed state; proposing and deciding; running approved actions on Firefly. `Inbox/InboxModel.swift` shows them |

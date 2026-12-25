@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 public struct RuntimeReport: Equatable, Sendable {
     public let status: ProviderStatus
@@ -109,6 +110,7 @@ public final class DirectTurnCoordinator {
         case neverSent(sessionID: String, text: String, files: [ChatFile], edit: Edit?)
     }
 
+    private static let logger = Logger(subsystem: "BTKit", category: "Runtime")
     private let runtime: any DirectRuntime
     private let dispatcher: LocalToolDispatcher
     private let profile: RuntimeProfile
@@ -145,6 +147,8 @@ public final class DirectTurnCoordinator {
     var onConnection: ((Bool) -> Void)?
     var onSettled: ((Settled) -> Void)?
     var onConflict: ((String?) -> Void)?
+    /// Firefly sent a new list of what Claude models take, and the runtime has it.
+    var onModels: (() -> Void)?
     /// The message being sent is safe on disk.
     var onRecorded: (() -> Void)?
     var root: URL { profile.root }
@@ -229,6 +233,7 @@ public final class DirectTurnCoordinator {
             defer { if self.server == server { connecting = nil } }
             try Task.checkCancellation()  // the address changed before this began
             try await channel.connect(to: server, profileID: store.profileID(prefix: profile.id))
+            keepModels()
             Task { await followChanges() }  // beside the turn work
         }
         connecting = task
@@ -243,6 +248,25 @@ public final class DirectTurnCoordinator {
         }
         guard self.server == server else { throw Failure.offline }
         onConnection?(true)
+    }
+
+    /// Saves Firefly's list where the runtime looks for it (`bt/llm/claude_models.py`), so it lasts while Firefly is away.
+    /// The runtime checks it and has its own copy, so a list that can't be saved doesn't hold up the connection.
+    private func keepModels() {
+        guard let models = channel.claudeModels else { return }
+        let folder = profile.root.appendingPathComponent("companion", isDirectory: true)
+        let file = folder.appendingPathComponent("claude-models.json")
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys  // the same list is always the same bytes
+        do {
+            let data = try encoder.encode(models)
+            guard data != (try? Data(contentsOf: file)) else { return }
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+            onModels?()
+        } catch {
+            Self.logger.error("model list not saved: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Firefly sends nothing by itself until a sync has reached the end, so one it refuses is tried again.

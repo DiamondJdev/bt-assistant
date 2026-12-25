@@ -1,6 +1,6 @@
 # Adopting T3 Code's ideas
 
-**Status:** The owner approved the list on December 24, 2026. Steps 1 to 3 are built; the rest isn't started. The owner settled the scheduler's [open questions](#6-scheduler) the same day.
+**Status:** The owner approved the list on December 24, 2026. Steps 1 to 4 are built; the rest isn't started. The owner settled the scheduler's [open questions](#6-scheduler) the same day.
 
 **Goal:** Bring over the parts of [T3 Code](https://github.com/pingdotgg/t3code) that BT lacks. This plan comes from a review of T3 Code at `0401315` and BT at `7b112e0`.
 
@@ -63,19 +63,22 @@ Steps describe a reply and don't decide whether it's saved. A repeated `finish` 
 
 ## 4. Model support as data
 
-`CHECKED` in `server/bt/llm/claude.py` lists the Claude models BT has tried with images and reasoning summaries. Adding a model means editing code and rebuilding the Mac's runtime.
+Before this step, a constant in `server/bt/llm/claude.py` listed the Claude models that get images and reasoning summaries. Adding a model meant editing code and rebuilding the Mac's runtime.
 
-- [ ] Move the list to a JSON file beside the code, with a schema that rejects bad data.
-- [ ] Have the server return its copy. The Mac passes it to the runtime and uses the built-in copy if there's no server. Firefly already deploys from `main`, so a new model then needs one merge.
-- [ ] Try Claude Fable 5.2 with each kind of image and with summaries, record the result in the [R5 report](../../research/mac-11/r5-capabilities.md), and add it if it passes.
+The list is now `server/bt/llm/claude_models.json`. The server sends it when the Mac connects, and the Mac keeps the last one it got, so it still counts while the server is away. A new model needs an edit to that file and a [server update](../../DEPLOYMENT.md#updates-and-rollback), which someone runs by hand. It shows up once the `claude` CLI on that machine lists it.
+
+- [x] Move the list to a JSON file beside the code, with a schema that rejects bad data.
+- [x] Have the server return its copy. The Mac passes it to the runtime, which uses its built-in copy until a server has sent one.
+- [x] Add Claude Fable 5.2. The owner decided to offer it like any other model without trying it, because it needs usage credits the account doesn't have. The entry goes by Anthropic's documentation.
+- [ ] Once the account has usage credits, try Fable 5.2 with each kind of image and with summaries, and record the result in the [R5 report](../../research/mac-11/r5-capabilities.md).
 
 ## 5. One provider contract suite
 
 Claude and Codex have separate tests, and only the companion's run the same cases over both.
 
-- [ ] Write one set of cases that both providers must pass: text, a tool call, a declined approval, an interrupt, a crash in the middle, a resume and a usage limit.
-- [ ] Record the Claude fixtures that are missing: a declined approval, an interrupt, a crash and a resume. Scrub them before committing.
-- [ ] Remove the older tests that the shared cases replace.
+- [x] Write one set of cases that both providers must pass: text, a tool call, a declined approval, an interrupt, a crash in the middle, a resume and a usage limit.
+- [x] Record the Claude fixtures that are missing: a declined approval, an interrupt, a crash and a resume. Scrub them before committing.
+- [x] Remove the older tests that the shared cases replace.
 
 ## 6. Scheduler
 

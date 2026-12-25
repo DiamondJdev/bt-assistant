@@ -602,6 +602,11 @@ public final class ChatModel {
             self?.saveDraft()
         }
         direct.onConflict = { [weak self] in self?.stuckTurn = $0 }
+        direct.onModels = { [weak self] in
+            // Before the first load, that load brings them.
+            guard let self, providerLoads > 0 else { return }
+            Task { await self.loadLocalProviders() }
+        }
         direct.onActivity = { [weak self] in self?.show($0) }
         direct.onSettled = { [weak self] settled in
             let lost = self?.unsettled

@@ -179,6 +179,16 @@ import Testing
         try await eventually { chat.capabilities(of: "claude")?.session?.usedPercent == 12 }
     }
 
+    /// The server can say a model takes images after the picker has already been filled.
+    @Test func aNewModelListRefreshesThePicker() async throws {
+        let chat = try await connected()
+        provider.capabilities = Self.record(12)
+        hub.claudeModels = ["claude-new-1": ["images": .null, "summaries": true]]
+        hub.goDown()
+        hub.isUp = true
+        try await eventually { chat.capabilities(of: "claude")?.session?.usedPercent == 12 }
+    }
+
     @Test func aSlowAnswerCannotReplaceANewerOne() async throws {
         let runtime = SlowRuntime()
         let chat = ChatModel(direct: DirectTurnCoordinator(
