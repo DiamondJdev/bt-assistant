@@ -12,7 +12,7 @@ public final class LocalToolDispatcher {
     ]).union(LibraryTools.reads)
 
     /// Tools that only ask: what they propose happens on Firefly, and only once the owner accepts it there.
-    static let proposals: Set<String> = [SkillDrafting.name]
+    static let proposals: Set<String> = [SkillDrafting.name, SkillDrafting.deletion]
 
     /// Tools that change only BT's own memories, which the owner can correct or delete in Settings.
     static let saves: Set<String> = [LibraryTools.save]

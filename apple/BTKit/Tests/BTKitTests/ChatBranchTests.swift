@@ -192,6 +192,21 @@ import Testing
         #expect(provider.bodies.allSatisfy { String(describing: $0["tools"]).contains("draft_skill") })
     }
 
+    @Test func aSkillsDeletionIsProposedInTheConversationBTAnswersIn() async throws {
+        let chat = try await talking()
+        var asked: [[String: JSONValue]] = []
+        hub.onCommand = { asked.append($0); return ["type": "command_receipt", "request_id": $0["request_id"]!, "name": $0["name"]!, "result": ["message": "Asked."]] }
+        provider.scripts = [[RuntimeFrame(.toolRequest, id: "c1", body: ["turn": "t", "name": "propose_skill_deletion", "arguments": ["name": "lab-report"]])]]
+        provider.hold = true
+        chat.draft = "Delete my lab report skill"
+        let asking = Task { await chat.send() }
+        try await eventually { !provider.answers.isEmpty }
+        #expect(provider.answers["c1"] == "true Asked.")
+        #expect(asked.first?["name"] == "propose_skill_deletion" && asked.first?["args"] == ["session_id": "s-1", "name": "lab-report"])
+        provider.finish(FakeRuntime.ended())
+        await asking.value
+    }
+
     // MARK: Editing in the message
 
     @Test func onlyAChangedMessageCanBeSent() async throws {

@@ -141,12 +141,12 @@ class ActionRunner:
 
 
 def tool_operation(kind: str, by_agent: bool = True) -> Operation | None:
-	"""A call to one of BT's tools by an outside agent or by a job the owner delegated, or a skill BT drafted."""
+	"""A call to one of BT's tools by an outside agent or by a job the owner delegated, or a skill BT drafted or asked to delete."""
 	from bt import skill_drafts
 	from bt.tools.registry import call_tool, check_required, default_context
 
-	if kind == skill_drafts.KIND:
-		return skill_drafts.OPERATION
+	if kind in skill_drafts.OPERATIONS:
+		return skill_drafts.OPERATIONS[kind]
 
 	spec = _spec(kind)
 	if spec is None or not spec.needs_approval:

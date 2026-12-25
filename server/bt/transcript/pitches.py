@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS actions (
 	job_id TEXT                  -- the delegated job that asked for it
 );
 
--- Actions a copied conversation took over from its source.
+-- Actions of another conversation's pitch: those a copy took over from its source, and those asked for from here.
 CREATE TABLE IF NOT EXISTS action_links (
 	session_id TEXT NOT NULL REFERENCES sessions(id),
 	action_id TEXT NOT NULL REFERENCES actions(id),
@@ -77,11 +77,19 @@ def load_action(conn: sqlite3.Connection, action_id: str) -> dict[str, Any] | No
 def _with_detail(action: dict[str, Any]) -> dict[str, Any]:
 	"""Without its arguments. `detail` is what the summary can't say, for whoever has to read it before a decision."""
 	shown = {name: value for name, value in action.items() if name not in ("arguments", "opens")}
-	return shown | {"detail": skill_text(json.loads(action["arguments"])) if action["kind"] == "install_skill" else None}
+	text = _DETAILS.get(action["kind"])
+	return shown | {"detail": text(json.loads(action["arguments"])) if text else None}
 
 
 def skill_text(arguments: dict[str, Any]) -> str:
 	return f"When to use it: {arguments['description']}\n\n{arguments['body']}"
+
+
+def deletion_text(arguments: dict[str, Any]) -> str:
+	return f"In its folder when BT first asked:\n\n{arguments['files'] or 'Nothing.'}"
+
+
+_DETAILS: dict[str, Callable[[dict[str, Any]], str]] = {"install_skill": skill_text, "delete_skill": deletion_text}
 
 
 def linked(

@@ -146,9 +146,9 @@ import Testing
     @Test func aSkillMayBeDraftedUntilThatIsTakenBack() async throws {
         let dispatcher = dispatcher()
         let words = Data(#"{"name":"lab-report","description":"Formats lab reports.","body":"First, the title."}"#.utf8)
-        let own = SkillDrafting { "drafted \($0["name"] ?? "")" }
+        let own = SkillDrafting { "\($0) \($1["name"] ?? "")" }
         #expect(dispatcher.begin(turnID: "t1", with: [own]).map(\.name).contains(SkillDrafting.name))
-        #expect(try await dispatcher.call(turnID: "t1", callID: "c1", name: SkillDrafting.name, arguments: words) == "drafted lab-report")
+        #expect(try await dispatcher.call(turnID: "t1", callID: "c1", name: SkillDrafting.name, arguments: words) == "draft_skill lab-report")
         await #expect(throws: ToolError.self) {
             try await dispatcher.call(turnID: "t1", callID: "c2", name: SkillDrafting.name, arguments: Data(#"{"name":"lab-report"}"#.utf8))
         }
@@ -157,6 +157,10 @@ import Testing
             try await dispatcher.call(turnID: "t1", callID: "c3", name: SkillDrafting.name, arguments: words)
         }
         #expect(LocalToolDispatcher.safeReads.contains(SkillDrafting.name) == false)
+        // Deleting only asks as well, and has its own grant.
+        let named = Data(#"{"name":"lab-report"}"#.utf8)
+        #expect(try await dispatcher.call(turnID: "t1", callID: "c4", name: SkillDrafting.deletion, arguments: named) == "propose_skill_deletion lab-report")
+        #expect(LocalToolDispatcher.safeReads.contains(SkillDrafting.deletion) == false)
     }
 
     @Test func everyLibraryToolIsOfferedAndSavingCanBeTakenBack() async throws {

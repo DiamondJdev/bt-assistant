@@ -1,10 +1,13 @@
 import Foundation
 
-/// Lets a turn on this Mac write a skill for the owner to review. Firefly keeps the draft, and it does nothing until it's accepted.
+/// Lets a turn on this Mac write a skill, or ask to delete one, for the owner to review. Firefly keeps the question, and
+/// nothing happens until it's accepted.
 @MainActor
 struct SkillDrafting: ToolModule {
     /// The same tool as `draft_skill` in `bt/tools/builtin.py`.
     static let name = "draft_skill"
+    /// Likewise, `propose_skill_deletion`. Firefly's commands have the same names.
+    static let deletion = "propose_skill_deletion"
 
     let id = "skills"
     let snapshot: String? = nil
@@ -21,18 +24,38 @@ struct SkillDrafting: ToolModule {
             ],
             "required": ["name", "description", "body"],
         ]
+    ), ToolDefinition(
+        name: deletion,
+        description: "Ask the Pilot to delete one of their skills, when they want one gone. It goes to their Inbox, and the skill "
+            + "stays until they accept there. Built-in skills can't be deleted.",
+        parameters: [
+            "type": "object",
+            "properties": ["name": ["type": "string", "description": "The skill's exact name."]],
+            "required": ["name"],
+        ]
     )]
-    /// Returns what to tell the model.
-    let draft: @MainActor (_ words: [String: String]) async throws -> String
+    /// Sends the tool's words to Firefly, and returns what to tell the model.
+    let propose: @MainActor (_ tool: String, _ words: [String: String]) async throws -> String
 
     func call(_ name: String, arguments: Data) async throws -> String {
-        struct Arguments: Decodable { let name: String, description: String, body: String }
-        let asked: Arguments
-        do { asked = try JSONDecoder().decode(Arguments.self, from: arguments) } catch { throw ToolError.badArguments("name, description and body must be text.") }
+        let words = try Self.words(for: name, in: arguments)
         do {
-            return try await draft(["name": asked.name, "description": asked.description, "body": asked.body])
+            return try await propose(name, words)
         } catch {
             throw ToolError.failed(error.localizedDescription)
         }
+    }
+
+    private static func words(for tool: String, in arguments: Data) throws -> [String: String] {
+        struct Draft: Decodable { let name: String, description: String, body: String }
+        struct Deletion: Decodable { let name: String }
+        if tool == deletion {
+            guard let asked = try? JSONDecoder().decode(Deletion.self, from: arguments) else { throw ToolError.badArguments("name must be text.") }
+            return ["name": asked.name]
+        }
+        guard let asked = try? JSONDecoder().decode(Draft.self, from: arguments) else {
+            throw ToolError.badArguments("name, description and body must be text.")
+        }
+        return ["name": asked.name, "description": asked.description, "body": asked.body]
     }
 }

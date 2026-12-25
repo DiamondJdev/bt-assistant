@@ -37,7 +37,7 @@ Paths below are relative to `server/`.
 | `bt/transcript/jobs.py`, `bt/transcript/job_table.py`, `bt/job_runner.py` | Jobs the owner delegates to Firefly: states and commands; the table and its feed state; running each in a provider session of its own. `Inbox/InboxJobs.swift` shows them |
 | `bt/gateway/mcp.py` | The `/mcp` endpoint (official `mcp` package, stateless) |
 | `bt/tools/`, `bt/library.py` | The `@tool` registry and built-in tools; memories kept as Markdown files |
-| `bt/skill_library.py`, `bt/skill_drafts.py` | Packaged and imported skills (`BT_SKILLS_DIR`), read again on each use; drafts that wait in Inbox |
+| `bt/skill_library.py`, `bt/skill_drafts.py` | Packaged and imported skills (`BT_SKILLS_DIR`), read again on each use; drafts and deletions that wait in Inbox |
 | `bt/transcript/memory_edits.py`, `bt/gateway/library.py` | The owner's memory edits, saved with their receipt and then written to the file; `GET /library`, shown by `Library/` in Mac 11's Settings |
 | `bt/transcript/`, `bt/backup.py` | SQLite sessions and conversation history; consistent database backups |
 | `bt/transcript/direct.py`, `bt/gateway/direct.py` | Turns the Mac app runs itself: one reservation and one receipt each, over `/runtime/v1/ws` (protocol version 2; frames in `tests/fixtures/direct/v2.json`, shared with the Swift tests). A reply's steps are saved without arguments, contents or thinking (`SavedStep.swift`; `_step` in `turns.py` for server turns) |

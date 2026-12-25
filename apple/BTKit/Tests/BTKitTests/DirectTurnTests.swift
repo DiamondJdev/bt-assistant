@@ -493,7 +493,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         guard case .array(let offered)? = body["tools"] else { Issue.record("no tools"); return }
         #expect(offered.first == ["name": "calendar_list_events", "description": "List.", "parameters": ToolDefinition.noParameters])
         let names = offered.compactMap { tool -> JSONValue? in if case .object(let fields) = tool { fields["name"] } else { nil } }
-        #expect(names == ["calendar_list_events", "draft_skill", "memory_search", "memory_read", "load_skill", "memory_write"])
+        #expect(names == ["calendar_list_events", "draft_skill", "propose_skill_deletion", "memory_search", "memory_read", "load_skill", "memory_write"])
 
         _ = try await turns.send(sessionID: "s-1", revision: 2, choice: setup.claude, text: "Again")
         #expect(provider.bodies[1]["resume_ref"] == "native-1" && provider.bodies[1]["seen_revision"] == 2)

@@ -9,7 +9,9 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shutil
 import stat
+import uuid
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
@@ -23,6 +25,7 @@ MAX_BYTES = 100_000
 MAX_NAME = 64
 MAX_DESCRIPTION = 1024
 MAX_DRAFT = 20_000  # the owner reads all of it in Inbox
+MAX_LISTED = 20  # files named when BT asks to delete a skill
 FITTING_LIMIT = 3
 LINE_CHARS = 300
 _NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
@@ -86,6 +89,29 @@ def _read(path: Path) -> str:
 		return content.decode("utf-8")
 	except UnicodeDecodeError:
 		raise SkillError(f"Its {path.name} isn't plain text.") from None
+
+
+def _raise(error: OSError) -> None:
+	raise error
+
+
+# Every file and link under a folder, sorted. Doesn't follow links.
+def _inside(folder: Path) -> list[Path]:
+	found: list[Path] = []
+	for top, folders, files in os.walk(folder, onerror=_raise):
+		found += [Path(top, name) for name in files if name != ".DS_Store"]
+		found += [Path(top, name) for name in folders if os.path.islink(os.path.join(top, name))]
+	return sorted(found)
+
+
+def _fingerprint(path: Path) -> bytes:
+	mode = path.lstat().st_mode
+	if stat.S_ISLNK(mode):
+		return hashlib.sha256(b"link" + os.fsencode(os.readlink(path))).digest()
+	if not stat.S_ISREG(mode):
+		return hashlib.sha256(b"special").digest()  # a pipe would never end
+	with path.open("rb") as file:
+		return hashlib.file_digest(file, "sha256").digest()
 
 
 # The part of YAML that skills use: one value per key, which may continue on indented lines.
@@ -225,6 +251,52 @@ class SkillLibrary:
 			raise SkillError("That skill's folder is a link, so BT won't write to it.")
 		folder.mkdir(parents=True, exist_ok=True)
 		write_atomic(folder / "SKILL.md", content)
+
+	# -- deletions --
+
+	# Looked up among the folders there, so a name is never made into a path. A broken skill counts too.
+	def _own(self, name: str) -> Path | None:
+		try:
+			return next((p for p in self.root.iterdir() if p.name == name and not name.startswith(".")), None)
+		except FileNotFoundError:
+			return None
+
+	def contents(self, name: str) -> tuple[str, str]:
+		"""A hash of everything in one of the owner's skill folders, and what is in it, one name to a line.
+
+		("absent", "") if there is no such folder. Raises OSError if BT can't read all of it.
+		"""
+		folder = self._own(name)
+		if folder is None:
+			return "absent", ""
+		digest, names = hashlib.sha256(), []
+		for path in _inside(folder):
+			relative = str(path.relative_to(folder))
+			digest.update(f"{len(os.fsencode(relative))}:".encode() + os.fsencode(relative) + _fingerprint(path))
+			names.append(" ".join(relative.encode(errors="replace").decode().split()))
+		more = [f"and {len(names) - MAX_LISTED} more"] if len(names) > MAX_LISTED else []
+		return digest.hexdigest(), "\n".join(f"- {each}" for each in [*names[:MAX_LISTED], *more])
+
+	def check_removable(self, name: str) -> None:
+		if isinstance(name, str) and self._is_packaged(name):
+			raise SkillError("That skill is built into BT, so it can't be deleted.")
+		folder = self._own(name) if isinstance(name, str) else None
+		if folder is None:
+			raise SkillError(f"BT doesn't have a skill named {name}.")
+		if folder.is_symlink() or not folder.is_dir():
+			raise SkillError("That skill isn't a folder of its own, so BT won't delete it.")
+
+	def remove(self, name: str) -> bool:
+		"""Take a skill away at once, then delete its files. False if some couldn't be. Raises if nothing happened."""
+		self.check_removable(name)
+		# Hidden folders aren't skills.
+		gone = self.root / f".deleted-{uuid.uuid4()}"
+		(self.root / name).rename(gone)
+		try:
+			shutil.rmtree(gone)
+		except OSError:
+			return False
+		return True
 
 
 _SKILLS: SkillLibrary | None = None
