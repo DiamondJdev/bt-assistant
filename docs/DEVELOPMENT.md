@@ -14,7 +14,7 @@ Run these from the repository root. The wrappers in `scripts/dev.py` use only Py
 
 Unknown modes and suites fail before anything builds or runs.
 
-GitHub runs the server, Swift and companion packaging suites on every pull request and on `main` (`.github/workflows/checks.yml`). It has no provider sign-in and doesn't open BT Dev, so the checks by hand in `AGENTS.md` still apply.
+GitHub runs the server, Swift and companion packaging suites on `main` and on pull requests (`.github/workflows/checks.yml`). A pull request runs only the suites its files can affect, chosen by `scripts/ci_changes.py`, so update that script when a test starts reading a file from another part of the repository. GitHub has no provider sign-in and doesn't open BT Dev, so the checks by hand in `AGENTS.md` still apply.
 
 ## Prerequisites
 
