@@ -184,6 +184,8 @@ class TranscriptStore:
 		self._lock = threading.Lock()
 		self._busy: dict[str, asyncio.Task | None] = {}  # each leased conversation, and the task that holds it
 		self._listeners: tuple[Callable[[], None], ...] = ()
+		# So a transaction can ask, under the same lock that leases are taken with.
+		self._conn.create_function("is_leased", 1, self.is_leased)
 		self._conn.execute("PRAGMA foreign_keys=ON")
 		self._conn.execute("PRAGMA journal_mode=WAL")
 		self._conn.executescript(SCHEMA + branches.SCHEMA + pitches.SCHEMA + job_table.SCHEMA + attachments.SCHEMA)

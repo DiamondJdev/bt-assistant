@@ -737,7 +737,11 @@ public final class DirectTurnCoordinator {
             throw block("A reply is waiting that another copy of BT started.")
         }
         do {
-            let (receipt, settled) = try await close(turn)
+            let (receipt, settled): (DirectReceipt?, Settled)
+            do { (receipt, settled) = try await close(turn) } catch let refusal as DirectRefusal where refusal.code == "not_found" {
+                // Its chat was deleted, maybe by another Mac, so the reply has nowhere to go.
+                (receipt, settled) = (nil, .closed(sessionID: turn.reserved?.sessionID ?? turn.sessionID))
+            }
             try forget()
             conflict = nil
             if !isDelivering { onSettled?(settled) }

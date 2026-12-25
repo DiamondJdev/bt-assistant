@@ -17,10 +17,15 @@ CHECK_SECS = 0.05
 
 
 async def stop_work(store: TranscriptStore, session_id: str) -> None:
-	"""Ends its reply and its jobs. Whatever hasn't ended in time is left for the deletion to refuse."""
+	"""Ends its reply and its jobs, unless the deletion will be refused anyway. It also refuses if they don't end in time."""
 	try:
 		async with asyncio.timeout(STOP_SECS):
-			while await asyncio.to_thread(_cancel_jobs, store, session_id) | _cancel_reply(store, session_id):
+			while True:
+				jobs_left = await asyncio.to_thread(_cancel_jobs, store, session_id)
+				if jobs_left is None:
+					return
+				if not (_cancel_reply(store, session_id) or jobs_left):
+					break
 				await asyncio.sleep(CHECK_SECS)
 			await SESSIONS.discard(session_id, forget_ref=False)
 	except TimeoutError:
@@ -35,11 +40,11 @@ def _cancel_reply(store: TranscriptStore, session_id: str) -> bool:
 	return store.is_leased(session_id)
 
 
-def _cancel_jobs(store: TranscriptStore, session_id: str) -> bool:
-	"""Whether a job was still open. None is cancelled while a change is being made, since nothing will be deleted."""
+def _cancel_jobs(store: TranscriptStore, session_id: str) -> bool | None:
+	"""Whether a job was still open. None when nothing should stop, since the deletion will be refused."""
 	with store.transaction() as conn:
-		if deletions.is_changing(conn, session_id):
-			return False
+		if deletions.refusal(conn, session_id):
+			return None
 		still = False
 		for (job_id,) in conn.execute("SELECT id FROM jobs WHERE session_id = ?", (session_id,)).fetchall():
 			job = jobs.find(conn, job_id)

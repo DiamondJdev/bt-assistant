@@ -1,6 +1,7 @@
 """Deleting a conversation, with everything that belongs to it.
 
 Memories stay, and so do copies made from it, commands' receipts, and what its jobs asked for in Inbox.
+The session files that the Claude and Codex CLIs keep for themselves stay too.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ log = logging.getLogger("bt.transcript")
 
 MAKING_A_CHANGE = "BT is making a change you approved in this chat. Delete it when that's done."
 STILL_WORKING = "BT couldn't stop this chat's work in time. Try again."
-ASKS_FOR_A_JOB = "A job in another chat is waiting for this. Decide it in Inbox first."
+ASKS_FOR_A_JOB = "A job in another chat needs this. Decide it in Inbox, or cancel that job first."
 
 _OPEN = ", ".join(f"'{state}'" for state in OPEN)
 _ACTIONS = "SELECT id FROM actions WHERE pitch_id = :id"
@@ -53,18 +54,10 @@ _ROWS = (
 
 # Call inside a transaction. Stop the conversation's work first (gateway/stopping.py).
 def erase(conn: sqlite3.Connection, session_id: str) -> None:
-	def any_of(sql: str) -> bool:
-		return conn.execute(sql, {"id": session_id}).fetchone() is not None
-
-	if not any_of("SELECT 1 FROM sessions WHERE id = :id"):
-		raise DirectError("not_found", "BT doesn't have that conversation.")
-	if is_changing(conn, session_id):
-		raise DirectError("busy", MAKING_A_CHANGE)
-	if any_of(f"SELECT 1 FROM jobs WHERE session_id = :id AND state IN ({_OPEN})"):
+	if (no := refusal(conn, session_id)) is not None:
+		raise no
+	if _any(conn, f"SELECT 1 WHERE is_leased(:id) OR EXISTS (SELECT 1 FROM jobs WHERE session_id = :id AND state IN ({_OPEN}))", session_id):
 		raise DirectError("busy", STILL_WORKING)
-	# Without its answer that job would start over.
-	if any_of(f"SELECT 1 FROM actions a JOIN jobs j ON j.id = a.job_id WHERE a.pitch_id = :id AND j.state IN ({_OPEN})"):
-		raise DirectError("invalid", ASKS_FOR_A_JOB)
 	for kind, ids in _SHARED.items():
 		for (object_id,) in conn.execute(ids, {"id": session_id}).fetchall():
 			held = conn.execute("SELECT revision FROM changes WHERE kind = ? AND object_id = ?", (kind, object_id)).fetchone()
@@ -74,11 +67,21 @@ def erase(conn: sqlite3.Connection, session_id: str) -> None:
 		conn.execute(f"DELETE FROM {each}", {"id": session_id})
 
 
-def is_changing(conn: sqlite3.Connection, session_id: str) -> bool:
-	"""Whether a change the owner approved here, or for a job from here, is being made right now."""
-	return conn.execute(
-		f"SELECT 1 FROM actions WHERE state = 'running' AND (pitch_id = :id OR job_id IN ({_JOBS}))", {"id": session_id}
-	).fetchone() is not None
+def refusal(conn: sqlite3.Connection, session_id: str) -> DirectError | None:
+	"""Why it can't be deleted, whatever is stopped first."""
+	if not _any(conn, "SELECT 1 FROM sessions WHERE id = :id", session_id):
+		return DirectError("not_found", "BT doesn't have that conversation.")
+	# One the owner approved here, or for a job from here.
+	if _any(conn, f"SELECT 1 FROM actions WHERE state = 'running' AND (pitch_id = :id OR job_id IN ({_JOBS}))", session_id):
+		return DirectError("busy", MAKING_A_CHANGE)
+	# Without its answer that job would start over.
+	if _any(conn, f"SELECT 1 FROM actions a JOIN jobs j ON j.id = a.job_id WHERE a.pitch_id = :id AND j.state IN ({_OPEN})", session_id):
+		return DirectError("invalid", ASKS_FOR_A_JOB)
+	return None
+
+
+def _any(conn: sqlite3.Connection, sql: str, session_id: str) -> bool:
+	return conn.execute(sql, {"id": session_id}).fetchone() is not None
 
 
 @contextmanager

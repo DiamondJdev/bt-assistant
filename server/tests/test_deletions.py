@@ -5,6 +5,7 @@ import hashlib
 import time
 
 import pytest
+from fastapi import HTTPException
 
 from bt.approvals import Approvals
 from bt.gateway import chat_ws, gateway
@@ -276,13 +277,39 @@ async def test_nothing_is_stopped_while_a_change_is_being_made(store):
 
 
 @sync
+async def test_a_deletion_that_will_be_refused_stops_nothing(path, ledger):
+	async with Rig(path, ledger) as rig:
+		script(rig, calls(rig, ('ledger', {'n': 'a'})))
+		await rig.reaches(rig.delegate(rig.chat('Hi')), 'paused')
+		[action] = rig.actions('proposed')
+		pitch = action.pitch_id
+		turn = rig.store.history(pitch)[0].id
+		with rig.store.transaction() as conn:
+			own = jobs.delegate(conn, pitch, 'main', turn, 'Look', 'claude', MAC)['job_id']
+
+		async def replying():
+			with rig.store.conversation(pitch):
+				await asyncio.Event().wait()
+
+		reply = asyncio.create_task(replying())
+		await asyncio.sleep(0)
+		await stop_work(rig.store, pitch)
+		assert not reply.cancelling() and not rig.job(own)['cancel_requested']
+		reply.cancel()
+
+
+@sync
 async def test_stopping_gives_up_in_time_to_answer(store, monkeypatch):
 	monkeypatch.setattr('bt.gateway.stopping.STOP_SECS', 0.05)
 	sid = store.new_session()
 	lease = store.conversation(sid)
 	await asyncio.to_thread(lease.__enter__)  # no task to cancel
 	await stop_work(store, sid)
+	with pytest.raises(DirectError) as refused:
+		delete(store, sid)
+	assert refused.value.code == 'busy' and rows(store)['sessions'] == 1
 	await asyncio.to_thread(lease.__exit__, None, None, None)
+	delete(store, sid, 'd2')
 	await stop_work(store, 'gone')
 
 
@@ -345,6 +372,20 @@ def test_deleting_over_the_socket_stops_the_reply_and_closes_its_session(client,
 		chat.send_json({'type': 'message', 'text': 'Still there?'})
 		assert chat.receive_json() == {'type': 'error', 'message': 'Conversation not found'}
 	assert client.get('/history', params={'session_id': sid}).status_code == 404
+
+
+@sync
+async def test_a_plain_request_hears_that_its_reply_was_stopped(store, monkeypatch):
+	monkeypatch.setattr(gateway, 'store', store)
+	monkeypatch.setattr(gateway.turns, 'answer_turn', lambda *a, **k: asyncio.Event().wait())
+	sid = store.new_session()
+	asked = asyncio.create_task(gateway.chat(gateway.ChatRequest(text='Hi', session_id=sid)))
+	while not store.is_leased(sid):
+		await asyncio.sleep(0)
+	await stop_work(store, sid)
+	with pytest.raises(HTTPException) as stopped:
+		await asked
+	assert (stopped.value.status_code, stopped.value.detail) == (409, chat_ws.STOPPED)
 
 
 def test_no_model_has_a_tool_that_deletes_a_conversation():

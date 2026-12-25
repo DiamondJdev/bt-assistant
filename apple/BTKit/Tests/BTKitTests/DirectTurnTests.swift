@@ -814,6 +814,14 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         #expect(try await turns.send(sessionID: "s-1", revision: 1, choice: setup.claude, text: "More").status == "completed")
     }
 
+    /// Another Mac can delete the chat while its reply is on the way.
+    @Test func aReplyToADeletedChatIsDroppedAndHoldsNothingUp() async throws {
+        let turns = try await setup.connected()
+        hub.refuse = ("finish", "not_found")
+        let outcome = try await turns.send(sessionID: "", revision: 0, choice: setup.claude, text: "Hi")
+        #expect(outcome.revision == nil && turns.conflict == nil && setup.pending == nil)
+    }
+
     @Test func anotherProfileOrHubNeverTouchesTheRecord() async throws {
         let first = try await setup.connected()
         hub.dropReplyTo = "finish"

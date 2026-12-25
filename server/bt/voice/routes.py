@@ -77,6 +77,10 @@ async def voice_ws(websocket: WebSocket, session_id: str | None = None) -> None:
 			await _run_session(websocket, state, store, session_id)
 		except WebSocketDisconnect:
 			pass
+		except asyncio.CancelledError:
+			# Usually because it was deleted.
+			if websocket.application_state.name == "CONNECTED":
+				await websocket.close(code=1008, reason="The conversation was stopped")
 		except Exception:
 			log.exception("Voice session failed: %s", session_id)
 			if websocket.application_state.name == "CONNECTED":

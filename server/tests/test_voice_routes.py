@@ -5,6 +5,7 @@ import pytest
 from starlette.websockets import WebSocketDisconnect
 
 from bt.gateway import gateway
+from bt.gateway.stopping import stop_work
 from bt.voice import routes
 from test_gateway import client
 
@@ -67,6 +68,19 @@ def test_failed_voice_setup_releases_capacity_and_session(client, monkeypatch):
     with gateway.store.conversation(sid):
         assert gateway.app.state.voice_busy is False
     assert client.get('/sessions').status_code == 200
+
+
+def test_deleting_the_conversation_ends_voice_with_a_reason(client, monkeypatch):
+    sid = client.post('/sessions').json()['session_id']
+    monkeypatch.setattr(routes, 'create_speech_services', lambda: ())
+    with client.websocket_connect(f'wss://testserver/voice/ws?session_id={sid}') as ws:
+        while ws.receive_json()['type'] != 'ready':
+            pass
+        ws.portal.call(stop_work, gateway.store, sid)
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+        assert (exc.value.code, exc.value.reason) == (1008, 'The conversation was stopped')
+    assert gateway.app.state.voice_busy is False
 
 
 def test_voice_models_reload_once_in_background_after_disconnect(client, monkeypatch):
