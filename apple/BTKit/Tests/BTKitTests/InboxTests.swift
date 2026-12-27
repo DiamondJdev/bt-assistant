@@ -235,6 +235,19 @@ import Testing
         #expect(chat.draft == "the failed one\ntyped since")
     }
 
+    @Test func aDraftSurvivesOpeningAnotherChatFromAPitch() async throws {
+        let (_, direct) = try await inbox([pitch(), action("a")])
+        let chat = ChatModel(direct: direct)
+        await chat.select("other")
+        chat.draft = "half a message"
+        let visit = InboxVisit(chat: chat, pitchID: "p")
+        await visit.begin()
+        // A notification for a third chat, clicked before the pitch's window has gone.
+        await chat.select("third")
+        await visit.end()
+        #expect(chat.selectedSessionID == "third" && chat.draft == "half a message")
+    }
+
     // MARK: Freshness
 
     @Test func cachedItemsSayHowOldTheyAre() async throws {

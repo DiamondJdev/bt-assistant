@@ -124,7 +124,7 @@ struct HomeStep: Identifiable, Equatable {
         let work = { (title: String, projectID: String?, target: Mac11Target) -> Action in
             focus == nil ? .startFocus(title: title, projectID: projectID) : .open("Open", target)
         }
-        let due = state.dueSoon.map { event in
+        let due = state.dueSoon.filter { HomeText.name($0) != focus?.title }.map { event in
             HomeStep(
                 id: event.id, title: HomeText.name(event), detail: "Due \(HomeText.day(event, state))",
                 action: work(HomeText.name(event), event.linkedProjectID, .calendar(.day, date: event.start, eventID: event.id))

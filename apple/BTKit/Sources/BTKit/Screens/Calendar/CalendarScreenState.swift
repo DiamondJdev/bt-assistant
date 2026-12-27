@@ -14,8 +14,6 @@ public final class CalendarScreenState {
 
     // Week
     var weekTodayRequest = 0
-    var hiddenWeekLayers: Set<CalWeekLayer> = []
-    var draft = CalDraftReview()
 
     // Day
     var nlInput = CalDayDraft.defaultPrompt
@@ -59,51 +57,6 @@ struct CalEventDraft: Identifiable {
     }
 }
 
-/// Week sidebar calendar layers. Toggling one hides its kinds.
-enum CalWeekLayer: String, CaseIterable, Hashable {
-    case classes, study, focus, due, work
-
-    var name: String {
-        switch self {
-        case .classes: "UARK classes"
-        case .study: "Study blocks"
-        case .focus: "Focus logged"
-        case .due: "Blackboard due dates"
-        case .work: "Work"
-        }
-    }
-
-    var source: String {
-        switch self {
-        case .classes: "APPLE"
-        case .study: "BT"
-        case .focus: "FOCUS"
-        case .due, .work: "GOOGLE"
-        }
-    }
-
-    var kinds: Set<EventKind> {
-        switch self {
-        case .classes: [.classSession]
-        case .study: [.studyPlanned, .btDraft]
-        case .focus: [.focusLogged]
-        case .due: [.deadline]
-        case .work: [.work]
-        }
-    }
-
-    /// Swatch style matches the block it stands for.
-    var swatchKind: EventKind {
-        switch self {
-        case .classes: .classSession
-        case .study: .studyPlanned
-        case .focus: .focusLogged
-        case .due: .deadline
-        case .work: .work
-        }
-    }
-}
-
 /// Month toolbar layer pills. Work is off by default.
 enum CalMonthLayer: String, CaseIterable, Hashable {
     case study, due, classes, work
@@ -128,22 +81,8 @@ enum CalMonthLayer: String, CaseIterable, Hashable {
 }
 
 enum CalLayers {
-    /// Kinds left visible after hiding the given week layers.
-    static func visible(_ events: [CalendarEvent], hiding hidden: Set<CalWeekLayer>) -> [CalendarEvent] {
-        let off = hidden.reduce(into: Set<EventKind>()) { $0.formUnion($1.kinds) }
-        return events.filter { !off.contains($0.kind) }
-    }
-
     static func visible(_ events: [CalendarEvent], showing layers: Set<CalMonthLayer>) -> [CalendarEvent] {
         let on = layers.reduce(into: Set<EventKind>()) { $0.formUnion($1.kinds) }
         return events.filter { on.contains($0.kind) }
     }
-}
-
-/// The Week BT bar's proposal about a draft block, with the block as it was for Undo.
-struct CalDraftReview: Equatable {
-    enum Outcome: Equatable { case pending, kept, moved, discarded }
-
-    var outcome: Outcome = .pending
-    var before: CalendarEvent?
 }

@@ -83,6 +83,8 @@ public struct ActiveFocusSession: Equatable, Sendable {
     public var remainingSeconds: Int
     public var mode: FocusMode
     public var isPaused: Bool
+    /// The timer waits to be started. `isPaused` is true then too, but there is no session to resume, extend or end.
+    public var isIdle = false
     public var goals: [SessionGoal]
     public var startedAt: Date
 

@@ -100,10 +100,13 @@ extension AppStore {
 }
 
 extension BTFormat {
-    /// Thread row meta: "NOW", "2H", "TUE"; "NEW" when nothing was said yet.
+    /// Thread row meta: "NOW", "2H", "TUE", "OCT 1"; "NEW" when nothing was said yet.
     static func age(_ date: Date?, now: Date, calendar: Calendar) -> String {
         guard let date else { return "NEW" }
-        guard calendar.isDate(date, inSameDayAs: now) else { return weekday(date, calendar).uppercased() }
+        guard calendar.isDate(date, inSameDayAs: now) else {
+            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+            return (days < 7 ? weekday(date, calendar) : monthDay(date, calendar)).uppercased()
+        }
         let hours = Int(now.timeIntervalSince(date) / 3600)
         return hours < 1 ? "NOW" : "\(hours)H"
     }

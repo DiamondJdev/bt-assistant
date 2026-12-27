@@ -3,6 +3,7 @@ import SwiftUI
 /// Columns 2–3: the selected thread's messages over the composer.
 struct BTConversation: View {
     @Bindable var store: AppStore
+    @State private var reader = ReaderPlace()
 
     private var thread: ChatThread? { store.thread(store.selectedThreadID) }
 
@@ -23,19 +24,26 @@ struct BTConversation: View {
     }
 
     private var messages: some View {
-        ScrollViewReader { proxy in
-            ScrollView { messageList }
+        let shown = shown
+        return ScrollViewReader { proxy in
+            ScrollView { messageList(shown).keeps(reader) }
                 .defaultScrollAnchor(.bottom)
-            // Text too, so a streaming reply keeps the bottom in view.
-            .onChange(of: [shown.last?.id, shown.last?.text, store.chat?.pendingApprovals.last?.id]) {
+            // Text too, so a streaming reply keeps the bottom in view, unless the reader has scrolled up.
+            .onChange(of: [
+                store.selectedThreadID, store.chat?.selectedSessionID,
+                shown.last?.id, shown.last?.text, store.chat?.pendingApprovals.last?.id,
+            ]) { old, new in
+                // Opening a chat and sending a message go to the end. A sent message brings the reply's own row at once.
+                let isSent = old[2] != new[2] && (new[2] == BTLive.streamingID || !store.btIsLive)
+                if isSent || old[0] != new[0] || old[1] != new[1] { reader.isAtEnd = true }
+                guard reader.isAtEnd else { return }
                 BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
         }
     }
 
-    var messageList: some View {
+    private func messageList(_ messages: [Message]) -> some View {
         VStack(alignment: .leading, spacing: 22) {
-            let messages = shown
             if messages.isEmpty { emptyState }
             ForEach(messages) { message in
                 BTMessageView(store: store, message: message)
@@ -59,8 +67,13 @@ struct BTConversation: View {
             if !live, let name = store.project(thread?.projectID)?.name {
                 Text("Scoped to \(name)").monoLabel(color: .btAccentText)
             }
-            Text(live ? "New conversation" : thread?.title ?? "New thread").interStyle(40, .medium, tracking: -0.045)
-            Text("Start with a shortcut below, or just say what you need.").foregroundStyle(Color.btMuted)
+            if live, store.chat?.selectedSessionID != nil {
+                // Its messages are on the way. When they don't come, the error below says so.
+                if store.chat?.errorMessage == nil { Text("Loading this conversation…").foregroundStyle(Color.btMuted) }
+            } else {
+                Text(live ? "New conversation" : thread?.title ?? "New thread").interStyle(40, .medium, tracking: -0.045)
+                Text("Start with a shortcut below, or just say what you need.").foregroundStyle(Color.btMuted)
+            }
         }
         .padding(.vertical, 40)
     }
@@ -176,6 +189,12 @@ struct BTComposer: View {
 
     static let chips = ["/block", "/remember", "/todo", "/status", "@code"]
 
+    /// Puts `chip` in front of what was typed, in place of the chip already there.
+    static func inserting(_ chip: String, in draft: String) -> String {
+        let old = chips.first { draft.hasPrefix($0 + " ") }
+        return chip + " " + draft.dropFirst(old.map { $0.count + 1 } ?? 0)
+    }
+
     var body: some View {
         @Bindable var state = store.btScreen
         let draft = store.chat.flatMap { chat in store.btIsLive ? Bindable(chat).draft : nil } ?? $state.draft
@@ -186,7 +205,7 @@ struct BTComposer: View {
             HStack(spacing: 6) {
                 ForEach(Self.chips, id: \.self) { chip in
                     Button {
-                        draft.wrappedValue = chip + " "
+                        draft.wrappedValue = Self.inserting(chip, in: draft.wrappedValue)
                         focused = true
                     } label: {
                         Text(chip).font(.mono(11)).padding(.horizontal, 10).frame(height: 28)

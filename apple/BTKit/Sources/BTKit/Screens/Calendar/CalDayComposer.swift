@@ -87,7 +87,7 @@ struct CalDayComposer: View {
                 }
             } else {
                 HStack(spacing: 8) {
-                    Button("Add to calendar") { store.calAddDayDraft(d) }.buttonStyle(.pill(.cta))
+                    if d.fits { Button("Add to calendar") { store.calAddDayDraft(d) }.buttonStyle(.pill(.cta)) }
                     Button("Edit details") { store.calAddDayDraft(d, edit: true) }.buttonStyle(.pill(.secondary))
                 }
             }

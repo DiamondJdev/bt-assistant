@@ -42,6 +42,13 @@ struct BTScreenTests {
         #expect(BTIntent.body("/todo") == "New item")
     }
 
+    @Test func aChipKeepsWhatWasTyped() {
+        #expect(BTComposer.inserting("/remember", in: "the lab is in room 210") == "/remember the lab is in room 210")
+        #expect(BTComposer.inserting("/todo", in: "") == "/todo ")
+        // Another chip takes the first one's place.
+        #expect(BTComposer.inserting("/todo", in: "/remember email the TA") == "/todo email the TA")
+    }
+
     // MARK: Writes produce a card and a ledger entry; undo reverts them
 
     @Test func memoryWriteAndUndo() throws {

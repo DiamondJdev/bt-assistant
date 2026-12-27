@@ -11,6 +11,8 @@ struct CalDayDraft: Equatable {
     var focusPlan: String
     var focusText: String
     var why: String
+    /// False when the day has no room for it, so `start` is only somewhere to edit from.
+    var fits = true
 
     /// The mockup's simple parse: a leading duration ("1h", "45m"), the title, and an optional
     /// "after <event>" anchor that starts 15 min after that event on `day` ends.
@@ -32,23 +34,25 @@ struct CalDayDraft: Equatable {
         text = text.trimmingCharacters(in: .whitespaces)
         let title = text.isEmpty ? "Study block" : text.prefix(1).uppercased() + text.dropFirst()
 
-        let dayEvents = events.filter { cal.isDate($0.start, inSameDayAs: day) && $0.kind != .deadline && $0.kind != .focusLogged }
-        let after = anchor.flatMap { a in dayEvents.sorted { $0.start < $1.start }.first { words($0.title).isSuperset(of: words(a)) } }
+        let dayEvents = CalDates.events(on: day, in: events, cal).filter { $0.kind != .deadline && $0.kind != .focusLogged }
+        let after = anchor.flatMap { a in dayEvents.first { words($0.title).isSuperset(of: words(a)) } }
         let start: Date
         let why: String
+        var fits = true
         if let after {
             start = after.end.addingTimeInterval(bufferMinutes * 60)
             why = "15 min buffer after \(anchor ?? after.title)"
         } else {
-            start = firstOpening(day: day, now: now, events: dayEvents, minutes: minutes, cal: cal)
-            why = "First open time that day"
+            let opening = firstOpening(day: day, now: now, events: dayEvents, minutes: minutes, cal: cal)
+            (start, fits) = (opening.start, opening.isOpen)
+            why = fits ? "First open time that day" : "No open time that day"
         }
         let sessions = max(1, Int(minutes / 30))
         return CalDayDraft(
             title: title, start: start, end: start.addingTimeInterval(minutes * 60),
             focusPlan: "\(sessions)×25",
             focusText: sessions == 1 ? "1 × 25" : "\(sessions) × 25 with a 5 min break",
-            why: why
+            why: why, fits: fits
         )
     }
 
@@ -56,8 +60,8 @@ struct CalDayDraft: Equatable {
         Set(s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
     }
 
-    /// Earliest quarter hour from 8 AM (or now) with `minutes` free before 11 PM.
-    private static func firstOpening(day: Date, now: Date, events: [CalendarEvent], minutes: Double, cal: Calendar) -> Date {
+    /// Earliest quarter hour from 8 AM (or now) with `minutes` free before 11 PM. Not open when there is none.
+    private static func firstOpening(day: Date, now: Date, events: [CalendarEvent], minutes: Double, cal: Calendar) -> (start: Date, isOpen: Bool) {
         let open = cal.date(bySettingHour: 8, minute: 0, second: 0, of: day)!
         let earliest = cal.isDate(day, inSameDayAs: now) ? max(open, now) : open
         var t = earliest
@@ -66,10 +70,10 @@ struct CalDayDraft: Equatable {
         let bed = cal.date(bySettingHour: 23, minute: 0, second: 0, of: day)!
         while t.addingTimeInterval(minutes * 60) <= bed {
             let end = t.addingTimeInterval(minutes * 60)
-            guard let clash = events.first(where: { $0.start < end && $0.end > t }) else { return t }
+            guard let clash = events.first(where: { $0.start < end && $0.end > t }) else { return (t, true) }
             t = clash.end
         }
-        return earliest
+        return (earliest, false)
     }
 }
 
@@ -94,7 +98,7 @@ enum CalDayRow: Identifiable, Equatable {
     /// Timed events in order, the NOW band at the current time (today only),
     /// the open gap from the last block to bed, and deadlines.
     static func rows(day: Date, now: Date, events: [CalendarEvent], cal: Calendar) -> [CalDayRow] {
-        let dayEvents = events.filter { cal.isDate($0.start, inSameDayAs: day) }.sorted { $0.start < $1.start }
+        let dayEvents = CalDates.events(on: day, in: events, cal)
         var timed: [(Date, CalDayRow)] = dayEvents.map { e in
             (e.start, e.kind == .deadline ? .due(e) : .event(e, isPast: e.end <= now))
         }
@@ -152,12 +156,22 @@ struct CalHoursBreakdown: Equatable {
         for e in events where e.kind != .deadline && e.kind != .focusLogged {
             let h = max(0, min(e.end, hi).timeIntervalSince(max(e.start, lo))) / 3600
             switch e.kind {
-            case .classSession: classHours += h
+            case .classSession:
+                // EventKit gives this kind to everything that isn't BT's or work.
+                if CalWeekKind.classify(e) == .classSession { classHours += h } else { otherHours += h }
             case .studyPlanned, .btDraft, .focusLogged: focusHours += h
             case .work: otherHours += h
             case .deadline: break
             }
         }
+    }
+}
+
+extension AppStore {
+    /// Like the focus log, counts a session toward the day it ended on.
+    func focusedSeconds(on day: Date) -> TimeInterval {
+        if calendar.isDate(day, inSameDayAs: minute) { return Double(focusedTodaySeconds) }
+        return events.filter { $0.kind == .focusLogged && calendar.isDate($0.end, inSameDayAs: day) }.reduce(0) { $0 + $1.duration }
     }
 }
 

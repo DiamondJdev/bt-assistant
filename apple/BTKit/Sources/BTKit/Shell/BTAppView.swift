@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The redesigned app window: the Sand Grid header over the selected module.
+/// The shipped app's window: the Sand Grid header over the selected module.
 public struct BTAppView: View {
     @Bindable var store: AppStore
 
@@ -43,6 +43,10 @@ struct AppLifecycle: ViewModifier {
             // Here, not on Focus, so a break that starts on another screen still pauses music.
             .onChange(of: store.focus.mode) { _, mode in
                 if mode == .break { store.pauseMusicForBreak() }
+            }
+            // The clock ticks on its own, after sleep too, but the calendar keeps the zone it started in.
+            .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+                store.calendar.timeZone = .current
             }
             .modifier(BTServerAddressSync(chat: store.chat))
             .task {

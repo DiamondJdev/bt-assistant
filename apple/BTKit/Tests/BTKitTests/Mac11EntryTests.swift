@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 import UserNotifications
 @testable import BTKit
@@ -122,6 +123,21 @@ import UserNotifications
         #expect(GlanceState.select(at: now + 60, candidates: [focus, event]) == event)
     }
 
+    @Test func aPausedTimerStaysInTheMenu() throws {
+        let container = try ModelContainer(for: FocusSession.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let clock = TestClock(now)
+        let pomodoro = PomodoroModule(
+            modelContext: container.mainContext, defaults: UserDefaults(suiteName: UUID().uuidString)!, notifier: FakeNotifier(), now: { clock.now }
+        )
+        let store = AppStore(clock: { clock.now }, pomodoro: pomodoro, liveDataOnly: true)
+        #expect(GlanceState(store: store, at: clock.now).hero == nil)
+        pomodoro.start()
+        clock.now += 100
+        pomodoro.pause()
+        clock.now += 5000
+        #expect(GlanceState(store: store, at: clock.now).hero == .paused(title: "Focus", remaining: 1400, duration: 1500, isBreak: false))
+    }
+
     @Test func glanceDistinguishesMissingFromAnEmptyCalendar() {
         let missing = GlanceState(at: now, calendar: .current, events: .denied("Calendar access is off"))
         let empty = GlanceState(at: now, calendar: .current, events: .available([]))
@@ -129,6 +145,15 @@ import UserNotifications
         #expect(empty.rows.map(\.title) == ["Inbox unavailable", "Nothing else on your calendar today", "Nothing due on your calendar"])
         #expect(missing.warnings.first?.title == "Calendar access is off")
         #expect(empty.warnings.isEmpty)
+    }
+
+    /// The menu counts down to a deadline with this.
+    @Test func aDeadlineNeverLooksFurtherOffThanItIs() {
+        let left = { (seconds: TimeInterval) in
+            let lead = HomeState.countdown(to: makeEvent("paper", in: seconds, kind: .deadline), now: now)
+            return "\(lead.number) \(lead.unit)"
+        }
+        #expect(left(95 * 3600) == "3 days" && left(24 * 3600) == "24 hours" && left(60) == "1 minute")
     }
 
     @Test func homeSchedulePersistsAndPreservesOrder() {

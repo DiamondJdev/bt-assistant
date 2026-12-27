@@ -104,7 +104,7 @@ import Testing
 
 /// The Mac 11 window over fakes, off the edge of the screen.
 @MainActor
-private final class BenchmarkApp {
+final class BenchmarkApp {
     private static let deltas = 60
 
     let setup = DirectSetup()
@@ -113,14 +113,16 @@ private final class BenchmarkApp {
     let router: Mac11Router
     private let window: NSWindow
     private let host: NSView
-    private let container: ModelContainer
+    /// Kept until the tests end: closing a window wakes its clock for one last tick, which still reads the focus log.
+    private static var containers: [ModelContainer] = []
 
     init(turns: Int, session: String) async throws {
         let hub = setup.hub
         for index in 0..<60 { hub.history["s-\(index)-short"] = [("user", "Hi"), ("bt", "Hello")] }
         hub.history[session] = (0..<turns).map { $0.isMultiple(of: 2) ? ("user", Self.question($0)) : ("bt", Self.reply($0)) }
         chat = ChatModel(direct: try setup.coordinator(), defaults: UserDefaults(suiteName: UUID().uuidString)!, makeAPI: { _ in HubAPI(hub: hub) })
-        container = try ModelContainer(for: FocusSession.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try ModelContainer(for: FocusSession.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        Self.containers.append(container)
         let clock = TestClock(Date(timeIntervalSince1970: 1_798_000_000))
         let pomodoro = PomodoroModule(
             modelContext: container.mainContext, defaults: UserDefaults(suiteName: UUID().uuidString)!, notifier: FakeNotifier(),
@@ -185,6 +187,8 @@ private final class BenchmarkApp {
             return try abs(#require(thread.documentView).frame.height - thread.documentVisibleRect.maxY) < 40  // the thread's own padding, below the end it scrolls to
         }
     }
+
+    var offset: Double { get throws { try thread.contentView.bounds.minY } }
 
     func scroll(by points: Double, frames: Int) async throws {
         let thread = try thread

@@ -2,6 +2,7 @@ import Foundation
 
 enum GlanceItem: Equatable {
     case focus(title: String, endsAt: Date, duration: TimeInterval, isBreak: Bool)
+    case paused(title: String, remaining: TimeInterval, duration: TimeInterval, isBreak: Bool)
     case event(CalendarEvent)
     case pitch(id: String, title: String, count: Int)
     case coding(projectID: String, name: String, since: Date)
@@ -9,7 +10,7 @@ enum GlanceItem: Equatable {
 
     var target: Mac11Target {
         switch self {
-        case .focus: .focus
+        case .focus, .paused: .focus
         case let .event(event), let .deadline(event): .calendar(.day, date: event.start, eventID: event.id)
         case let .pitch(id, _, _): .inbox(itemID: id)
         case let .coding(projectID, _, _): .projects(projectID: projectID)
@@ -35,6 +36,8 @@ struct GlanceState {
         candidates.enumerated().compactMap { index, item -> (Int, Date, Int, GlanceItem)? in
             switch item {
             case let .focus(_, end, _, _) where end > now: (0, end, index, item)
+            // Ahead of an event, because only this menu shows it while the window is closed.
+            case .paused: (0, now, index, item)
             case let .event(event) where !event.isAllDay && (0...900).contains(event.start.timeIntervalSince(now)):
                 (1, event.start, index, item)
             case let .pitch(_, _, count) where count > 0: (2, now, index, item)
@@ -99,9 +102,13 @@ struct GlanceState {
 
     @MainActor init(store: AppStore, at now: Date) {
         var candidates: [GlanceItem] = []
-        if let timer = store.pomodoro, let end = timer.state.endsAt {
-            candidates.append(.focus(title: timer.label ?? "Focus", endsAt: end,
-                                     duration: timer.state.phaseDuration, isBreak: timer.state.phase != .work))
+        if let timer = store.pomodoro {
+            let state = timer.state, title = timer.label ?? "Focus"
+            if let end = state.endsAt {
+                candidates.append(.focus(title: title, endsAt: end, duration: state.phaseDuration, isBreak: state.phase != .work))
+            } else if let remaining = state.pausedRemaining {
+                candidates.append(.paused(title: title, remaining: remaining, duration: state.phaseDuration, isBreak: state.phase != .work))
+            }
         }
         if let session = (store.codeSource as? CodingModule)?.openSession,
            let project = store.project(session.project.lowercased()) {

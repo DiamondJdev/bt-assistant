@@ -235,6 +235,9 @@ public final class AppStore {
     /// "End session" in focus mode, "Start session N" from a break.
     public func endOrStartNext() {
         if let pomodoro {
+            // Skipping a work phase nobody started would count it and start its break.
+            let state = pomodoro.state
+            if state.phase == .work, !state.isRunning, !state.isPaused { return }
             pomodoro.skip()
             pomodoro.start()
             syncFocus()
@@ -296,6 +299,7 @@ public final class AppStore {
         synced.plannedSeconds = Int(planned)
         synced.remainingSeconds = Int(remaining.rounded(.up))
         synced.isPaused = !state.isRunning
+        synced.isIdle = !active
         synced.number = state.phase == .work ? done + 1 : max(1, done)
         synced.plannedCount = max(pomodoro.durations.longBreakEvery, synced.number)
         synced.startedAt = state.startedAt ?? minute
@@ -348,7 +352,7 @@ public final class AppStore {
     }
 
     public func events(on day: Date) -> [CalendarEvent] {
-        events.filter { calendar.isDate($0.start, inSameDayAs: day) }.sorted { $0.start < $1.start }
+        CalDates.events(on: day, in: events, calendar)
     }
 
     /// All-day events covering any part of `day`, multi-day ones on each day they span.
@@ -427,7 +431,7 @@ public final class AppStore {
         loadedWindow = window
         calendarSyncedAt = now
         calendarWasRead = calendarSource?.hasAccess == true
-        if let id = selectedEventID, event(id) == nil { selectedEventID = nil }
+        if let id = selectedEventID, event(id) == nil, !allDayEvents.contains(where: { $0.id == id }) { selectedEventID = nil }
     }
 
     private func loggedFocusEvents(_ pomodoro: PomodoroModule, in window: DateInterval) -> [CalendarEvent] {
@@ -461,7 +465,7 @@ public final class AppStore {
     }
 
     /// Re-reads coding activity when it changed or the day rolled over. Goals, roadmaps and
-    /// tracked repos live here, so they carry over. ponytail: in memory only; lost on relaunch.
+    /// tracked repos live here, so they carry over; `SavedPlans` keeps them for the next launch.
     func reloadProjectsIfNeeded() {
         guard let codeSource else { return }
         let day = calendar.startOfDay(for: now)

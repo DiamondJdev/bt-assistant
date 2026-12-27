@@ -37,6 +37,64 @@ import Testing
         #expect(ThreadWindow().earlier(in: []) == ThreadWindow())
     }
 
+    @MainActor @Test func aReaderAtTheEndIsFollowedUntilTheyScrollUp() {
+        let reader = ReaderPlace()
+        reader.moved(to: 1000, below: 24)
+        // A long piece of the reply arrived; nobody scrolled.
+        reader.moved(to: 1000, below: 300)
+        #expect(reader.isAtEnd)
+        reader.moved(to: 1276, below: 24)
+        reader.moved(to: 1200, below: 100)
+        #expect(!reader.isAtEnd)
+        // More arrives below, and the reader goes down a little without reaching it.
+        reader.moved(to: 1200, below: 400)
+        reader.moved(to: 1300, below: 300)
+        #expect(!reader.isAtEnd)
+        reader.moved(to: 1580, below: 20)
+        #expect(reader.isAtEnd)
+        reader.moved(to: 200, below: 1400)
+        reader.moved(to: 200, below: 1500)
+        #expect(!reader.isAtEnd)
+    }
+
+    @MainActor @Test func aReplyDoesntPullBackAReaderWhoScrolledUp() async throws {
+        let app = try await BenchmarkApp(turns: 40, session: "s-long")
+        defer { app.close() }
+        app.router.select(.chat)
+        await app.chat.select("s-long")
+        for _ in 0..<5 { try await app.settle() }
+        #expect(try app.isAtBottom)
+
+        let provider = app.setup.provider
+        provider.scripts = [[]]
+        provider.hold = true
+        // Sending shows the message, even to a reader who was further up.
+        try await app.scroll(by: -120, frames: 5)
+        let sending = Task { await app.chat.send("And then?") }
+        try await eventually { provider.starts == 1 }
+        @MainActor func say(_ text: String) async throws {
+            let said = (app.chat.streamingText?.count ?? 0) + text.count
+            provider.say(text)
+            try await eventually { app.chat.streamingText?.count == said }
+            for _ in 0..<3 { try await app.settle() }
+        }
+        let paragraph = String(repeating: "A line of the reply that is long enough to wrap.\n\n", count: 8)
+        try await say(paragraph)
+        #expect(try app.isAtBottom)
+
+        try await app.scroll(by: -60, frames: 5)
+        let place = try app.offset
+        try await say(paragraph)
+        #expect(try abs(app.offset - place) < 2)
+
+        // Back at the end, the reply is followed again.
+        try await app.jumpThrough(steps: 1)
+        try await say(paragraph)
+        #expect(try app.isAtBottom)
+        provider.finish(FakeRuntime.ended(["text": .string("Done.")]))
+        await sending.value
+    }
+
     @Test func aMessageToShowIsDrawn() {
         let all = turns(0..<200)
         #expect(ThreadWindow().showing("m-7", in: all).start(in: all) == 7)

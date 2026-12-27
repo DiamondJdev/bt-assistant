@@ -10,5 +10,8 @@ public final class CodeScreenState {
     /// Accepted suggestions by project id, then row. Stored whole so the row keeps its text.
     public var accepted: [String: [Int: CodeSuggestion]] = [:]
 
+    /// The day they were accepted on. The next day, each row is free for a new suggestion.
+    var acceptedDay: Date?
+
     public init() {}
 }

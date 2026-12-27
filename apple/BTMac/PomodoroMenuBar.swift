@@ -15,7 +15,8 @@ final class PomodoroClock {
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 pomodoro.tick()
-                self?.now = Date()
+                // While nothing runs, the label only changes with the timer's own state.
+                if pomodoro.state.isRunning { self?.now = Date() }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -28,8 +29,7 @@ struct PomodoroMenuBarLabel: View {
     let pomodoro: PomodoroModule
     let clock: PomodoroClock
     let store: AppStore
-    /// Nil in BT Dev, so the installed BT keeps ⌃⌥Space.
-    let hotkey: GlobalHotkey?
+    let hotkey: GlobalHotkey
     let windowLaunch: LoginWindowLaunch
     @Environment(\.openWindow) private var openWindow
 
@@ -47,7 +47,7 @@ struct PomodoroMenuBarLabel: View {
                 openWindow(id: "main")
                 NSApp.activate()
             }
-            hotkey?.install(toggle)
+            hotkey.install(toggle)
         }
     }
 
