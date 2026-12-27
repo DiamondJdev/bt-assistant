@@ -336,8 +336,9 @@ public final class AppStore {
     /// "50/10" → 50, "2×25" → 25.
     static func sessionMinutes(_ plan: String) -> Int? {
         let parts = plan.split(whereSeparator: { $0 == "/" || $0 == "×" || $0 == "x" })
-        guard parts.count == 2 else { return nil }
-        return plan.contains("/") ? Int(parts[0]) : Int(parts[1])
+        // The plan comes from an event's URL, so it can say anything.
+        guard parts.count == 2, let minutes = Int(plan.contains("/") ? parts[0] : parts[1]), (1...24 * 60).contains(minutes) else { return nil }
+        return minutes
     }
 
     // MARK: Calendar
