@@ -64,22 +64,34 @@ struct HomeFocused: View {
 
 private struct HomeRing: View {
     let focus: HomeFocus
-    @State private var isDim = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
             ForEach(0..<HomeFocus.parts, id: \.self) { index in
-                let isLive = focus.isLive && index == focus.filled
-                HomeArc(index: index)
-                    .fill(.mac11(index < focus.filled || isLive ? .ink : .line))
-                    .opacity(isLive && isDim ? 0.55 : 1)
-                    .animation(isLive && !reduceMotion ? .easeInOut(duration: 1).repeatForever() : nil, value: isDim)
+                if focus.isLive, index == focus.filled {
+                    HomeLiveArc(index: index)
+                } else {
+                    HomeArc(index: index).fill(.mac11(index < focus.filled ? .ink : .line))
+                }
             }
         }
-        .onAppear { isDim = !reduceMotion }
-        .onChange(of: reduceMotion) { isDim = !reduceMotion }
         .accessibilityHidden(true)
+    }
+}
+
+/// The part being filled. Its own view, so the pulse starts whenever a part becomes the live one.
+private struct HomeLiveArc: View {
+    let index: Int
+    @State private var isDim = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HomeArc(index: index)
+            .fill(.mac11(.ink))
+            .opacity(isDim ? 0.55 : 1)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 1).repeatForever(), value: isDim)
+            .onAppear { isDim = !reduceMotion }
+            .onChange(of: reduceMotion) { isDim = !reduceMotion }
     }
 }
 
