@@ -437,6 +437,10 @@ struct ChatMessages: View {
         ScrollViewReader { proxy in
             ScrollView { thread.keeps(reader).background { KeepsPlace(drawn: drawn) } }
                 .modifier(FollowsThread(store: store, chat: chat, proxy: proxy, reader: reader, drawn: $drawn))
+                // A smaller window, or a taller composer, would otherwise cover the newest message.
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
+                    if reader.isAtEnd { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
                 .onChange(of: chat.turns.first?.id) { drawn = drawn.pinned(in: chat.turns) }
                 .task(id: chat.turns.first?.id) {
                     // Long enough for the scroll above to be on screen.

@@ -111,7 +111,7 @@ final class BenchmarkApp {
     let chat: ChatModel
     let store: AppStore
     let router: Mac11Router
-    private let window: NSWindow
+    let window: NSWindow
     private let host: NSView
     /// Kept until the tests end: closing a window wakes its clock for one last tick, which still reads the focus log.
     private static var containers: [ModelContainer] = []
