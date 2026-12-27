@@ -83,9 +83,12 @@ extension AppStore {
     @discardableResult
     func calNewEvent() -> CalendarEvent {
         let opening = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: calendarDate)!
-        let searchStart = calendar.isDate(calendarDate, inSameDayAs: now) ? max(opening, now) : opening
+        let isToday = calendar.isDate(calendarDate, inSameDayAs: now)
+        let searchStart = isToday ? max(opening, now) : opening
+        let quarter: TimeInterval = 15 * 60
+        let nextQuarter = Date(timeIntervalSinceReferenceDate: (now.timeIntervalSinceReferenceDate / quarter).rounded(.up) * quarter)
         let free = calNextFreeSlot(after: searchStart)
-        let start = free.flatMap { calendar.isDate($0, inSameDayAs: calendarDate) ? $0 : nil } ?? opening
+        let start = free.flatMap { calendar.isDate($0, inSameDayAs: calendarDate) ? $0 : nil } ?? (isToday ? nextQuarter : opening)
         let event = CalendarEvent(
             title: "New event", start: start, end: start.addingTimeInterval(3600),
             kind: .studyPlanned, source: .bt, runAsFocus: true, focusPlan: "50/10"

@@ -124,6 +124,11 @@ struct CalendarScreenTests {
         #expect(store.calendarMode == .month)
     }
 
+    @Test func newEventLateInTheEveningStartsAfterNow() {
+        let late = Self.at(22, 21, 20)
+        #expect(AppStore(clock: { late }).calNewEvent().start == Self.at(22, 21, 30))
+    }
+
     @Test func nudgeKeepsLength() {
         let store = makeStore()
         let before = store.event("hw6")!
