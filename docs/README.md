@@ -22,9 +22,8 @@ These describe BT as it is now. If one disagrees with the code, the code is righ
 
 ## Plans
 
-- [GitHub Issues](https://github.com/DiamondJdev/bt-assistant/issues) lists known bugs and requests.
 - [Roadmap](ROADMAP.md) is the one ordered list of open work.
-- [Owner's review of the Mac app](issues.md) is a past review, kept for the details behind some roadmap items.
+- [GitHub Issues](https://github.com/DiamondJdev/bt-assistant/issues) lists known bugs and requests.
 - [Loose ideas](TODO.md) haven't been scheduled.
 
 ## History
