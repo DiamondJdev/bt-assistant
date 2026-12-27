@@ -18,8 +18,10 @@ class CallMetrics:
 		self.started = time.monotonic()
 		self.values: dict[str, Any] = {
 			'call_id': str(uuid4()), 'provider': provider.key, 'model': provider.model,
-			'status': 'running', 'output_limit': MAX_TOKENS,
+			'status': 'running',
 		}
+		if provider.key == 'ollama':  # the only one BT sets a cap for
+			self.values['output_limit'] = MAX_TOKENS
 		if (CONFIG.context_limit_provider == provider.key
 			and CONFIG.context_limit_model == provider.model
 			and CONFIG.context_limit is not None and CONFIG.context_limit > 0):

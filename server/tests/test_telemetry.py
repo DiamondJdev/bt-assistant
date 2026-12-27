@@ -48,3 +48,9 @@ def test_snapshot_reports_provider_and_fallbacks():
     turn.provider = 'codex'
     turn.fallbacks = 1
     assert turn.snapshot()['provider'] == 'codex' and turn.snapshot()['fallbacks'] == 1
+
+
+def test_only_ollama_calls_have_bts_output_cap():
+    turn = TurnMetrics('turn')
+    for key in ('claude', 'codex'):
+        assert 'output_limit' not in turn.start_call(SimpleNamespace(key=key, model='m')).snapshot()
