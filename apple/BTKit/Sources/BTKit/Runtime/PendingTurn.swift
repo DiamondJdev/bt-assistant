@@ -1,6 +1,6 @@
 import Foundation
 
-/// The one turn Firefly hasn't acknowledged yet. Each part is saved before the step it describes, so after
+/// A turn Firefly hasn't acknowledged yet. Each part is saved before the step it describes, so after
 /// a crash the record says how far the turn can have got.
 struct PendingTurn: Codable, Equatable, Sendable {
     struct Reserved: Codable, Equatable, Sendable { let turnID: String, sessionID: String, revision: Int }
@@ -61,10 +61,15 @@ enum PrivateFile {
     }
 }
 
-/// This install's name on Firefly and its unacknowledged turn: two private files in the profile's own folder.
+/// This install's name on Firefly and its unacknowledged turns: private files in the profile's own folder.
 struct PendingTurnStore: Sendable {
+    /// A record that can't be read still has its name.
+    struct Left { let requestID: String, record: PendingTurn? }
+
     private let folder: URL
-    private var recordURL: URL { folder.appendingPathComponent("pending-turn.json") }
+    /// Before several chats could answer at once, there was one record.
+    private var oldURL: URL { folder.appendingPathComponent("pending-turn.json") }
+    private var turnsURL: URL { folder.appendingPathComponent("turns", isDirectory: true) }
     private var profileURL: URL { folder.appendingPathComponent("profile-id") }
 
     init(root: URL) {
@@ -81,18 +86,33 @@ struct PendingTurnStore: Sendable {
         return made
     }
 
-    /// Nil when nothing is waiting. Throws when something is but can't be read.
-    func load() throws -> PendingTurn? {
-        guard FileManager.default.fileExists(atPath: recordURL.path) else { return nil }
-        return try JSONDecoder().decode(PendingTurn.self, from: Data(contentsOf: recordURL))
+    /// Every turn that is waiting. Throws only when the folder itself can't be read.
+    func load() throws -> [Left] {
+        try moveOld()
+        guard FileManager.default.fileExists(atPath: turnsURL.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at: turnsURL, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .map { Left(requestID: $0.deletingPathExtension().lastPathComponent, record: read($0)) }
     }
 
     func save(_ turn: PendingTurn) throws {
-        try PrivateFile.write(JSONEncoder().encode(turn), to: recordURL)
+        try PrivateFile.write(JSONEncoder().encode(turn), to: url(turn.requestID))
     }
 
-    func clear() throws {
-        guard FileManager.default.fileExists(atPath: recordURL.path) else { return }
-        try FileManager.default.removeItem(at: recordURL)
+    func clear(_ requestID: String) throws {
+        let url = url(requestID)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
+    }
+
+    private func url(_ requestID: String) -> URL { turnsURL.appendingPathComponent("\(requestID).json") }
+    private func read(_ url: URL) -> PendingTurn? { try? JSONDecoder().decode(PendingTurn.self, from: Data(contentsOf: url)) }
+
+    /// One rename, so a crash leaves the record in one place or the other.
+    private func moveOld() throws {
+        guard FileManager.default.fileExists(atPath: oldURL.path) else { return }
+        try FileManager.default.createDirectory(at: turnsURL, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.moveItem(at: oldURL, to: url(read(oldURL)?.requestID ?? "pending-turn"))
     }
 }

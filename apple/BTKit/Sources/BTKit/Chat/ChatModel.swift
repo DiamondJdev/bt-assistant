@@ -155,15 +155,17 @@ public final class ChatModel {
     /// Its conversation. Nil until a new one has an id.
     private(set) var runningSession: String?
     private var stopRequested = false
+    /// The request that carries it.
+    @ObservationIgnored private var sendingID = ""
     /// Changes whenever another conversation takes the screen, so a turn knows whether it is still shown.
     private(set) var view = 0
     /// The direct message being sent.
     private(set) var sent: SentTurn?
-    /// One that may or may not have reached Firefly. It stays shown until that's known.
-    private(set) var unsettled: SentTurn?
+    /// By request, those that may or may not have reached Firefly. They stay shown until that's known.
+    private(set) var unsettled: [String: SentTurn] = [:]
     private var historyIsStale = false
-    /// Why the last direct turn can't be saved. Nothing new is sent until it is, or until it's discarded.
-    public private(set) var stuckTurn: String?
+    /// Replies that can't be saved. Each stops its own conversation until it is, or until it's discarded.
+    private(set) var stuck: [DirectTurnCoordinator.Problem] = []
     public var canStop: Bool { isRunningDirect }
 
     let makeAPI: (ChatEndpoints) -> any ChatAPI
@@ -287,7 +289,7 @@ public final class ChatModel {
             // Ignore history that arrives after the owner picked another conversation or version.
             guard view == shown else { return }
             put(history, limit: limit)
-            if let active = direct?.active, isShown(active.sessionID, active.branchID) { (streamingText, activity) = (active.text, active.steps) }
+            if let active = direct?.active(in: id), isShown(active.sessionID, active.branchID) { (streamingText, activity) = (active.text, active.steps) }
         } catch {
             if view == shown { errorMessage = error.localizedDescription }
         }
@@ -630,20 +632,21 @@ public final class ChatModel {
             if isUp { uploadDraftFiles(); deleteWaiting() }
             if isBack { Task { await self.loadSessions() } }
         }
-        direct.onRecorded = { [weak self] in
+        direct.onRecorded = { [weak self] _ in
             self?.outgoing = nil
             self?.saveDraft()
         }
-        direct.onConflict = { [weak self] in self?.stuckTurn = $0 }
+        stuck = direct.problems
+        direct.onProblems = { [weak self] in self?.stuck = $0 }
         direct.onModels = { [weak self] in
             // Before the first load, that load brings them.
             guard let self, providerLoads > 0 else { return }
             Task { await self.loadLocalProviders() }
         }
         direct.onActivity = { [weak self] in self?.show($0) }
-        direct.onSettled = { [weak self] settled in
-            let lost = self?.unsettled
-            self?.place(settled)
+        direct.onSettled = { [weak self] requestID, settled in
+            let lost = self?.unsettled.removeValue(forKey: requestID)
+            self?.place(settled, lost: lost)
             Task { await self?.reload(after: settled, lost: lost) }
         }
     }
@@ -656,12 +659,14 @@ public final class ChatModel {
     /// Stops the running turn. What BT had said is not kept in the conversation.
     public func stop() async {
         stopRequested = true
-        await direct?.cancel()
+        await direct?.cancel(sendingID)
     }
 
     func sendDirect(_ text: String, files: [ChatFile], shownAs sending: SentTurn, over direct: DirectTurnCoordinator) async {
         isRunningDirect = true
         stopRequested = false
+        let requestID = UUID().uuidString.lowercased()
+        sendingID = requestID
         // Asking again repeats a message that's already stored.
         outgoing = sending.replaced?.isEdit == false ? nil : ChatDraft(text: text, files: files)
         saveDraft()
@@ -694,7 +699,7 @@ public final class ChatModel {
                 : try await direct.place(in: sessionID, branchID: branch)
             guard !stopRequested else { throw CancellationError() }
             let outcome = try await direct.send(
-                sessionID: sessionID, branchID: place.branchID, revision: place.revision - (sending.replaced?.rest.count ?? 0),
+                requestID: requestID, sessionID: sessionID, branchID: place.branchID, revision: place.revision - (sending.replaced?.rest.count ?? 0),
                 choice: choice, text: text, files: files, context: context, fork: sending.replaced.map { DirectFork(turnID: $0.after) }, actions: place.actions,
                 access: access.map { FileAccess(folder: $0.folder, mode: $0.mode, rules: permissions.rules.applying(to: choice.provider, in: $0.folder)) }
             )
@@ -708,7 +713,7 @@ public final class ChatModel {
             if isShown { streamingText = nil }
             outgoing = nil
             if error as? DirectTurnCoordinator.Failure == .unsure {
-                unsettled = sent
+                unsettled[requestID] = sent
             } else {
                 takeBack(text, files, shownAs: sent)
                 if error as? DirectTurnCoordinator.Failure == .attachmentMissing { renewFiles(files) }
@@ -795,19 +800,18 @@ public final class ChatModel {
     }
 
     /// Puts a turn that a lost connection or a restart left open where it belongs, before anything else is sent.
-    private func place(_ settled: DirectTurnCoordinator.Settled) {
+    private func place(_ settled: DirectTurnCoordinator.Settled, lost: SentTurn?) {
         switch settled {
-        case .neverSent(_, _, _, .some) where unsettled == nil: break  // `reload` finds what it was to replace
+        case .neverSent(_, _, _, .some) where lost == nil: break  // `reload` finds what it was to replace
         case .neverSent(_, let text, let files, _):
-            takeBack(text, files, shownAs: unsettled)
+            takeBack(text, files, shownAs: lost)
             uploadDraftFiles()
         case .saved(let sessionID), .closed(let sessionID):
-            if unsettled?.view == view {
+            if lost?.view == view {
                 if selectedSessionID == nil { selectedSessionID = sessionID }
                 branchID = nil  // the message made its branch the active one
             }
         }
-        unsettled = nil
     }
 
     private func reload(after settled: DirectTurnCoordinator.Settled, lost: SentTurn?) async {

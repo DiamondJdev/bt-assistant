@@ -218,7 +218,7 @@ import Testing
         for (access, provider) in [(a, "claude"), (b, "codex")] {
             permissions.set(access, in: "s")
             permissions.send(access, to: provider, isNew: false)
-            permissions.show(DirectTurnCoordinator.Active(sessionID: "s", branchID: "main"))
+            permissions.show(DirectTurnCoordinator.Active(requestID: "r", sessionID: "s", branchID: "main"))
         }
         #expect(permissions.ran(in: "s", by: "claude") == a && permissions.ran(in: "s", by: "codex") == b && permissions.access(in: "s") == b)
     }

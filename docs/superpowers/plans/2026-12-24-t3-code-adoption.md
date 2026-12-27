@@ -118,11 +118,13 @@ Source checks for mail and calendar, the briefing's content, quiet hours and not
 
 ## 7. Several chats at once, and a queued follow-up
 
+The [design](../specs/2026-12-27-several-chats-design.md) changes two things below, as the owner decided on December 27, 2026: the follow-up looks and works like T3 Code's, at the end of the conversation, and one that can't go out stays there. There is no limit on running chats.
+
 BT Dev answers one chat at a time. The limit is on the Mac: `DirectTurnCoordinator` has one turn and one recovery file. The server already allows one open turn per conversation, and the companion can run several.
 
-- [ ] Give each turn its own state and its own recovery file, named by its request ID. Read the old `pending-turn.json` once, so an update doesn't lose a reply.
-- [ ] Settle leftover turns separately. A reply that can't be saved blocks its own conversation only.
-- [ ] Change the recovery in `begin`. It cancels an open turn it doesn't recognize, on the assumption that this Mac is running nothing else. It must first check the turns that are running.
+- [x] Give each turn its own state and its own recovery file, named by its request ID. Read the old `pending-turn.json` once, so an update doesn't lose a reply.
+- [x] Settle leftover turns separately. A reply that can't be saved blocks its own conversation only.
+- [x] Change the recovery in `begin`. It cancels an open turn it doesn't recognize, on the assumption that this Mac is running nothing else. It must first check the turns that are running.
 - [ ] Route text, steps, approvals, Stop and Compact by conversation. Show in the list which chats are answering or waiting for the owner.
 - [ ] Let the owner queue one follow-up while BT answers. Show it above the box, where it can be edited or removed. Send it once the reply is saved. If the turn fails, is stopped or loses its connection, or if BT restarts, put it back in the box instead.
 - [ ] Test two turns that finish out of order, a restart with two unsaved replies, a refusal in one chat while another runs, and stopping one of two turns.

@@ -99,9 +99,7 @@ extension ChatModel {
             deletion.server == direct.server && deletion.sessionID != runningSession && deletion.sessionID != compacting?.sessionID
         }) {
             // A reply left over from before is saved first, or it would have no conversation to go to.
-            do { try await direct.reconnect() } catch {
-                guard case .blocked? = error as? DirectTurnCoordinator.Failure, direct.isConnected else { return }
-            }
+            do { try await direct.reconnect() } catch { return }
             guard next.server == direct.server else { continue }
             do {
                 _ = try await direct.request(.command(requestID: next.requestID, name: "delete_conversation", args: ["session_id": .string(next.sessionID)]))

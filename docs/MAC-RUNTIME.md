@@ -75,13 +75,15 @@ If the provider you picked fails, BT says so and doesn't try the other one. Afte
 
 ## After a crash or a lost connection
 
-The app keeps the turn it is working on in `~/Library/Application Support/BT Dev/direct/pending-turn.json`. The file holds the message and the reply, and only your macOS account can read it. BT deletes it once the server confirms the reply. After a lost connection or a crash, BT reads that file and asks the server what it has:
+The app keeps each turn it is working on in its own file, `~/Library/Application Support/BT Dev/direct/turns/<request ID>.json`. The file holds the message and the reply, and only your macOS account can read it. BT deletes it once the server confirms the reply. After a lost connection or a crash, BT reads those files and asks the server about each one:
 
 - A finished reply is sent again until the server confirms it.
 - A turn that hadn't finished when BT quit is closed without a reply. BT never runs it again.
 - A message that never arrived goes back in the composer.
 
-You can't send anything new until that's settled. If the server refuses the reply, Chat shows why, with **Try again** and **Discard reply**.
+You can't send anything new in that conversation until its turn is settled. If the server refuses the reply, that chat shows why, with **Try again** and **Discard reply**. Other chats go on.
+
+A file that can't be read, or that belongs to another server or another copy of BT, stops no conversation. Every chat shows it until you discard it. BT from before December 27, 2026 kept one turn in `direct/pending-turn.json`. The app moves that file to `turns/` when it starts.
 
 `profile-id` in the same folder is this install's name on the server. Leave it alone: if it's deleted while a turn is open, that conversation stays locked.
 
