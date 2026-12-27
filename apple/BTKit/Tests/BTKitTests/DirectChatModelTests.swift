@@ -58,10 +58,7 @@ import Testing
         let sending = Task { await chat.send() }
         try await eventually { chat.streamingText == "Hello" }
         await chat.select("other")
-        #expect(chat.turns.map(\.text) == ["Old"] && chat.streamingText == nil && chat.isSending)
-        chat.draft = "Two"
-        await chat.send()
-        #expect(chat.draft == "Two" && hub.count("begin") == 1)
+        #expect(chat.turns.map(\.text) == ["Old"] && chat.streamingText == nil && !chat.isSending)
         let session = try #require(hub.rows["turn-1"]?.session)
         await chat.select(session)
         #expect(chat.turns.map(\.text) == ["Hi"] && chat.streamingText == "Hello")

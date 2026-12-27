@@ -263,6 +263,6 @@ private extension InboxPitch {
 extension AppStore {
     /// Everything in Inbox that needs the owner.
     var inboxWaiting: SourceState<Int> {
-        InboxModel.waiting(inbox?.waiting ?? .unavailable(InboxModel.neverRead), asks: chat?.permissions.waiting?.asks.count ?? 0)
+        InboxModel.waiting(inbox?.waiting ?? .unavailable(InboxModel.neverRead), asks: chat?.permissions.asks.count ?? 0)
     }
 }

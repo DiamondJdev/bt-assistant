@@ -176,7 +176,12 @@ import Testing
         notifier.leftBT()
         notifier.leftBT()
         #expect(posted == ["a s", "b s", "c s"])
-        notifier.update([], in: "")
+        // Another chat's question comes and goes by itself.
+        isInFront = true
+        notifier.update([asks[0]], in: "t")
+        notifier.update([], in: "t")
+        #expect(removed == ["a"])
+        notifier.update([], in: "s")
         #expect(removed == ["a", "b", "c"])
     }
 

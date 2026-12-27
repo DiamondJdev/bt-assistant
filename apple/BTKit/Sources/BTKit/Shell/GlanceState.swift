@@ -114,7 +114,7 @@ struct GlanceState {
            let project = store.project(session.project.lowercased()) {
             candidates.append(.coding(projectID: project.id, name: project.name, since: session.start))
         }
-        if let count = store.inboxWaiting.value, let ask = store.chat?.permissions.waiting?.asks.first {
+        if let count = store.inboxWaiting.value, let ask = store.chat?.permissions.asks.first {
             candidates.append(.pitch(id: ask.id, title: PermissionNotice(ask).title, count: count))  // a turn is held up
         } else if case .available(let count) = store.inboxWaiting, let pitch = store.inbox?.pitches.first(where: \.needsOwner) {
             candidates.append(.pitch(id: pitch.id, title: pitch.title, count: count))

@@ -69,17 +69,14 @@ struct Mac11Chat: View {
     }
 
     private var composer: some View {
-        // This conversation shows its reply arriving; another one's has to be said.
-        let elsewhere = chat.isSending && chat.streamingText == nil && !chat.isCompacting
-        let compacting = chat.compacting.map {
-            "\(BTLive.providerName($0.provider) ?? $0.provider) is compacting \($0.sessionID == chat.selectedSessionID ? "this" : "another") conversation…"
-        }
+        let compacting = chat.selectedSessionID.flatMap { chat.compacting[$0] }.map { "\(BTLive.providerName($0) ?? $0) is compacting this conversation…" }
+        // This version doesn't show the reply arriving, so it has to be said.
+        let elsewhere = chat.running?.isArriving == true && chat.reply == nil ? ChatText.answeringInAnotherVersion : nil
         // A message then says no, and what to do instead.
         let isAsked = !chat.asks.isEmpty
-        let problem = compacting ?? (elsewhere ? (chat.isWaitingElsewhere ? "BT is waiting for your answer in another conversation." : "BT is still answering in another conversation.")
-            : isAsked ? chat.answerProblem : chat.isSending ? "BT is still answering." : nil)
+        let problem = compacting ?? elsewhere ?? (isAsked ? chat.answerProblem : chat.isSending ? "BT is still answering." : nil)
         return VStack(spacing: 0) {
-            if let note = elsewhere || chat.isCompacting ? problem : chat.notice {
+            if let note = compacting ?? elsewhere ?? chat.notice {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
@@ -254,7 +251,7 @@ private struct ChatSideList: View {
     private func row(_ session: ChatSessionSummary) -> some View {
         ChatSideRow(
             session: session, words: words, time: ChatText.time(Date(timeIntervalSince1970: session.updatedAt), now: store.minute, calendar: store.calendar),
-            isSelected: session.id == chat.selectedSessionID && store.temporary?.isShown != true,
+            status: chat.status(of: session.id), isSelected: session.id == chat.selectedSessionID && store.temporary?.isShown != true,
             open: { router.open(session) }, delete: chat.direct == nil ? nil : { deleting = session }
         )
     }
@@ -266,6 +263,8 @@ private struct ChatSideRow: View {
     /// What was searched for.
     let words: String
     let time: String
+    /// Takes the time's place.
+    let status: ChatStatus?
     let isSelected: Bool
     let open: () -> Void
     /// Nil where chats can't be deleted.
@@ -286,7 +285,7 @@ private struct ChatSideRow: View {
                 if let match = session.match {
                     Text(ChatText.marked(match.text, words)).lineLimit(2).mac11(.small).foregroundStyle(.mac11(.muted))
                 }
-                Text(time).mac11(.small).foregroundStyle(.mac11(.muted))
+                if let status { ChatStatusLabel(status: status) } else { Text(time).mac11(.small).foregroundStyle(.mac11(.muted)) }
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -313,6 +312,30 @@ private struct ChatSideRow: View {
         .help("Delete chat")
         .accessibilityLabel("Delete “\(title)”")
         .shows(showsTrash)
+    }
+}
+
+/// What a chat is doing, or how its reply ended while another chat was open.
+private struct ChatStatusLabel: View {
+    let status: ChatStatus
+
+    private var look: (word: String, icon: String, hue: Mac11.Hue) {
+        switch status {
+        case .working: ("Working", "circle.dotted", .ink)
+        case .approval: ("Approval", "exclamationmark.shield", .warn)
+        case .failed: ("Failed", "exclamationmark.circle", .warn)
+        case .done: ("Done", "checkmark.circle", .ok)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: look.icon).accessibilityHidden(true)
+            Text(look.word)
+        }
+        .mac11(.small, semibold: true)
+        .foregroundStyle(.mac11(look.hue))
+        .accessibilityElement(children: .combine)
     }
 }
 

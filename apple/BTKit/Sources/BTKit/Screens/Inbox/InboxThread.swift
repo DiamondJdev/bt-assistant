@@ -59,7 +59,7 @@ struct InboxThread: View {
     private var composer: some View {
         let isElsewhere = chat.isSending && chat.streamingText == nil
         return VStack(alignment: .leading, spacing: 8) {
-            if let note = isElsewhere ? "BT is still answering in another conversation." : hasReply ? chat.notice : "Your first reply adds this conversation to Chat." {
+            if let note = isElsewhere ? ChatText.answeringInAnotherVersion : hasReply ? chat.notice : "Your first reply adds this conversation to Chat." {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
             }
             VStack(spacing: 0) {

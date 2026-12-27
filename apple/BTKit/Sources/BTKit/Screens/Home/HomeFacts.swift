@@ -262,7 +262,7 @@ extension ChatModel {
 extension AppStore {
     /// What needs the owner, in the order Inbox would want it: a held-up turn first.
     var homeWaiting: [HomeWaiting] {
-        let asks = (chat?.permissions.waiting?.asks ?? []).map { ask in
+        let asks = (chat?.permissions.asks ?? []).map { ask in
             HomeWaiting(id: ask.id, title: PermissionNotice(ask).title, detail: ask.title, icon: "lock.shield", target: .inbox(itemID: ask.id))
         }
         let pitches = (inbox?.pitches ?? []).filter(\.needsOwner).reversed().map { pitch in

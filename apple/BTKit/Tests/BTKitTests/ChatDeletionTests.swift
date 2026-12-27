@@ -154,6 +154,25 @@ import Testing
         #expect(chat.sessions.map(\.id) == ["b"] && chat.selectedSessionID == nil && chat.turns.isEmpty && !chat.isSending)
     }
 
+    @Test func onlyTheDeletedChatsReplyStops() async throws {
+        let chat = try await connected()
+        provider.hold = true
+        var sending: [Task<Void, Never>] = []
+        for id in ["a", "b"] {
+            await chat.select(id)
+            chat.draft = "More"
+            sending.append(Task { await chat.send() })
+            try await eventually { chat.streamingText == "Hello" }
+        }
+        await chat.delete(summary("a"))
+        await sending[0].value
+        try await eventually { waiting(chat).isEmpty }
+        #expect(asked.sessions == ["a"] && !asked.stillRunning && provider.interrupts == 1 && chat.streamingText == "Hello")
+        provider.finish(FakeRuntime.ended())
+        await sending[1].value
+        #expect(chat.turns.map(\.text) == ["Two", "More", "Hello!"])
+    }
+
     @Test func aReplyInAnotherChatGoesOn() async throws {
         let chat = try await connected()
         await chat.select("b")
