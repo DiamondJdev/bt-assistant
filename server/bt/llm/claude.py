@@ -90,7 +90,7 @@ def claude_options(
 ) -> ClaudeAgentOptions:
 	cfg = get_config()
 	return ClaudeAgentOptions(
-		system_prompt=render_system_prompt(surface="text"),
+		system_prompt=conv.instructions or render_system_prompt(surface="text"),
 		tools=CLAUDE_TOOLS if conv.files else [],
 		allowed_tools=allowed,
 		setting_sources=[],
@@ -109,6 +109,7 @@ def claude_options(
 		env=NO_AUTO_MEMORY_ENV | (FILES_ENV if conv.files else {}),
 		settings=json.dumps(NO_AUTO_MEMORY_SETTINGS | (claude_settings(conv.files.rules) if conv.files else {})),
 		stderr=_drop_stderr,
+		extra_args={"no-session-persistence": None, "no-chrome": None} if conv.instructions else {},
 	)
 
 
