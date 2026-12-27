@@ -1,0 +1,26 @@
+name: Idea
+description: A new feature or a change to how something works.
+title: "Area: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: This repo is public. Leave out security problems and personal data, and tell the owner directly.
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What you want BT to do. A rough sentence is enough.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What is awkward or missing today. Prove to us that this should exist. 
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      multiple: true
+      options: [Mac app, Server, Browser client or dashboard, VS Code extension, Not sure]
