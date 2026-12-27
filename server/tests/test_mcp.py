@@ -85,6 +85,12 @@ def test_agent_memory_write_is_queued_for_approval(client, db):
     assert actions.get(db, row.id).arguments['name'] == 'agent-fact'
 
 
+def test_an_agent_call_that_could_only_fail_is_not_queued(client, db):
+    result = call(client, AGENT, 'memory_write', {'name': 'agent-fact', 'description': 'A fact.'})
+    assert result['isError'] is True and text(result) == 'memory_write requires body.'
+    assert approvals.APPROVALS.pending() == []
+
+
 def test_agent_reads_run_without_asking(client, db):
     assert 'memory_search' in tools(client, AGENT)
     assert call(client, AGENT, 'memory_search', {'query': 'nothing'})['isError'] is False

@@ -20,6 +20,7 @@ from bt.library import MemoryStore, get_memory
 from bt.skill_library import SkillLibrary, get_skills
 
 if TYPE_CHECKING:
+	from bt.llm.tool_catalog import CatalogTool
 	from pipecat.adapters.schemas.function_schema import FunctionSchema
 	from pipecat.services.llm_service import FunctionCallParams
 
@@ -140,7 +141,7 @@ class UnusableResult(Exception):
 	pass
 
 
-def check_required(spec: ToolSpec, arguments: Mapping[str, Any]) -> None:
+def check_required(spec: ToolSpec | CatalogTool, arguments: Mapping[str, Any]) -> None:
 	missing = [key for key in spec.required if arguments.get(key) in (None, "")]
 	if missing:
 		log.warning("tool %s called without %s", spec.name, ", ".join(missing))
