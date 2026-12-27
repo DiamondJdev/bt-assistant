@@ -69,14 +69,8 @@ struct Mac11Chat: View {
     }
 
     private var composer: some View {
-        let compacting = chat.selectedSessionID.flatMap { chat.compacting[$0] }.map { "\(BTLive.providerName($0) ?? $0) is compacting this conversation…" }
-        // This version doesn't show the reply arriving, so it has to be said.
-        let elsewhere = chat.running?.isArriving == true && chat.reply == nil ? ChatText.answeringInAnotherVersion : nil
-        // A message then says no, and what to do instead.
-        let isAsked = !chat.asks.isEmpty
-        let problem = compacting ?? elsewhere ?? (isAsked ? chat.answerProblem : chat.isSending ? "BT is still answering." : nil)
-        return VStack(spacing: 0) {
-            if let note = compacting ?? elsewhere ?? chat.notice {
+        VStack(spacing: 0) {
+            if let note = chat.busyNote ?? chat.notice {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
@@ -94,7 +88,8 @@ struct Mac11Chat: View {
                 WaitingDraft(text: chat.draftBeforeEdit.text)
             } else {
                 ConversationComposer(
-                    text: Bindable(chat).draft, chat: chat, placeholder: isAsked ? ChatText.answerWithWords : "Message BT…", problem: problem ?? chat.filesProblem, focusID: chat.selectedSessionID ?? "new",
+                    text: Bindable(chat).draft, chat: chat, placeholder: chat.placeholder ?? "Message BT…", problem: chat.composerProblem,
+                    focusID: chat.boxFocus(chat.selectedSessionID ?? "new"), action: chat.composerAction,
                     stop: chat.canStop ? { Task { await chat.stop() } } : nil, inbox: store.inbox,
                     send: { Task { await chat.send() } }
                 )
@@ -511,6 +506,7 @@ struct ChatMessages: View {
                 if let pitch { InboxCard(pitch: pitch, inbox: inbox).frame(maxWidth: 620, alignment: .leading) }
             }
             problems
+            if let next = chat.followUp { QueuedMessage(next: next, chat: chat) }
             Color.clear.frame(height: 1).id("bottom")
         }
         .padding(.horizontal, 32)
@@ -567,7 +563,7 @@ private struct FollowsThread: ViewModifier {
             store.inbox?.jobs.last { $0.sessionID == chat.selectedSessionID }?.id,
             chat.turns.last?.id, chat.errorMessage, chat.activity.last.map(ChatText.step),
             store.inbox?.pitches.first { $0.id == chat.selectedSessionID }?.actions.last?.id,
-            chat.asks.last?.id,
+            chat.asks.last?.id, chat.followUp?.id,
         ], initial: true) { old, new in
             if let target = chat.target {
                 drawn = drawn.showing(target, in: chat.turns)
@@ -577,7 +573,7 @@ private struct FollowsThread: ViewModifier {
                 chat.target = nil
             } else if old == new || old.dropFirst() != new.dropFirst() {
                 // Opening a chat, sending a message and handing over a job all go to the end.
-                if old == new || old[1] != new[1] || (old[2] == nil && new[2] != nil) || old[3] != new[3] { reader.isAtEnd = true }
+                if old == new || old[1] != new[1] || (old[2] == nil && new[2] != nil) || old[3] != new[3] || (new.last != old.last && chat.followUp != nil) { reader.isAtEnd = true }
                 guard reader.isAtEnd else { return }
                 BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
             }

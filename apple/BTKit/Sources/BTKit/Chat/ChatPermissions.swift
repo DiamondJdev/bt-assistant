@@ -133,7 +133,11 @@ extension ChatModel {
 
     /// Why the model on screen can't run a mode. Nil when it can, or nobody said it can't.
     func problem(with mode: PermissionMode) -> String? {
-        guard mode == .auto, let model = chosenModel, model.auto == false else { return nil }
+        problem(with: mode, for: choice)
+    }
+
+    private func problem(with mode: PermissionMode, for choice: ModelChoice?) -> String? {
+        guard mode == .auto, let model = model(for: choice), model.auto == false else { return nil }
         return "\(model.name) can't run Auto."
     }
 
@@ -152,10 +156,12 @@ extension ChatModel {
     }
 
     /// Back to Read-only when the model on screen can't run the chat's mode.
-    func dropModeModelCannotRun() {
-        guard let access = fileAccess, let problem = problem(with: access.mode) else { return }
-        work(in: URL(fileURLWithPath: access.folder))
-        notice = "\(problem) This chat is in Read-only from your next message."
+    func dropModeModelCannotRun() { dropModeModelCannotRun(choice, in: selectedSessionID) }
+
+    func dropModeModelCannotRun(_ choice: ModelChoice?, in sessionID: String?) {
+        guard let access = permissions.access(in: sessionID), let problem = problem(with: access.mode, for: choice) else { return }
+        permissions.set(FileAccess(folder: access.folder, mode: .readOnly), in: sessionID)
+        if sessionID == selectedSessionID { notice = "\(problem) This chat is in Read-only from your next message." }
     }
 
     /// Why the words in the box can't answer what waits.

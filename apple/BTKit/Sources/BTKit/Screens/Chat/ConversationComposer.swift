@@ -10,6 +10,7 @@ struct ConversationComposer: View {
     var problem: String?
     /// The box takes the keyboard whenever this changes. Nil leaves the keyboard alone.
     var focusID: String?
+    var action = ComposerAction.send
     var stop: (() -> Void)?
     /// Set where the message can go to Firefly instead.
     var inbox: InboxModel?
@@ -33,11 +34,14 @@ struct ConversationComposer: View {
                 if let stop {
                     Button("Stop", action: stop).buttonStyle(.mac11(.secondary))
                 }
-                Button(action: send) { Image(systemName: "arrow.up") }
-                    .buttonStyle(.mac11(.primary))
-                    .disabled(problem != nil || text.allSatisfy(\.isWhitespace))
-                    .help(problem ?? "Send")
-                    .accessibilityLabel("Send")
+                // While BT answers, an empty box has nothing to queue.
+                if stop == nil || chat == nil || action == .update || !text.allSatisfy(\.isWhitespace) {
+                    Button(action: send) { Image(systemName: action.icon) }
+                        .buttonStyle(.mac11(.primary))
+                        .disabled(problem != nil || (action != .resume && text.allSatisfy(\.isWhitespace)))
+                        .help(problem ?? action.name)
+                        .accessibilityLabel(action.name)
+                }
                 if let inbox, let chat { SendMenu(inbox: inbox, chat: chat) }
             }
             if let chat { FilesProblem(chat: chat) }

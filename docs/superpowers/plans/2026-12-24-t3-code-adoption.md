@@ -126,7 +126,7 @@ Before this step BT Dev answered one chat at a time. The limit was on the Mac: `
 - [x] Settle leftover turns separately. A reply that can't be saved blocks its own conversation only.
 - [x] Change the recovery in `begin`. It cancels an open turn it doesn't recognize, on the assumption that this Mac is running nothing else. It must first check the turns that are running.
 - [x] Route text, steps, approvals, Stop and Compact by conversation. Show in the list which chats are answering or waiting for the owner.
-- [ ] Let the owner queue one follow-up while BT answers. Show it above the box, where it can be edited or removed. Send it once the reply is saved. If the turn fails, is stopped or loses its connection, or if BT restarts, put it back in the box instead.
+- [x] Let the owner queue one follow-up while BT answers. Show it above the box, where it can be edited or removed. Send it once the reply is saved. If the turn fails, is stopped or loses its connection, or if BT restarts, put it back in the box instead.
 - [x] Test two turns that finish out of order, a restart with two unsaved replies, a refusal in one chat while another runs, and stopping one of two turns.
 - [ ] Run two chats in BT Dev with each provider and record the memory they use. Add a limit if it hurts.
 

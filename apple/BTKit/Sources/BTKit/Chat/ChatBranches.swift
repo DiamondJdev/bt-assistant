@@ -14,6 +14,7 @@ extension ChatModel {
 
     /// Opens a message for changes. Sending it starts a new version there; the draft comes back afterwards.
     func edit(_ turn: ChatTurn, as text: String? = nil, files: [ChatFile]? = nil) {
+        leaveFollowUpEdit()  // one message at a time in the box
         if editing == nil { draftBeforeEdit = currentDraft }
         editing = turn
         currentDraft = ChatDraft(text: text ?? turn.text, files: files ?? turn.files)
@@ -25,6 +26,11 @@ extension ChatModel {
 
     public func cancelEdit() {
         guard editing != nil else { return }
+        endEdit()
+        openFollowUpEdit()
+    }
+
+    private func endEdit() {
         editing = nil
         currentDraft = draftBeforeEdit
         draftBeforeEdit = ChatDraft()
@@ -38,8 +44,9 @@ extension ChatModel {
     func leaveEdit(forAnotherChat: Bool = false) {
         guard let stored = editing?.files else { return }
         let edit = isEditUntouched ? ChatDraft() : currentDraft
-        cancelEdit()
+        endEdit()
         currentDraft = edit.joined(with: currentDraft)
+        if !forAnotherChat { openFollowUpEdit() }
         let moved = forAnotherChat ? edit.files.filter(stored.contains) : []
         guard !moved.isEmpty, let files else { return }
         moved.forEach { files.forget($0) }
@@ -67,7 +74,7 @@ extension ChatModel {
         let replaced = SentTurn.Replaced(turn: turn, after: index == 0 ? nil : turns[index - 1].id, rest: Array(turns[index...]), isEdit: isEdit)
         turns.removeSubrange(index...)
         let local = showSending(text, files)
-        await sendDirect(text, files: files, shownAs: SentTurn(view: view, turnID: local.id, replaced: replaced), over: direct)
+        await sendDirect(OutgoingMessage(text, files: files, from: self), shownAs: SentTurn(view: view, turnID: local.id, replaced: replaced), over: direct)
     }
 
     func isShown(_ sessionID: String, _ branch: String) -> Bool {
