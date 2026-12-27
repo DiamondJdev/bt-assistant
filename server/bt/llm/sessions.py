@@ -83,13 +83,14 @@ class SessionManager:
 			# A corrected or deleted memory must not stay in the prompt. A new one can wait: turns search for it.
 			if same and not outdated and live.memories <= memories and not getattr(live.session, "dead", False):
 				return live.session, False, False
-			# Same conversation with another provider, toolset, branch or prompt: keep its /mcp token and chat grants.
-			self._live.pop(sid, None)
-			await _close(live.session)
-			if outdated:  # its own history still has the old words
-				await asyncio.to_thread(store.set_native_ref, sid, live.provider, None)
-		ref = await asyncio.to_thread(store.native_ref, sid, provider_key)
 		try:
+			if live:
+				# Same conversation with another provider, toolset, branch or prompt: keep its /mcp token and chat grants.
+				self._live.pop(sid, None)
+				await _close(live.session)
+				if outdated:  # its own history still has the old words
+					await asyncio.to_thread(store.set_native_ref, sid, live.provider, None)
+			ref = await asyncio.to_thread(store.native_ref, sid, provider_key)
 			session, ref = await self._open(conv, provider_key, ref, store)
 		except BaseException:  # a cancelled turn too
 			_forget(sid)

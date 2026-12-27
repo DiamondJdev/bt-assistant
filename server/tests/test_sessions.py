@@ -943,6 +943,27 @@ async def test_a_replacement_that_cannot_open_ends_the_chats_token(monkeypatch, 
 
 
 @sync
+async def test_a_turn_cancelled_while_its_old_session_closes_ends_the_chats_token(monkeypatch, db):
+    provider, manager = _install(monkeypatch, _reply('One'))
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    token = TOKENS.issue(sid)
+    closing = asyncio.Event()
+
+    async def slow_close():
+        closing.set()
+        await asyncio.sleep(60)
+    monkeypatch.setattr(provider.sessions[0], 'close', slow_close)
+    other = Conversation(sid, None, ({'type': 'function', 'function': {'name': 'other'}},))
+    turn = asyncio.create_task(manager.acquire(other, 'claude', store=db))
+    await closing.wait()
+    turn.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await turn
+    assert TOKENS.resolve(token) is None
+
+
+@sync
 async def test_stopping_closes_every_session_at_once(monkeypatch, db):
     provider, manager = _install(monkeypatch, _reply('One'), _reply('Two'))
     for _ in range(2):
