@@ -59,8 +59,13 @@ struct BTConversation: View {
             if !live, let name = store.project(thread?.projectID)?.name {
                 Text("Scoped to \(name)").monoLabel(color: .btAccentText)
             }
-            Text(live ? "New conversation" : thread?.title ?? "New thread").interStyle(40, .medium, tracking: -0.045)
-            Text("Start with a shortcut below, or just say what you need.").foregroundStyle(Color.btMuted)
+            if live, store.chat?.selectedSessionID != nil {
+                // Its messages are on the way. When they don't come, the error below says so.
+                if store.chat?.errorMessage == nil { Text("Loading this conversation…").foregroundStyle(Color.btMuted) }
+            } else {
+                Text(live ? "New conversation" : thread?.title ?? "New thread").interStyle(40, .medium, tracking: -0.045)
+                Text("Start with a shortcut below, or just say what you need.").foregroundStyle(Color.btMuted)
+            }
         }
         .padding(.vertical, 40)
     }
