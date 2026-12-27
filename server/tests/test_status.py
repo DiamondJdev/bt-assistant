@@ -335,6 +335,24 @@ def test_a_late_account_answer_leaves_running_turns_alone(codex_server, monkeypa
 	asyncio.run(go())
 
 
+def test_a_late_account_answer_ends_a_sign_in_it_stops(codex_server, monkeypatch, tmp_path):
+	monkeypatch.setattr(status_mod, 'CLI_TIMEOUT_SECS', 1)
+	codex_server._timeout = 1
+	use_fixture(monkeypatch, tmp_path, [{'replay': 'expect', 'method': 'account/read'}])
+
+	async def go():
+		exits = []
+		await codex_server.ensure()
+		codex_server.on_global(codex_rpc.EXITED, exits.append)  # as a sign-in waiting for its code does
+		try:
+			assert (await codex_status(FAKE_CODEX)).message == CODEX_CHECK_FAILED
+			await until(lambda: exits)
+			assert len(exits) == 1
+		finally:
+			await codex_server.close()
+	asyncio.run(go())
+
+
 def test_codex_signed_out_while_the_app_server_runs(codex_server, monkeypatch, tmp_path):
 	log = use_fixture(monkeypatch, tmp_path, [])
 
