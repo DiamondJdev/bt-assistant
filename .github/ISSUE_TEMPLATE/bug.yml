@@ -10,7 +10,7 @@ body:
     id: what
     attributes:
       label: What happened
-      description: What you did, what you saw and what you expected. Screenshots can be dropped here.
+      description: What you did, What should've happened, and what you saw instead. Screenshots can be dropped here.
     validations:
       required: true
   - type: dropdown
@@ -22,10 +22,10 @@ body:
   - type: dropdown
     id: reproduced
     attributes:
-      label: Did you reproduce it?
+      label: Can you get it to happen again?
       options: ["Yes", "No, seen once", "No, read from the code"]
   - type: textarea
     id: details
     attributes:
       label: Anything else
-      description: Commit or build, logs, the likely cause.
+      description: Commit or build, logs, the likely cause, etc.
