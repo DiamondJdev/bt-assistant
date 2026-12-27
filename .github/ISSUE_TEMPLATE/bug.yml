@@ -1,0 +1,31 @@
+name: Bug report
+description: Something is broken or behaves wrong.
+title: "Area: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This repo is public. Leave out security problems and personal data, and tell the owner directly.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you saw and what you expected. Screenshots can be dropped here.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      multiple: true
+      options: [Mac app, Server, Browser client or dashboard, VS Code extension, Not sure]
+  - type: dropdown
+    id: reproduced
+    attributes:
+      label: Did you reproduce it?
+      options: ["Yes", "No, seen once", "No, read from the code"]
+  - type: textarea
+    id: details
+    attributes:
+      label: Anything else
+      description: Commit or build, logs, the likely cause.
