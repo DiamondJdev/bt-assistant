@@ -49,16 +49,18 @@ final class PermissionNotifier {
     private let isInFront: () -> Bool
     private let post: Post
     private let remove: ([String]) -> Void
-    private var waiting: (asks: [PermissionAsk], sessionID: String) = ([], "")
+    /// By chat.
+    private var waiting: [String: [PermissionAsk]] = [:]
     private var posted: Set<String> = []
 
     init(isInFront: @escaping () -> Bool, post: @escaping Post, remove: @escaping ([String]) -> Void) {
         (self.isInFront, self.post, self.remove) = (isInFront, post, remove)
     }
 
+    /// All that a chat waits for now.
     func update(_ asks: [PermissionAsk], in sessionID: String) {
-        waiting = (asks, sessionID)
-        let answered = posted.subtracting(asks.map(\.id))
+        waiting[sessionID] = asks.isEmpty ? nil : asks
+        let answered = posted.subtracting(waiting.values.joined().map(\.id))
         if !answered.isEmpty { remove(answered.sorted()) }
         posted.subtract(answered)
         if !isInFront() { notify() }
@@ -68,8 +70,10 @@ final class PermissionNotifier {
     func leftBT() { notify() }
 
     private func notify() {
-        for ask in waiting.asks where posted.insert(ask.id).inserted {
-            post(PermissionNotice(ask), waiting.sessionID) { [weak self] in self?.posted.contains(ask.id) == true }
+        for (sessionID, asks) in waiting {
+            for ask in asks where posted.insert(ask.id).inserted {
+                post(PermissionNotice(ask), sessionID) { [weak self] in self?.posted.contains(ask.id) == true }
+            }
         }
     }
 }
@@ -125,7 +129,7 @@ extension ChatModel {
     /// A button on one of those notifications. False when it's about something else.
     public func answerNotification(requestID: String, actionID: String) async -> Bool {
         guard let (askID, allow) = PermissionNotice.answer(requestID: requestID, actionID: actionID) else { return false }
-        if let ask = permissions.waiting?.asks.first(where: { $0.id == askID }) { await answer(ask, allow: allow) }
+        if let ask = permissions.asks.first(where: { $0.id == askID }) { await answer(ask, allow: allow) }
         return true
     }
 }

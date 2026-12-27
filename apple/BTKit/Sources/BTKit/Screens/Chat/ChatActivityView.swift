@@ -48,6 +48,7 @@ extension ChatText {
 
     /// In the box while a question waits, because words sent then are its answer.
     static let answerWithWords = "Say no, and what to do instead…"
+    static let answeringInAnotherVersion = "BT is still answering in another version of this conversation."
 
     static func step(_ step: ActivityStep) -> String { self.step(step, isRunning: false) }
 

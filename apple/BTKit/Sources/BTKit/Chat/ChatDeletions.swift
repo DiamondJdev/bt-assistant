@@ -80,7 +80,7 @@ extension ChatModel {
     func delete(_ chat: ChatSessionSummary) async {
         guard let direct, let server = direct.server, direct.deletions.add(chat, on: server) else { return }
         if selectedSessionID == chat.id { startNewConversation() }
-        if runningSession == chat.id { await stop() }
+        for reply in replies where reply.sessionID == chat.id { await stop(reply) }
         await sendDeletions()
     }
 
@@ -96,7 +96,7 @@ extension ChatModel {
         defer { direct.deletions.isSending = false }
         while let next = direct.deletions.waiting.first(where: { deletion in
             // What still runs here ends first, and then this is called again.
-            deletion.server == direct.server && deletion.sessionID != runningSession && deletion.sessionID != compacting?.sessionID
+            deletion.server == direct.server && !isBusy(deletion.sessionID)
         }) {
             // A reply left over from before is saved first, or it would have no conversation to go to.
             do { try await direct.reconnect() } catch { return }
@@ -115,6 +115,7 @@ extension ChatModel {
     private func finish(_ deletion: ChatDeletion, on direct: DirectTurnCoordinator) {
         direct.deletions.finish(deletion)
         permissions.forget(deletion.sessionID)
+        ended[deletion.sessionID] = nil
         pastActivity = pastActivity.filter { $0.value.sessionID != deletion.sessionID }
         contexts = contexts.removing(session: deletion.sessionID)
         contexts.save(defaults)

@@ -349,6 +349,7 @@ final class FakeRuntime: DirectRuntime {
         permissions.append("\(id) \(allow) \(reason ?? "-")\(always ? " always" : "")")
     }
     /// A piece of a reply that `hold` keeps open. Without a turn, the oldest one's.
+    func push(_ frame: RuntimeFrame, turn: String) { open.first { $0.id == turn }?.stream.yield(frame) }
     func say(_ text: String, turn: String? = nil) { open.first { turn == nil || $0.id == turn }?.stream.yield(Self.delta(text)) }
     func finish(_ frame: RuntimeFrame, turn: String? = nil) {
         guard let index = open.firstIndex(where: { turn == nil || $0.id == turn }) else { return }

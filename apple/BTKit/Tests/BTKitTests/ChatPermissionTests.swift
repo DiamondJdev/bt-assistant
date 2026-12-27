@@ -45,7 +45,7 @@ import Testing
     @Test func aPieceOfTheReplyChangesOnlyTheText() async throws {
         let (chat, sending) = try await waiting([Self.ask("a")])
         var redraws = 0
-        withObservationTracking { _ = (chat.permissions.waiting, chat.runningSession, chat.activity) } onChange: { MainActor.assumeIsolated { redraws += 1 } }
+        withObservationTracking { _ = (chat.permissions.waiting, chat.isSending, chat.activity, chat.status(of: "s-1")) } onChange: { MainActor.assumeIsolated { redraws += 1 } }
         provider.say("Hel")
         try await eventually { chat.streamingText == "Hel" }
         #expect(redraws == 0 && chat.asks.count == 1)
@@ -217,7 +217,7 @@ import Testing
         let (a, b) = (FileAccess(folder: "/a", mode: .readOnly), FileAccess(folder: "/b", mode: .readOnly))
         for (access, provider) in [(a, "claude"), (b, "codex")] {
             permissions.set(access, in: "s")
-            permissions.send(access, to: provider, isNew: false)
+            permissions.send(access, to: provider, isNew: false, for: "r")
             permissions.show(DirectTurnCoordinator.Active(requestID: "r", sessionID: "s", branchID: "main"))
         }
         #expect(permissions.ran(in: "s", by: "claude") == a && permissions.ran(in: "s", by: "codex") == b && permissions.access(in: "s") == b)
@@ -243,12 +243,12 @@ import Testing
     @Test func aQuestionShowsOnlyInItsOwnChat() async throws {
         let (chat, sending) = try await waiting([Self.ask("a")])
         chat.startNewConversation()
-        #expect(chat.asks.isEmpty && chat.isWaitingElsewhere)
+        #expect(chat.asks.isEmpty && chat.status(of: "s-1") == .approval)
         await chat.select("s-1")
-        #expect(chat.asks.count == 1 && !chat.isWaitingElsewhere)
+        #expect(chat.asks.count == 1)
         await chat.stop()
         await sending.value
-        #expect(!chat.isWaitingElsewhere)
+        #expect(chat.status(of: "s-1") == nil)
     }
 
     /// Nothing can be allowed that the owner can't see, or in a chat without a folder.

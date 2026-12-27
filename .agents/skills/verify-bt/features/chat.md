@@ -5,6 +5,7 @@ Chat holds conversations with Claude or Codex. The Mac runs each turn, and the s
 ## Sub-features
 
 - `chat-send`: a new conversation, a reply and a follow-up that remembers it.
+- `chat-several`: several chats that answer at once, with their statuses in the side list.
 - `chat-title`: the name a new chat gets after its first reply.
 - `chat-model`: picking a model and reasoning effort.
 - `chat-recover`: quitting in the middle of a reply.
@@ -30,6 +31,7 @@ Preconditions: `$B ui press Chat` has opened the screen.
 - **Title.** A second or two after a new chat's first reply, `sqlite3 -readonly "$($B info db)" "select label from sessions"` has a short title, and `$B logs` has one `title run` line. The app shows the title the next time it loads the list, such as after a restart. Later replies add no `title run` line.
 - **Come back later.** Run `$B restart both` and open Chat. It starts on a new chat. Press the conversation's name in the side list, check the heading, and ask for the word again.
 - **Quit in the middle.** Send "Write a 300 word story.", wait for Stop, then run `$B restart app` and open Chat. It says "BT was cut off before it could answer", keeps the earlier messages and accepts a new one.
+- **Several chats.** Send a long message, press New chat and send another. Each row in the side list says "Working" in place of its time. When a reply ends while another chat is open, its row says "Done" or "Failed" until you open it. Stop ends only the chat on screen. In chats with a folder, a row says "Approval" while its question waits, and Inbox lists the questions from all of them.
 - **Attach a file.** `$B ui press "Attach files"`, then the file panel steps in [SKILL.md](../SKILL.md#drive). "note.txt, Ready" shows above the message box. Ask something only the file answers.
 - **Work in a folder.** Make a scratch folder. `$B ui press "Files and permissions"`, `$B ui press "Choose a folder"`, then the panel steps, ending with Choose. The button reads "Read-only · " and the folder's name. Ask for a new file. "Allow this change?" appears. Press "Allow once" and read the file on disk. Repeat with Deny and check there's no file.
 - **Temporary chat.** `$B ui press "Temporary chat"`. The heading reads "Temporary chat" with "Not saved". Send a message, press "Close and discard", and check that `turns` has no new row.

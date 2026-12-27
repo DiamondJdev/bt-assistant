@@ -28,8 +28,8 @@ struct Mac11Inbox: View {
         .sheet(item: $discussing) { InboxThread(store: store, chat: chat, inbox: inbox, router: router, pitchID: $0.id) }
     }
 
-    private func openChat() {
-        if let sessionID = chat.permissions.waiting?.sessionID { router.open(.chat(sessionID: sessionID)) }
+    private func openChat(asking ask: PermissionAsk) {
+        if let sessionID = chat.permissions.session(asking: ask.id) { router.open(.chat(sessionID: sessionID)) }
     }
 
     private var toolbar: some View {
@@ -58,10 +58,10 @@ struct Mac11Inbox: View {
         .overlay(alignment: .bottom) { Rectangle().fill(.mac11(.line)).frame(height: 1) }
     }
 
-    /// What the turn on this Mac waits for.
+    /// What the turns on this Mac wait for.
     private var asks: [PermissionAsk] {
         guard filter == .all || filter == .approvals else { return [] }
-        return (chat.permissions.waiting?.asks ?? []).filter {
+        return chat.permissions.asks.filter {
             query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.text.localizedCaseInsensitiveContains(query)
         }
     }
@@ -97,7 +97,7 @@ struct Mac11Inbox: View {
                             .id(pitch.id)
                         }
                         ForEach(asks) { ask in
-                            PermissionCard(ask: ask, chat: chat) { openChat() }.id(ask.id)
+                            PermissionCard(ask: ask, chat: chat) { openChat(asking: ask) }.id(ask.id)
                         }
                     }
                     .frame(maxWidth: Self.columnWidth)

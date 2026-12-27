@@ -24,7 +24,7 @@ public final class ChatModel {
             serverRequests = []
             requestFrames += 1
             if direct == nil { providers = [] }  // or they're this Mac's own
-            pastActivity = [:]
+            (pastActivity, ended) = ([:], [:])
             isReachable = nil
             files?.forgetServer()
             connectDirect()
@@ -35,7 +35,7 @@ public final class ChatModel {
     public var endpoints: ChatEndpoints? { makeEndpoints(serverAddress) }
 
     /// Whether the server answered last time. Nil until it has been asked.
-    public private(set) var isReachable: Bool?
+    public internal(set) var isReachable: Bool?
 
     /// The server's list, which may still have chats deleted here.
     var listed: [ChatSessionSummary] = []
@@ -74,9 +74,9 @@ public final class ChatModel {
     @ObservationIgnored var shownLoads: [String: Int] = [:]
     let defaults: UserDefaults?
     /// The last message, when a usage limit is why it got no answer.
-    private(set) var limited: (provider: String, text: String, files: [ChatFile])?
+    var limited: (provider: String, text: String, files: [ChatFile])?
     /// The provider and fallback note from the last session or done frame.
-    private var framed: (provider: String?, fallbackFrom: String?) = (nil, nil)
+    var framed: (provider: String?, fallbackFrom: String?) = (nil, nil)
     /// The conversation's provider; nil for a new chat until the server names its default.
     public var provider: String? { picked ?? framed.provider ?? currentSummary?.provider }
     public var fallbackFrom: String? {
@@ -101,8 +101,6 @@ public final class ChatModel {
     var readingFiles = 0
     /// Why the last file couldn't be attached.
     var attachProblem: String?
-    /// The last message until it's recorded, so a crash in between can't lose it.
-    @ObservationIgnored private(set) var outgoing: ChatDraft?
     @ObservationIgnored var savingDraft: Task<Void, Never>?
     /// Chat's draft while Inbox borrows the box.
     var draftBeforeVisit: ChatDraft?
@@ -111,20 +109,28 @@ public final class ChatModel {
     /// What was in the box before that.
     var draftBeforeEdit = ChatDraft()
     var isCopying = false
-    /// Non-nil while a reply is in flight; holds the text streamed so far.
-    public private(set) var streamingText: String? {
-        didSet { if (streamingText != nil) != isStreaming { isStreaming.toggle() } }
+    /// The replies running on this Mac, oldest first, whichever conversations they're in.
+    var replies: [Reply] = []
+    /// How replies ended while another chat was open. Opening theirs clears it, and so does a restart.
+    var ended: [String: EndedReply] = [:]
+    /// The text so far of a reply that the server runs, over the socket.
+    private var socketText: String? {
+        didSet { if (socketText != nil) != isSocketAnswering { isSocketAnswering.toggle() } }
     }
+    private var isSocketAnswering = false
+    /// Non-nil while a reply arrives in the conversation on screen; holds its text so far.
+    public var streamingText: String? { reply.map { $0.isArriving ? $0.text : nil } ?? socketText }
     /// Whether `streamingText` is set. A view that reads only this isn't drawn again for every piece of the reply.
-    private(set) var isStreaming = false
+    var isStreaming: Bool { reply?.isArriving ?? isSocketAnswering }
     /// What BT has done so far for that reply.
-    private(set) var activity: [ActivityStep] = []
+    var activity: [ActivityStep] { reply.map { $0.isArriving ? $0.steps : [] } ?? [] }
     /// The same for replies finished since launch, by turn. Unlike the server's copy, it says what the model thought.
     var pastActivity: [String: (sessionID: String, steps: [ActivityStep])] = [:]
-    /// The conversation whose provider is shortening its copy, and which one. Over only when it says so.
-    var compacting: (sessionID: String, provider: String)? { didSet { if compacting == nil { deleteWaiting() } } }
+    /// The provider that is shortening its copy, by conversation. Over only when it says so.
+    var compacting: [String: String] = [:]
     public internal(set) var errorMessage: String?
-    public var isSending: Bool { isStreaming || isRunningDirect || isCompacting }
+    /// Whether the conversation on screen can't take a message yet. The others don't matter.
+    public var isSending: Bool { isStreaming || running != nil || isCompacting }
     /// Modules whose tools are offered in `hello` and whose snapshots, in this order, become each
     /// message's context. Set by the app once the sidebar exists.
     public var modules: [any ToolModule] = []
@@ -150,30 +156,19 @@ public final class ChatModel {
 
     /// Runs this Mac's own turns. Nil in the installed BT, whose turns run on the server.
     let direct: DirectTurnCoordinator?
-    /// A direct turn runs until it ends, whichever conversation is on screen.
-    private var isRunningDirect = false { didSet { if !isRunningDirect { runningSession = nil; deleteWaiting() } } }
-    /// Its conversation. Nil until a new one has an id.
-    private(set) var runningSession: String?
-    private var stopRequested = false
-    /// The request that carries it.
-    @ObservationIgnored private var sendingID = ""
     /// Changes whenever another conversation takes the screen, so a turn knows whether it is still shown.
     private(set) var view = 0
-    /// The direct message being sent.
-    private(set) var sent: SentTurn?
     /// By request, those that may or may not have reached Firefly. They stay shown until that's known.
-    private(set) var unsettled: [String: SentTurn] = [:]
-    private var historyIsStale = false
+    var unsettled: [String: SentTurn] = [:]
     /// Replies that can't be saved. Each stops its own conversation until it is, or until it's discarded.
-    private(set) var stuck: [DirectTurnCoordinator.Problem] = []
-    public var canStop: Bool { isRunningDirect }
+    var stuck: [DirectTurnCoordinator.Problem] = []
 
     let makeAPI: (ChatEndpoints) -> any ChatAPI
     private let makeSocket: (URL) -> any ChatSocket
     private let makeEndpoints: (String) -> ChatEndpoints?
     private var socket: (any ChatSocket)?
     #if BT_DIAGNOSTICS
-    private var diagnosticsRequested = false
+    private(set) var diagnosticsRequested = false
     private var diagnosticTurnID: String?
     private var approvalStarts: [String: Double] = [:]
 
@@ -220,7 +215,10 @@ public final class ChatModel {
         saveDraftOnQuit()
     }
 
-    public func loadSessions() async {
+    public func loadSessions() async { await loadSessions(clearsError: true) }
+
+    /// `clearsError` is false when another chat's reply is why, and the error on screen isn't about that.
+    func loadSessions(clearsError: Bool) async {
         connectDirect()
         guard let asked = endpoints else { return }
         // Frames that arrive while this loads are newer than the request list it fetches.
@@ -239,7 +237,7 @@ public final class ChatModel {
             // A turn on this Mac needs the open connection, so an answer over HTTP isn't enough there.
             isReachable = direct?.isConnected ?? true
             // One that came while this loaded isn't about the list, and is still news.
-            if errorMessage == before { errorMessage = nil }
+            if clearsError, errorMessage == before { errorMessage = nil }
             // Any other failure says nothing about what the server remembers, so what was read before stays.
             var remembered: [ServerMemory]?
             do { remembered = try await api.memories() } catch let error as ChatServerError where error.status == 404 {
@@ -289,7 +287,7 @@ public final class ChatModel {
             // Ignore history that arrives after the owner picked another conversation or version.
             guard view == shown else { return }
             put(history, limit: limit)
-            if let active = direct?.active(in: id), isShown(active.sessionID, active.branchID) { (streamingText, activity) = (active.text, active.steps) }
+            showEnding(of: id)
         } catch {
             if view == shown { errorMessage = error.localizedDescription }
         }
@@ -322,9 +320,9 @@ public final class ChatModel {
             return await replace(edited, with: text, files: files, isEdit: true)
         }
         if message == nil { currentDraft = ChatDraft() }
-        let local = showSending(text, files)
-        let sending = SentTurn(view: view, turnID: local.id)
+        let sending = SentTurn(view: view, turnID: showSending(text, files).id)
         if let direct { return await sendDirect(text, files: files, shownAs: sending, over: direct) }
+        socketText = ""
         do {
             let fragments = modules.map(\.snapshot)
             let context = contextSnapshot(fragments)
@@ -350,7 +348,7 @@ public final class ChatModel {
             #endif
             dropSocket()
             takeBack(text, [], shownAs: sending)
-            streamingText = nil
+            socketText = nil
             errorMessage = Self.sendFailed
         }
     }
@@ -359,7 +357,6 @@ public final class ChatModel {
         let local = ChatTurn(id: UUID().uuidString, ts: Date().timeIntervalSince1970, role: "user", text: text, compute: nil, attachments: files)
         turns.append(local)
         (errorMessage, notice, limited, attachProblem) = (nil, nil, nil, nil)
-        streamingText = ""
         return local
     }
 
@@ -498,7 +495,7 @@ public final class ChatModel {
                 #endif
                 clearApprovals()
                 if isSending {
-                    streamingText = nil
+                    socketText = nil
                     errorMessage = Self.lostConnection
                 }
                 return
@@ -535,7 +532,7 @@ public final class ChatModel {
             if isSending, !text.isEmpty, let diagnosticTurnID { DiagnosticsRecorder.shared.event(.firstText, turnID: diagnosticTurnID) }
             #endif
             BTPerformance.measure(.frameHandling) {
-                if isSending { streamingText? += text }
+                socketText? += text
             }
         case .done(let text, let compute, _, let turnID, let metrics, let provider, let fallbackFrom):
             // The server answered, so the pick was taken; a rejected send keeps it for the next one.
@@ -551,7 +548,7 @@ public final class ChatModel {
             finishDiagnosticTurn(.completed)
             #endif
             turns.append(ChatTurn(id: UUID().uuidString, ts: Date().timeIntervalSince1970, role: "bt", text: text, compute: compute))
-            streamingText = nil
+            socketText = nil
             // The server stopped waiting; a late answer would go nowhere.
             clearApprovals()
             // Beside this loop, which has to read the next reply.
@@ -569,7 +566,7 @@ public final class ChatModel {
             errorMessage = ([BTFormat.usageLimit(message, resetAt: resetAt, now: now, calendar: .current)]
                 + failures.map { BTFormat.usageLimit($0.message, resetAt: $0.resetAt, now: now, calendar: .current) })
                 .joined(separator: " ")
-            streamingText = nil
+            socketText = nil
             clearApprovals()
             // A rejected message may not have been saved; the server's history is the truth.
             guard let id = selectedSessionID, let endpoints else { return }
@@ -605,7 +602,7 @@ public final class ChatModel {
     private func reset() {
         view += 1
         #if BT_DIAGNOSTICS
-        if !isRunningDirect { finishDiagnosticTurn(.cancelled) }
+        finishDiagnosticTurn(.cancelled)
         #endif
         dropSocket()
         clearApprovals()
@@ -613,224 +610,12 @@ public final class ChatModel {
         branchID = nil
         turns = []
         (hasEarlier, target) = (false, nil)
-        streamingText = nil
-        activity = []
+        socketText = nil
         errorMessage = nil
         limited = nil
         picked = nil
         framed = (nil, nil)
         notice = nil
-    }
-
-    // MARK: Turns on this Mac
-
-    private func follow(_ direct: DirectTurnCoordinator) {
-        direct.onConnection = { [weak self] isUp in
-            guard let self else { return }
-            let isBack = isUp && isReachable == false
-            isReachable = isUp
-            if isUp { uploadDraftFiles(); deleteWaiting() }
-            if isBack { Task { await self.loadSessions() } }
-        }
-        direct.onRecorded = { [weak self] _ in
-            self?.outgoing = nil
-            self?.saveDraft()
-        }
-        stuck = direct.problems
-        direct.onProblems = { [weak self] in self?.stuck = $0 }
-        direct.onModels = { [weak self] in
-            // Before the first load, that load brings them.
-            guard let self, providerLoads > 0 else { return }
-            Task { await self.loadLocalProviders() }
-        }
-        direct.onActivity = { [weak self] in self?.show($0) }
-        direct.onSettled = { [weak self] requestID, settled in
-            let lost = self?.unsettled.removeValue(forKey: requestID)
-            self?.place(settled, lost: lost)
-            Task { await self?.reload(after: settled, lost: lost) }
-        }
-    }
-
-    /// The permission for servers that aren't on this Mac can change without the address changing.
-    private func connectDirect() {
-        direct?.use(server: endpoints?.directURL)
-    }
-
-    /// Stops the running turn. What BT had said is not kept in the conversation.
-    public func stop() async {
-        stopRequested = true
-        await direct?.cancel(sendingID)
-    }
-
-    func sendDirect(_ text: String, files: [ChatFile], shownAs sending: SentTurn, over direct: DirectTurnCoordinator) async {
-        isRunningDirect = true
-        stopRequested = false
-        let requestID = UUID().uuidString.lowercased()
-        sendingID = requestID
-        // Asking again repeats a message that's already stored.
-        outgoing = sending.replaced?.isEdit == false ? nil : ChatDraft(text: text, files: files)
-        saveDraft()
-        defer { isRunningDirect = false }
-        var (sessionID, branch) = (selectedSessionID ?? "", branchID)
-        dropModeModelCannotRun()
-        let (asked, wanted, access) = (answering, choice, fileAccess)
-        let fragments = modules.map(\.snapshot)
-        let context = contextSnapshot(fragments)
-        sent = sending
-        permissions.send(access, to: asked, isNew: sessionID.isEmpty)
-        runningSession = selectedSessionID
-        #if BT_DIAGNOSTICS
-        if diagnosticsRequested, DiagnosticsRecorder.shared.enabled {
-            let turnID = UUID().uuidString.lowercased()
-            diagnosticTurnID = turnID
-            DiagnosticsRecorder.shared.begin(
-                turnID: turnID, contextChars: context?.unicodeScalars.count ?? 0, omittedSnapshots: omittedSnapshotCount(fragments)
-            )
-        }
-        #endif
-        do {
-            try access?.check()
-            let choice = try await direct.choice(for: asked, wanted: wanted)
-            // A file from an earlier message may not be on this Mac yet.
-            for file in files { _ = try await self.files?.copy(of: file) }
-            // Connecting may have settled the message before this one, which names their conversation.
-            if sent?.view == view { (sessionID, branch) = (selectedSessionID ?? "", branchID) }
-            let place = sessionID.isEmpty ? (branchID: DirectRequest.mainBranch, revision: 0, actions: nil)
-                : try await direct.place(in: sessionID, branchID: branch)
-            guard !stopRequested else { throw CancellationError() }
-            let outcome = try await direct.send(
-                requestID: requestID, sessionID: sessionID, branchID: place.branchID, revision: place.revision - (sending.replaced?.rest.count ?? 0),
-                choice: choice, text: text, files: files, context: context, fork: sending.replaced.map { DirectFork(turnID: $0.after) }, actions: place.actions,
-                access: access.map { FileAccess(folder: $0.folder, mode: $0.mode, rules: permissions.rules.applying(to: choice.provider, in: $0.folder)) }
-            )
-            sent = nil
-            await finish(outcome, choice: choice, text: text, files: files)
-        } catch {
-            #if BT_DIAGNOSTICS
-            finishDiagnosticTurn(error is CancellationError ? .cancelled : .failed)
-            #endif
-            let isShown = sent?.view == view
-            if isShown { streamingText = nil }
-            outgoing = nil
-            if error as? DirectTurnCoordinator.Failure == .unsure {
-                unsettled[requestID] = sent
-            } else {
-                takeBack(text, files, shownAs: sent)
-                if error as? DirectTurnCoordinator.Failure == .attachmentMissing { renewFiles(files) }
-                saveDraft()
-                if isShown { await reloadHistory() }
-            }
-            sent = nil
-            errorMessage = error is CancellationError ? nil : error.localizedDescription
-            // The pick may be gone, or its provider signed out; the composer should show that.
-            if case .refused? = error as? DirectTurnCoordinator.Failure { Task { await loadLocalProviders() } }
-        }
-    }
-
-    private func finish(_ outcome: DirectTurnCoordinator.Outcome, choice: ModelChoice, text: String, files: [ChatFile]) async {
-        let provider = choice.provider
-        permissions.show(nil)
-        if let use = outcome.context { note(use, from: choice, in: outcome.sessionID, outcome.branchID) }
-        #if BT_DIAGNOSTICS
-        finishDiagnosticTurn(outcome.status == "completed" ? .completed : outcome.status == "interrupted" ? .cancelled : .failed)
-        #endif
-        let isShown = { self.isShown(outcome.sessionID, outcome.branchID) }
-        if isShown() {
-            framed = (provider, nil)
-            // Another pick made since is for the next message.
-            if picked == provider { picked = nil }
-            if outcome.status == "completed" {
-                // The server's own id, so what's kept about the reply is still found after a reload.
-                let id = outcome.replyID ?? UUID().uuidString
-                if !outcome.steps.isEmpty { pastActivity[id] = (outcome.sessionID, outcome.steps) }
-                turns.append(ChatTurn(id: id, ts: Date().timeIntervalSince1970, role: "bt", text: outcome.text, compute: provider))
-            }
-            streamingText = nil
-            activity = []
-        } else if let id = outcome.replyID, !outcome.steps.isEmpty {
-            pastActivity[id] = (outcome.sessionID, outcome.steps)
-        }
-        // Without a receipt Firefly doesn't have the reply yet, and its history would hide it.
-        if outcome.revision != nil || historyIsStale {
-            historyIsStale = false
-            await loadSessions()
-            await reloadHistory()
-        }
-        // Settings shows this too, whichever conversation is open. Claude reports its usage only while a turn runs.
-        Task { await loadLocalProviders() }
-        guard isShown() else { return }
-        switch outcome.status {
-        case "completed":
-            if outcome.revision == nil, stuckTurn == nil { notice = "This reply is on your Mac. BT will save it when the server is back." }
-        case "interrupted": notice = "You stopped this reply."
-        default:
-            errorMessage = BTLive.directFailure(outcome, provider: provider, now: Date(), calendar: .current)
-            if outcome.code == "usage_limit" {
-                limited = (provider, text, files)
-            }
-        }
-    }
-
-    private func show(_ active: DirectTurnCoordinator.Active) {
-        let isOnScreen = selectedSessionID == nil && sent?.view == view
-        permissions.show(active, isOnScreen: isOnScreen)
-        if runningSession != active.sessionID { runningSession = active.sessionID }
-        // A new conversation gets its id from the ticket.
-        if isOnScreen {
-            selectedSessionID = active.sessionID
-            Task { await loadSessions() }
-        }
-        if let arrived = sent, !arrived.hasArrived {
-            sent?.hasArrived = true
-            if arrived.view == view {
-                branchID = active.branchID
-                // The server's copy says where the other versions are.
-                if arrived.replaced != nil { Task { await reloadHistory(onlyWhileAnswering: true) } }
-            }
-        }
-        guard isShown(active.sessionID, active.branchID) else { return }
-        #if BT_DIAGNOSTICS
-        // The recorder keeps the first time and counts the rest. Text only grows.
-        if active.text.utf8.count > streamingText?.utf8.count ?? 0, let diagnosticTurnID {
-            DiagnosticsRecorder.shared.event(.firstText, turnID: diagnosticTurnID)
-        }
-        #endif
-        streamingText = active.text
-        if activity != active.steps { activity = active.steps }
-    }
-
-    /// Puts a turn that a lost connection or a restart left open where it belongs, before anything else is sent.
-    private func place(_ settled: DirectTurnCoordinator.Settled, lost: SentTurn?) {
-        switch settled {
-        case .neverSent(_, _, _, .some) where lost == nil: break  // `reload` finds what it was to replace
-        case .neverSent(_, let text, let files, _):
-            takeBack(text, files, shownAs: lost)
-            uploadDraftFiles()
-        case .saved(let sessionID), .closed(let sessionID):
-            if lost?.view == view {
-                if selectedSessionID == nil { selectedSessionID = sessionID }
-                branchID = nil  // the message made its branch the active one
-            }
-        }
-    }
-
-    private func reload(after settled: DirectTurnCoordinator.Settled, lost: SentTurn?) async {
-        switch settled {
-        case .neverSent(let sessionID, let text, let files, let change):
-            if !sessionID.isEmpty, selectedSessionID == nil, !isSending { await open(sessionID, branch: change?.branchID) }
-            if let change, lost == nil { restore(text, files, change, in: sessionID) }
-            let isRepeat = lost?.replaced?.isEdit == false
-            errorMessage = "Your last message didn't reach BT\(isRepeat ? ". Ask again if you still want another reply." : ", so it's back in the box.")"
-        case .saved(let sessionID), .closed(let sessionID):
-            guard !isRunningDirect else { return historyIsStale = true }
-            await loadSessions()
-            // Nothing is open after a restart. A message already being typed keeps its place.
-            if selectedSessionID == nil, draft.isEmpty, !isSending { await select(sessionID) }
-            guard selectedSessionID == sessionID else { return }
-            await reloadHistory()
-            notice = nil
-            if case .closed = settled { errorMessage = "BT was cut off before it could answer. Send the message again if you still need it." }
-        }
     }
 
     #if BT_DIAGNOSTICS

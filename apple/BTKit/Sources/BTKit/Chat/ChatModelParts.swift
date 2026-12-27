@@ -47,7 +47,7 @@ extension ChatModel {
     /// Whether a message on screen has reached Firefly yet. Nil once it has.
     func deliveryNote(_ turnID: String) -> String? {
         if unsettled.values.contains(where: { $0.turnID == turnID }) { return "Checking whether this arrived…" }
-        return sent?.turnID == turnID && sent?.hasArrived == false ? "Sending…" : nil
+        return replies.contains { $0.sent.turnID == turnID && !$0.sent.hasArrived } ? "Sending…" : nil
     }
 
     /// Turns on this Mac may only read, so a request to change a roadmap would go nowhere. Says so in the chat.
@@ -59,7 +59,7 @@ extension ChatModel {
 }
 
 extension ChatModel {
-    var isCompacting: Bool { compacting != nil }
+    var isCompacting: Bool { selectedSessionID.map { compacting[$0] != nil } == true }
 
     /// Whether the provider that answers here says it can shorten its own copy of the conversation.
     var offersCompaction: Bool {
@@ -70,8 +70,11 @@ extension ChatModel {
     /// Asks the provider to shorten what it keeps of this conversation. Every message stays here and on the server.
     func compact() async {
         guard let direct, let sessionID = selectedSessionID, let choice, !isSending else { return }
-        compacting = (sessionID, choice.provider)
-        defer { compacting = nil }
+        compacting[sessionID] = choice.provider
+        defer {
+            compacting[sessionID] = nil
+            deleteWaiting()
+        }
         (errorMessage, notice) = (nil, nil)
         let (shown, branch) = (view, branchID)
         do {

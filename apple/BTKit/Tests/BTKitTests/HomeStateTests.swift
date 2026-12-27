@@ -216,7 +216,7 @@ import Testing
         #expect(setup.provider.starts == 0)
     }
 
-    @Test func aRunningReplyKeepsTheHomeDraft() async throws {
+    @Test func homeStartsAChatWhileAnotherAnswers() async throws {
         let setup = DirectSetup()
         let (store, router, chat) = try home(setup)
         chat.serverAddress = "http://127.0.0.1:8081"
@@ -225,13 +225,16 @@ import Testing
         chat.draft = "First"
         let sending = Task { await chat.send() }
         try await eventually { chat.streamingText == "Hello" }
+        // If the chat on screen is busy when a message comes from outside its box, the box gets it.
+        await chat.send("From elsewhere")
+        #expect(chat.draft == "From elsewhere")
+        chat.draft = ""
         store.today.draft = "Second"
         router.sendFromHome()
-        #expect(store.today.draft == "Second" && router.selected == .home && chat.turns.map(\.text) == ["First"])
-        // If a reply starts just after Home let go of its text, Chat's box gets it.
-        await chat.send("From Home")
-        #expect(chat.draft == "From Home")
+        try await eventually { chat.streamingText == "Hello" && chat.turns.map(\.text) == ["Second"] }
+        #expect(store.today.draft.isEmpty && router.selected == .chat && chat.replies.count == 2)
         await chat.stop()
+        setup.provider.finish(FakeRuntime.ended())
         await sending.value
     }
 

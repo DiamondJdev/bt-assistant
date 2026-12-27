@@ -15,10 +15,15 @@ final class ChatPermissions {
     private var kept: [String: Kept]
     /// A new chat's pick, until the chat has an id.
     private var unsent: FileAccess?
-    /// What the turn being sent has, until the server has taken it.
-    @ObservationIgnored private var sending: (access: FileAccess?, provider: String, isNew: Bool)?
-    /// The turn that is running and what it asks.
-    private(set) var waiting: (sessionID: String, branchID: String, asks: [PermissionAsk])?
+    /// What each turn being sent has, by request, until the server has taken it.
+    @ObservationIgnored private var sending: [String: (access: FileAccess?, provider: String, isNew: Bool)] = [:]
+    /// What a running turn asks.
+    struct Waiting: Equatable { let requestID: String, sessionID: String, branchID: String, asks: [PermissionAsk] }
+    /// The turns that can't go on without the owner, the one that asked first in front.
+    private(set) var waiting: [Waiting] = []
+    var asks: [PermissionAsk] { waiting.flatMap(\.asks) }
+    /// The chat a question comes from.
+    func session(asking id: String) -> String? { waiting.first { $0.asks.contains { $0.id == id } }?.sessionID }
     @ObservationIgnored private let defaults: UserDefaults?
     let rules: CommandRules
     /// Folders the owner has agreed to use Bypass permissions in.
@@ -76,23 +81,36 @@ final class ChatPermissions {
 
     func startNew() { unsent = nil }
 
-    func send(_ access: FileAccess?, to provider: String, isNew: Bool) { sending = (access, provider, isNew) }
+    func send(_ access: FileAccess?, to provider: String, isNew: Bool, for requestID: String) { sending[requestID] = (access, provider, isNew) }
 
     /// `isOnScreen` when the new chat that was sent is still open, with whatever was picked since.
-    func show(_ active: DirectTurnCoordinator.Active?, isOnScreen: Bool = false) {
-        if let active, let sending {
+    func show(_ active: DirectTurnCoordinator.Active, isOnScreen: Bool = false) {
+        if let sending = sending.removeValue(forKey: active.requestID) {
             let picked = !sending.isNew ? access(in: active.sessionID) : isOnScreen ? unsent : sending.access
             var ran = kept[active.sessionID]?.ran ?? [:]
             ran[sending.provider] = sending.access
             keep(Kept(access: picked, ran: ran), in: active.sessionID)
             if sending.isNew, isOnScreen { unsent = nil }
-            self.sending = nil
         }
-        // Called for every piece of a reply, and many views read this.
-        let new = active.flatMap { $0.asks.isEmpty ? nil : ($0.sessionID, $0.branchID, $0.asks) }
-        guard new?.0 != waiting?.sessionID || new?.1 != waiting?.branchID || new?.2 != waiting?.asks else { return }
-        waiting = new
-        notifier?.update(waiting?.asks ?? [], in: waiting?.sessionID ?? "")
+        // Called for every piece of a reply, and many views read `waiting`.
+        let new = Waiting(requestID: active.requestID, sessionID: active.sessionID, branchID: active.branchID, asks: active.asks)
+        let place = waiting.firstIndex { $0.requestID == new.requestID }
+        if let place, waiting[place] == new { return }
+        if let place {
+            waiting = waiting.enumerated().compactMap { $0.offset != place ? $0.element : new.asks.isEmpty ? nil : new }
+        } else {
+            guard !new.asks.isEmpty else { return }
+            waiting += [new]
+        }
+        notifier?.update(new.asks, in: new.sessionID)
+    }
+
+    /// The turn is over, so nothing waits for an answer.
+    func end(_ requestID: String) {
+        sending[requestID] = nil
+        guard let ended = waiting.first(where: { $0.requestID == requestID }) else { return }
+        waiting = waiting.filter { $0 != ended }
+        notifier?.update([], in: ended.sessionID)
     }
 }
 
@@ -101,13 +119,7 @@ extension ChatModel {
     var fileAccess: FileAccess? { permissions.access(in: selectedSessionID) }
 
     /// What the chat on screen waits for, oldest first.
-    var asks: [PermissionAsk] {
-        guard let waiting = permissions.waiting, isShown(waiting.sessionID, waiting.branchID) else { return [] }
-        return waiting.asks
-    }
-
-    /// Another chat can't go on without the owner.
-    var isWaitingElsewhere: Bool { permissions.waiting != nil && asks.isEmpty }
+    var asks: [PermissionAsk] { permissions.waiting.filter { isShown($0.sessionID, $0.branchID) }.flatMap(\.asks) }
 
     /// Applies from the next message. Nil takes the folder away.
     func work(in folder: URL?, mode: PermissionMode = .readOnly) {
@@ -151,7 +163,7 @@ extension ChatModel {
 
     /// `always` also saves the rule on the card, for the chat's folder.
     func answer(_ ask: PermissionAsk, allow: Bool, reason: String? = nil, always: Bool = false) async {
-        guard permissions.waiting?.asks.contains(where: { $0.id == ask.id }) == true else { return }
+        guard permissions.session(asking: ask.id) != nil else { return }
         let always = always && allow && !ask.rule.isEmpty
         if always { permissions.rules.add(CommandRule(provider: ask.provider, folder: ask.project, rule: ask.rule)) }
         await direct?.answer(ask.id, allow: allow, reason: reason, always: always)

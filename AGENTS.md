@@ -16,7 +16,7 @@ Paths below are relative to `server/`.
 | --- | --- |
 | `bt/main.py`, `bt/dev_entry.py`, `bt/config.py` | Startup and environment configuration |
 | `bt/gateway/` | HTTP API and route mounting |
-| `bt/companion/`, `companion/` | Entry point, pipe protocol (`wire.py`), child environment (`profiles.py`), direct turns and sign-in (`direct.py`), carrying tool calls to the app (`tools.py`) and locked packages of the Mac app's bundled text-only runtime; `scripts/package_companion.py` builds it, BTKit's `Runtime/CompanionProcess.swift` runs it and `CompanionService.swift` asks it questions, `LocalToolDispatcher.swift` decides which tools a Mac turn may run, and `DirectTurnCoordinator.swift` takes each Chat turn in BT Dev from the server's ticket to its receipt |
+| `bt/companion/`, `companion/` | Entry point, pipe protocol (`wire.py`), child environment (`profiles.py`), direct turns and sign-in (`direct.py`), carrying tool calls to the app (`tools.py`) and locked packages of the Mac app's bundled text-only runtime; `scripts/package_companion.py` builds it, BTKit's `Runtime/CompanionProcess.swift` runs it and `CompanionService.swift` asks it questions, `LocalToolDispatcher.swift` decides which tools a Mac turn may run, and `DirectTurnCoordinator.swift` takes each Chat turn in BT Dev from the server's ticket to its receipt, with `ChatReplies.swift` showing each in its own chat |
 | `bt/companion/temporary.py` | Temporary chat: which CLI versions may run one, and each turn's throwaway folder. The app keeps the chat in memory (`TemporaryChat.swift`) |
 | `bt/llm/provider.py` | Provider, session and event types |
 | `bt/llm/turns.py` | One chat turn: `prepare_turn`, `run_turn`, `answer_turn` |

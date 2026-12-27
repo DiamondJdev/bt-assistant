@@ -117,7 +117,7 @@ extension ChatModel {
 
     /// Everything typed and not yet on its way, in one draft. An edit comes back as ordinary text.
     private var unsent: ChatDraft {
-        [outgoing, isEditUntouched ? nil : currentDraft, draftBeforeEdit, draftBeforeVisit]
+        (replies.map(\.outgoing) + [isEditUntouched ? nil : currentDraft, draftBeforeEdit, draftBeforeVisit])
             .compactMap(\.self).reduce(ChatDraft()) { $0.joined(with: $1) }
     }
 
