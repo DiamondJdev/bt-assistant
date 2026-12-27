@@ -268,7 +268,11 @@ def _step(conn: sqlite3.Connection, job: Job, tool: str, action_id: str | None =
 
 def _steps(conn: sqlite3.Connection, job_id: str) -> tuple[dict[str, Any], ...]:
 	"""What a job that is over did, as stored with its result. A change is listed by what became of it: asking isn't doing."""
-	became = dict(_own(conn, job_id))
+	# One that was asked again because its source changed goes by the newest, which took its place in the pitch.
+	became = dict(conn.execute(
+		"""SELECT id, (SELECT state FROM actions b WHERE (b.pitch_id, b.position) = (a.pitch_id, a.position)
+			ORDER BY created_at DESC, rowid DESC LIMIT 1) FROM actions a WHERE job_id = ?""", (job_id,),
+	).fetchall())
 
 	def shown(name: str, worked: bool | None, action: str | None) -> dict[str, Any]:
 		match became.get(action, "uncertain") if action else None:
@@ -276,10 +280,10 @@ def _steps(conn: sqlite3.Connection, job_id: str) -> tuple[dict[str, Any], ...]:
 				return {"kind": "tool", "name": name, "worked": worked}
 			case "declined":
 				return {"kind": "refused", "name": name, "worked": None}
-			case "uncertain":
-				return {"kind": "unconfirmed", "name": name, "worked": None}
-			case state:
+			case "succeeded" | "failed" | "cancelled" as state:
 				return {"kind": "tool", "name": name, "worked": state == "succeeded"}
+			case _:  # nobody can tell, its record is gone, or the owner approved a failed one again and it isn't done
+				return {"kind": "unconfirmed", "name": name, "worked": None}
 
 	[log] = conn.execute("SELECT step_log FROM jobs WHERE id = ?", (job_id,)).fetchone()
 	return tuple(shown(**step) for step in json.loads(log))

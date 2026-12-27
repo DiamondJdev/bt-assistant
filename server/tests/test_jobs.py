@@ -483,6 +483,7 @@ async def test_a_changed_source_needs_a_new_yes_for_the_same_job(path, ledger):
 		rig.decide('approve', again.id)
 		await rig.reaches(job, 'completed')
 		assert ledger.effects == [again.id]
+		assert steps(rig, job) == [('tool', 'ledger', True)]  # the one it was asked again as
 
 
 def test_a_jobs_tools_do_not_depend_on_the_agents_token(monkeypatch):
@@ -679,6 +680,34 @@ async def test_a_change_whose_record_is_gone_is_not_called_done(path, ledger):
 		rig.runner.kick()
 		await rig.until(lambda: rig.job(job)['result_turn_id'])
 		assert steps(rig, job) == [('unconfirmed', 'ledger', None)]
+
+
+@sync
+async def test_a_change_still_running_when_the_result_arrives_is_not_called_failed(path, ledger):
+	async with Rig(path, ledger) as rig:
+		tries, gate = [], asyncio.Event()
+
+		async def flaky(action):
+			tries.append(action.id)
+			if len(tries) == 1:
+				raise NotDone('Full.')
+			await gate.wait()
+			return await ledger.run(action)
+		rig.approvals.actions._find_for_job = lambda kind: ledger.operation(run=flaky)
+		script(rig, calls(rig, LEDGER), reply('Could not.'))
+		sid = rig.chat('Hi')
+		job = rig.delegate(sid)
+		await rig.reaches(job, 'paused')
+		with rig.store.conversation(sid):  # the result waits for this to end
+			rig.decide('approve', rig.actions('proposed')[0].id)
+			await rig.reaches(job, 'completed')
+			rig.decide('approve', rig.actions('failed')[0].id)
+			await rig.until(lambda: rig.actions('running'))
+		rig.runner.kick()
+		await rig.until(lambda: rig.job(job)['result_turn_id'])
+		assert steps(rig, job) == [('unconfirmed', 'ledger', None)]
+		gate.set()
+		await rig.until(lambda: rig.actions('succeeded'))
 
 
 def test_a_job_from_before_steps_still_finishes(path, ledger):
