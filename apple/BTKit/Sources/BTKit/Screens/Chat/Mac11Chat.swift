@@ -76,8 +76,7 @@ struct Mac11Chat: View {
             }
             // The side list says it when it shows.
             if !router.showsSideList, let problem = chat.renameProblem {
-                Text(problem).mac11(.meta).foregroundStyle(.mac11(.warn))
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
+                RefusedNote(text: problem.text) { chat.renameProblem = nil }.padding(.horizontal, 12).padding(.bottom, 8)
             }
             if store.inbox?.isChecking == true {
                 Text("BT is checking whether Firefly got your last request.").mac11(.meta).foregroundStyle(.mac11(.muted))
@@ -191,8 +190,8 @@ private struct ChatSideList: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 4) {
                 let shown = shown
-                if let problem = chat.direct?.deletions.problem { self.problem(problem) { chat.direct?.deletions.dismissProblem() } }
-                if let problem = chat.renameProblem { self.problem(problem) { chat.renameProblem = nil } }
+                if let problem = chat.direct?.deletions.problem { RefusedNote(text: problem) { chat.direct?.deletions.dismissProblem() }.padding(8) }
+                if let problem = chat.renameProblem { RefusedNote(text: problem.text) { chat.renameProblem = nil }.padding(8) }
                 if let note = note(isEmpty: shown.isEmpty) {
                     Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).padding(8)
                 }
@@ -207,16 +206,6 @@ private struct ChatSideList: View {
             }
             .padding(.horizontal, 8)
         }
-    }
-
-    private func problem(_ text: String, dismiss: @escaping () -> Void) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(text).mac11(.meta).foregroundStyle(.mac11(.warn)).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button(action: dismiss) { Image(systemName: "xmark") }
-                .buttonStyle(.plain).foregroundStyle(.mac11(.muted)).help("Dismiss").accessibilityLabel("Dismiss")
-        }
-        .padding(8)
     }
 
     private func showMore() {
@@ -260,6 +249,21 @@ private struct ChatSideList: View {
     }
 }
 
+/// Why something the owner did to a chat didn't happen.
+private struct RefusedNote: View {
+    let text: String
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(text).mac11(.meta).foregroundStyle(.mac11(.warn)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: dismiss) { Image(systemName: "xmark") }
+                .buttonStyle(.plain).foregroundStyle(.mac11(.muted)).help("Dismiss").accessibilityLabel("Dismiss")
+        }
+    }
+}
+
 /// A chat in the list. The trash shows while the pointer or the keyboard is on the row.
 private struct ChatSideRow: View {
     let session: ChatSessionSummary
@@ -295,7 +299,7 @@ private struct ChatSideRow: View {
                 .focused($isFocused)
                 .onHover { isHovering = $0 }
                 .contextMenu {
-                    if rename != nil { Button("Rename…") { isRenaming = true } }
+                    if rename != nil { Button("Rename…", action: startRenaming) }
                     if let delete { Button("Delete chat…", role: .destructive, action: delete) }
                 }
         }
@@ -325,8 +329,11 @@ private struct ChatSideRow: View {
     /// Opens the chat on the first click. A tap gesture for the second would hold the first one back.
     private func press() {
         let event = NSApp.currentEvent
-        if rename != nil, isOnTitle, event?.type == .leftMouseUp, event?.clickCount == 2 { isRenaming = true } else { open() }
+        if rename != nil, isOnTitle, event?.type == .leftMouseUp, event?.clickCount == 2 { startRenaming() } else { open() }
     }
+
+    /// The button that knows about the pointer goes away, so it can't say when that leaves.
+    private func startRenaming() { (isHovering, isOnTitle, isRenaming) = (false, false, true) }
 
     private func trash(_ delete: @escaping () -> Void) -> some View {
         Button(action: delete) {

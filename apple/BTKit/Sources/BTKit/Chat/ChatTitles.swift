@@ -27,14 +27,16 @@ extension ChatModel {
         var title = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         while title.unicodeScalars.count > Self.longestName || title.last == " " { title.removeLast() }
         guard let direct, !title.isEmpty, title != old else { return }
-        renames[chat.id] = (title, direct.changes.cache.chatTitle(of: chat.id)?.revision)
+        let id = UUID()
+        renames[chat.id] = (id, title, direct.changes.cache.chatTitle(of: chat.id)?.revision)
         renameProblem = nil
         do {
             _ = try await direct.command("rename_conversation", ["session_id": .string(chat.id), "title": .string(title)])
         } catch {
             // A newer name typed meanwhile isn't this one's to undo.
-            if renames[chat.id]?.title == title { renames[chat.id] = nil }
-            renameProblem = "“\(old)” wasn't renamed. \(error.localizedDescription)"
+            guard renames[chat.id]?.id == id else { return }
+            renames[chat.id] = nil
+            renameProblem = (chat.id, "“\(old)” wasn't renamed. \(error.localizedDescription)")
         }
     }
 }

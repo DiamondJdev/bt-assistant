@@ -187,11 +187,12 @@ private struct HomeChatBox: View {
         let age = HomeAge(since: Date(timeIntervalSince1970: chat.updatedAt), now: now)
         let provider = peek?.provider ?? chat.provider
         let said = peek?.said.map { "You: \($0)" }
+        let problem = model?.renameProblem.flatMap { $0.chatID == chat.id ? $0.text : nil }
         let meta = isStale ? "BT's server isn't answering, so there may be a newer one"
             : [BTLive.providerName(provider), peek?.count].compactMap { $0 }.joined(separator: " · ")
         HomeBox(
             number: age.number, unit: age.unit, title: chat.label.isEmpty ? "Untitled" : chat.label, titleLines: 2,
-            spoken: [said, meta, model?.renameProblem].compactMap { $0 }.joined(separator: ", "), action: action, rename: model?.renaming(chat)
+            spoken: [said, meta, problem].compactMap { $0 }.joined(separator: ", "), action: action, rename: model?.renaming(chat)
         ) {
             VStack(alignment: .leading, spacing: 0) {
                 HomeLine()
@@ -204,7 +205,7 @@ private struct HomeChatBox: View {
                     .help(said)
                 }
                 HomeMeta(text: meta).padding(.top, 8)
-                if let problem = model?.renameProblem {
+                if let problem {
                     Text(problem).home(13).lineLimit(3).foregroundStyle(.mac11(.warn)).padding(.top, 8)
                 }
             }

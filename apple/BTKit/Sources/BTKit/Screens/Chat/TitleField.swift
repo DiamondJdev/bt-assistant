@@ -3,7 +3,7 @@ import SwiftUI
 /// A chat's title being changed where it stands. The words stay where they were; only the outline is new.
 struct TitleField: View {
     let title: String
-    /// Called once, with nil after Esc.
+    /// Called once, with nil after Esc or when nothing changed.
     let done: (String?) -> Void
     @State private var text: String
     @State private var isDone = false
@@ -59,6 +59,9 @@ struct TitleField: View {
     private func finish(_ name: String?) {
         guard !isDone else { return }
         isDone = true
-        done(name)
+        done(name.flatMap { Self.name($0, was: title) })
     }
+
+    /// Nil when nothing was typed. BT may have named the chat meanwhile, and that name stays.
+    static func name(_ text: String, was title: String) -> String? { text == title ? nil : text }
 }

@@ -46,9 +46,9 @@ public final class ChatModel {
     /// The one a search opened, which may be too old to be in `sessions`.
     var found: ChatSessionSummary?
     /// Names the owner gave here, each with the feed's revision of the one it replaced.
-    var renames: [String: (title: String, after: Int?)] = [:]
+    var renames: [String: (id: UUID, title: String, after: Int?)] = [:]
     /// Why the last name wasn't kept.
-    var renameProblem: String?
+    var renameProblem: (chatID: String, text: String)?
     /// Until then, an empty list doesn't mean there are no conversations.
     private(set) var hasLoadedSessions = false
     /// The server's memory index, for "BT remembers".
@@ -629,7 +629,6 @@ public final class ChatModel {
         picked = nil
         framed = (nil, nil)
         notice = nil
-        renameProblem = nil
     }
 
     #if BT_DIAGNOSTICS

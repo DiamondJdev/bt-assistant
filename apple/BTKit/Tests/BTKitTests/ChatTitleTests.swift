@@ -86,10 +86,35 @@ import Testing
         answer(refusal: "BT doesn't have that conversation.")
         let chat = try await connected()
         await chat.rename(chat.sessions[0], to: "Mine")
-        #expect(chat.sessions[0].label == "a" && chat.renameProblem == "“a” wasn't renamed. BT doesn't have that conversation.")
+        #expect(chat.sessions[0].label == "a" && chat.renameProblem?.text == "“a” wasn't renamed. BT doesn't have that conversation.")
         answer(refusal: nil)
         await chat.rename(chat.sessions[0], to: "Mine")
         #expect(chat.sessions[0].label == "Mine" && chat.renameProblem == nil)
+    }
+
+    /// Firefly may have named the chat while the field was open, and its first words can have odd spaces.
+    @Test func leavingTheFieldUntouchedNamesNothing() {
+        #expect(TitleField.name("First  words ", was: "First  words ") == nil)
+        #expect(TitleField.name("Mine", was: "First  words ") == "Mine")
+    }
+
+    /// Clicking another chat both saves the name and opens that chat.
+    @Test func openingAnotherChatKeepsTheReason() async throws {
+        answer(refusal: "No.")
+        let chat = try await connected()
+        await chat.rename(chat.sessions[0], to: "Mine")
+        await chat.select("b")
+        #expect(chat.renameProblem?.chatID == "a")
+    }
+
+    @Test func aFailureOfAnOlderNameSaysNothingAboutANewerOne() async throws {
+        let chat = try await connected()
+        hub.onCommand = { _ in
+            chat.renames["a"] = (UUID(), "B", nil)  // typed while Firefly was still working on the first
+            return ["type": "error", "code": "not_found", "message": "No."]
+        }
+        await chat.rename(chat.sessions[0], to: "A")
+        #expect(chat.sessions[0].label == "B" && chat.renameProblem == nil)
     }
 
     @Test func offlineTheOldNameStays() async throws {
@@ -97,6 +122,6 @@ import Testing
         hub.goDown()
         try await eventually { chat.isReachable == false }
         await chat.rename(chat.sessions[0], to: "Mine")
-        #expect(asked.titles.isEmpty && chat.sessions[0].label == "a" && chat.renameProblem?.contains("isn't answering") == true)
+        #expect(asked.titles.isEmpty && chat.sessions[0].label == "a" && chat.renameProblem?.text.contains("isn't answering") == true)
     }
 }
