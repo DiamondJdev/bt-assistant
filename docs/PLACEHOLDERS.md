@@ -89,7 +89,7 @@ Each item below says what still runs on fixed data and what has to change to mak
 - Kinds for events BT didn't create are guessed from the calendar title. With the real calendar list, the owner could pick a kind per calendar and `SavedPlans` could keep that choice.
 - Month "looking ahead" drafts come from a local rule (`CalMonthMath.lookAheadDrafts`), and the "I can draft 4 more" line is fixed copy. BT should propose these through a server tool that returns blocks, which the app adds as `btDraft` events.
 - The Day composer's prompt and its draft come from a local parser (`CalDayDraft`). Send the prompt to BT instead and show the block it proposes.
-- Repeat rules can't be set or changed in the app. `recurrenceOption` and `recurrenceRules` (`Calendar/Recurrence.swift`) convert them for EventKit and need a control in the event popover.
+- Repeat rules can't be set or changed in the app. The event popover shows them in words (`recurrenceSummary` in `Calendar/CalendarSourceEventKit.swift`) and needs a control.
 - There is no Blackboard deadlines feed, so with EventKit connected there are no deadline events. Blackboard can share its calendar as an iCal feed. Subscribing to it in macOS Calendar would bring due dates into EventKit, and marking that calendar's events as `deadline` would put them in the DUE row.
 
 ### Code
