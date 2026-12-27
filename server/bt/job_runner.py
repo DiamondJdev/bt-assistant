@@ -28,7 +28,7 @@ from bt.llm.status import STATUS, ProviderStatus
 from bt.llm.tokens import TOKENS
 from bt.llm.tool_catalog import CatalogTool, reader_tool, registry_tool, summarize
 from bt.personality.system_prompt import render_system_prompt, turn_note
-from bt.tools.registry import MissingArguments, ToolSpec, check_required, default_context, specs
+from bt.tools.registry import MissingArguments, ToolFailure, ToolSpec, check_required, default_context, specs
 from bt.transcript import attachments, branches, jobs
 from bt.transcript.actions import Proposal
 from bt.transcript.direct import DirectError
@@ -334,8 +334,10 @@ class JobRunner:
 
 	def _counted(self, job_id: str, tool: CatalogTool) -> CatalogTool:
 		async def run(args: dict[str, Any]) -> str:
-			await asyncio.to_thread(jobs.used, self._store(), job_id, tool.name)
-			return await tool.run(args)
+			step = await asyncio.to_thread(jobs.used, self._store(), job_id, tool.name)
+			said = await tool.run(args)
+			await asyncio.to_thread(jobs.ended, self._store(), job_id, step, not isinstance(said, ToolFailure))
+			return said
 
 		return CatalogTool(tool.name, tool.description, tool.input_schema, False, run, tool.required)
 

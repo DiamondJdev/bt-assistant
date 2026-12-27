@@ -257,5 +257,13 @@ import Testing
         let ended = steps.adding(frame("a", "command", false))
         #expect(ended.map(ChatText.step) == ["Ran a command: didn't work", "Ran a command", "Read files"] && ended[0].isProblem)
         #expect(ChatText.step(.refused(kind: "command")) == "You didn't allow a command")
+        #expect(ChatText.step(.refused(kind: "read")) == "You didn't allow it")
+        #expect(ChatText.step(.refused(kind: "memory_write")) == "You didn't allow saving a memory")
+    }
+
+    @Test func aChangeNobodyCanConfirmDoesNotCountAsFailed() {
+        let unsure = ActivityStep.unconfirmed("memory_write")
+        #expect(ChatText.step(unsure) == "Tried saving a memory. BT can't tell whether it worked" && unsure.isProblem)
+        #expect(ChatText.activity([.compacted, unsure], isThinking: false) == "Worked on this · 2 steps, 1 not confirmed")
     }
 }

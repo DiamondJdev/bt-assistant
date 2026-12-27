@@ -23,6 +23,7 @@ public struct SavedStep: Codable, Equatable, Sendable {
         case "declined": .declined(name ?? "")
         case "file": .file(id: "", kind: name ?? "", worked: worked)
         case "refused": .refused(kind: name ?? "")
+        case "unconfirmed": .unconfirmed(name ?? "")
         case "compacted": .compacted
         default: nil
         }
@@ -45,6 +46,7 @@ extension SavedStep {
         case .declined(let name): SavedStep(kind: "declined", name: short(name))
         case .file(_, let kind, let worked): SavedStep(kind: "file", name: short(kind), worked: worked)
         case .refused(let kind): SavedStep(kind: "refused", name: short(kind))
+        case .unconfirmed(let name): SavedStep(kind: "unconfirmed", name: short(name))
         case .compacted: SavedStep(kind: "compacted")
         }
     }

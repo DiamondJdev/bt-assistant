@@ -5,6 +5,7 @@ bt/job_runner.py runs them. Every function that takes a connection belongs insid
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from collections.abc import Sequence
@@ -184,7 +185,7 @@ def deliver(store: TranscriptStore, job_id: str) -> None:
 			return
 		turn = Turn(
 			new_id(), job.session_id, time.time(), "bt", _result(job), branch_id=job.branch_id,
-			compute=job.provider if job.state == "completed" else None,
+			compute=job.provider if job.state == "completed" else None, steps=_steps(conn, job_id),
 		)
 		store.insert_turn(turn)
 		_write(conn, job, result_turn_id=turn.id)
@@ -209,7 +210,6 @@ def propose(store: TranscriptStore, job_id: str, call: actions.Proposal) -> str:
 		job = find(conn, job_id)
 		if job.state != "running" or job.cancel_requested:
 			return "This job was stopped, so nothing was asked for."
-		_step(conn, job, call.kind)
 		for state, outcome in conn.execute(
 			"SELECT state, outcome FROM actions WHERE job_id = ? AND kind = ? AND arguments = ? ORDER BY created_at DESC, rowid DESC",
 			(job_id, call.kind, actions.encoded(call.arguments)),
@@ -218,12 +218,23 @@ def propose(store: TranscriptStore, job_id: str, call: actions.Proposal) -> str:
 				return f"You already asked for this. It is {state}{f': {outcome}' if outcome else ''}."
 		title = f"A Firefly job asks to run {call.kind}"
 		actions.insert_pitch(conn, "job", title, f"{title}: {call.summary}", [call], time.time(), job_id)
+		_step(conn, job, call.kind, call.id)
 	return "Pilot has to approve this first. Finish what you can without it. BT starts you again with the outcome."
 
 
-def used(store: TranscriptStore, job_id: str, tool: str) -> None:
+def used(store: TranscriptStore, job_id: str, tool: str) -> int:
+	"""Notes a tool before it runs. Returns the step's place, for ended()."""
 	with store.transaction() as conn:
-		_step(conn, find(conn, job_id), tool)
+		return _step(conn, find(conn, job_id), tool)
+
+
+# Apps see this only with the result, so the job itself hasn't changed for them.
+def ended(store: TranscriptStore, job_id: str, step: int, worked: bool) -> None:
+	with store.transaction() as conn:
+		conn.execute(
+			"UPDATE jobs SET step_log = json_set(step_log, ?, json(?)) WHERE id = ?",
+			(f"$[{step}].worked", json.dumps(worked), job_id),
+		)
 
 
 def known_actions(conn: sqlite3.Connection, job: Job) -> list[dict[str, Any]]:
@@ -245,9 +256,33 @@ def _own(conn: sqlite3.Connection, job_id: str) -> Sequence[tuple[str, str]]:
 	return conn.execute("SELECT id, state FROM actions WHERE job_id = ?", (job_id,)).fetchall()
 
 
-def _step(conn: sqlite3.Connection, job: Job, tool: str) -> None:
-	conn.execute("UPDATE jobs SET steps = steps + 1, last_tool = ? WHERE id = ?", (tool, job.id))
+def _step(conn: sqlite3.Connection, job: Job, tool: str, action_id: str | None = None) -> int:
+	at = conn.execute("SELECT json_array_length(step_log) FROM jobs WHERE id = ?", (job.id,)).fetchone()[0]
+	conn.execute(
+		"UPDATE jobs SET steps = steps + 1, last_tool = ?, step_log = json_insert(step_log, '$[#]', json(?)) WHERE id = ?",
+		(tool, json.dumps({"name": tool, "worked": None, "action": action_id}), job.id),
+	)
 	_write(conn, job)
+	return at
+
+
+def _steps(conn: sqlite3.Connection, job_id: str) -> tuple[dict[str, Any], ...]:
+	"""What a job that is over did, as stored with its result. A change is listed by what became of it: asking isn't doing."""
+	became = dict(_own(conn, job_id))
+
+	def shown(name: str, worked: bool | None, action: str | None) -> dict[str, Any]:
+		match became.get(action) if action else None:
+			case None:
+				return {"kind": "tool", "name": name, "worked": worked}
+			case "declined":
+				return {"kind": "refused", "name": name, "worked": None}
+			case "uncertain":
+				return {"kind": "unconfirmed", "name": name, "worked": None}
+			case state:
+				return {"kind": "tool", "name": name, "worked": state == "succeeded"}
+
+	[log] = conn.execute("SELECT step_log FROM jobs WHERE id = ?", (job_id,)).fetchone()
+	return tuple(shown(**step) for step in json.loads(log))
 
 
 def _write(conn: sqlite3.Connection, job: Job, **fields: Any) -> None:
