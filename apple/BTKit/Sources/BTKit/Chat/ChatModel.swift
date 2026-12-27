@@ -209,6 +209,7 @@ public final class ChatModel {
         follow(direct)
         files?.makeAPI = { [weak self] in self?.endpoints.map(makeAttachmentAPI) }
         restoreDraft(keeping: direct.pendingFiles)
+        saveDraftOnQuit()
     }
 
     public func loadSessions() async {

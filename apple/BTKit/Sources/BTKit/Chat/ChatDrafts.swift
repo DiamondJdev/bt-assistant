@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// The message being written: its files, whether it can go, and the copy of it on disk.
 extension ChatModel {
@@ -128,6 +128,14 @@ extension ChatModel {
         savingDraft = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             if !Task.isCancelled { self?.saveDraft() }
+        }
+    }
+
+    /// Quitting can come before that moment is over.
+    func saveDraftOnQuit() {
+        // Without a queue it runs before the notification returns, which is the last chance.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveDraft() }
         }
     }
 

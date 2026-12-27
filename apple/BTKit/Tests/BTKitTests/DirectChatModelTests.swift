@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import BTKit
@@ -121,6 +122,23 @@ import Testing
         #expect(provider.starts == 0)
     }
 
+    /// The draft is saved a moment after the last keystroke, and quitting can come first.
+    @Test func quittingSavesTheLastWords() async throws {
+        let chat = try await connected()
+        chat.draft = "the last words"
+        NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+        #expect(try model().draft == "the last words")
+    }
+
+    #if BT_DIAGNOSTICS
+    /// Its length tells this turn from other tests' in the shared recorder.
+    private struct LongModule: ToolModule {
+        static let length = 1237
+        let id = "long", tools: [ToolDefinition] = []
+        var snapshot: String? { String(repeating: "x", count: Self.length) }
+    }
+    #endif
+
     /// A second try while the first message is still unsettled must not lose track of the first.
     @Test(arguments: [true, false])
     func aSecondMessageDoesNotLoseTheFirst(arrived: Bool) async throws {
@@ -213,7 +231,10 @@ import Testing
 
 struct HubAPI: ChatAPI {
     let hub: FakeHub
-    func sessions(matching query: String, limit: Int) async throws -> [ChatSessionSummary] { await MainActor.run { hub.history.keys.filter { !$0.contains("#") }.sorted().map { ChatSessionSummary(id: $0, label: $0, updatedAt: 1) } } }
+    func sessions(matching query: String, limit: Int) async throws -> [ChatSessionSummary] {
+        await hub.onSessions?()
+        return await MainActor.run { hub.history.keys.filter { !$0.contains("#") }.sorted().map { ChatSessionSummary(id: $0, label: $0, updatedAt: 1) } }
+    }
     func history(sessionID: String, branchID: String?, limit: Int) async throws -> [ChatTurn] {
         await MainActor.run { hub.turns(branchID.map { hub.key(sessionID, $0) } ?? hub.activeKey(sessionID)) }
     }

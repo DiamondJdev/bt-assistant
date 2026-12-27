@@ -49,6 +49,8 @@ final class FakeHub {
     var onCommand: (([String: JSONValue]) -> [String: JSONValue])?
     /// Runs as a request of this type arrives.
     var onRequest: [String: () -> Void] = [:]
+    /// Runs before the list of conversations is answered.
+    var onSessions: (@MainActor () async -> Void)?
     private(set) var sockets: [FakeSocket] = []
     private(set) var urls: [URL] = []
 
