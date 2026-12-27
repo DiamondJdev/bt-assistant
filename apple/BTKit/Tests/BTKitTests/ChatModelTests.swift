@@ -90,6 +90,18 @@ struct ChatModelTests {
         #expect(model.serverRequests == [other] && model.errorMessage == ChatModel.lostConnection)
     }
 
+    @Test func anotherServerStartsWithoutTheOldOnesRequests() async throws {
+        api.pendingRequests = [Self.request]
+        api.statuses = [Self.ready("claude"), Self.ready("codex")]
+        let model = makeModel()
+        try await waitUntil { !model.serverRequests.isEmpty && !model.providers.isEmpty }
+        api.beforeSessions = { throw SendFailed() }
+        model.serverAddress = "http://127.0.0.1:8080"
+        #expect(model.serverRequests.isEmpty && model.providers.isEmpty)
+        try await waitUntil { model.isReachable == false }
+        #expect(model.serverRequests.isEmpty)
+    }
+
     @Test func aSlowRequestListDoesNotUndoNewerSocketFrames() async throws {
         api.pendingRequests = [Self.request]
         api.requestsDelay = .milliseconds(300)

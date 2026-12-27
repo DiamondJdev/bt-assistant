@@ -21,6 +21,10 @@ public final class ChatModel {
             chatLimit = Self.chatPage
             hasLoadedSessions = false
             memories = []
+            serverRequests = []
+            requestFrames += 1
+            if direct == nil { providers = [] }  // or they're this Mac's own
+            pastActivity = [:]
             isReachable = nil
             files?.forgetServer()
             connectDirect()
@@ -116,7 +120,7 @@ public final class ChatModel {
     /// What BT has done so far for that reply.
     private(set) var activity: [ActivityStep] = []
     /// The same for replies finished since launch, by turn. Unlike the server's copy, it says what the model thought.
-    private(set) var pastActivity: [String: [ActivityStep]] = [:]
+    var pastActivity: [String: (sessionID: String, steps: [ActivityStep])] = [:]
     /// The conversation whose provider is shortening its copy, and which one. Over only when it says so.
     var compacting: (sessionID: String, provider: String)? { didSet { if compacting == nil { deleteWaiting() } } }
     public internal(set) var errorMessage: String?
@@ -717,13 +721,13 @@ public final class ChatModel {
             if outcome.status == "completed" {
                 // The server's own id, so what's kept about the reply is still found after a reload.
                 let id = outcome.replyID ?? UUID().uuidString
-                if !outcome.steps.isEmpty { pastActivity[id] = outcome.steps }
+                if !outcome.steps.isEmpty { pastActivity[id] = (outcome.sessionID, outcome.steps) }
                 turns.append(ChatTurn(id: id, ts: Date().timeIntervalSince1970, role: "bt", text: outcome.text, compute: provider))
             }
             streamingText = nil
             activity = []
         } else if let id = outcome.replyID, !outcome.steps.isEmpty {
-            pastActivity[id] = outcome.steps
+            pastActivity[id] = (outcome.sessionID, outcome.steps)
         }
         // Without a receipt Firefly doesn't have the reply yet, and its history would hide it.
         if outcome.revision != nil || historyIsStale {

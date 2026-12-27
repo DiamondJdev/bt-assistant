@@ -62,6 +62,22 @@ import Testing
         #expect(chat.selectedSessionID == nil && chat.errorMessage == nil)
     }
 
+    @Test func whatBTThoughtGoesWithTheChat() async throws {
+        let chat = try await connected()
+        for id in ["a", "b"] {
+            await chat.select(id)
+            provider.scripts = [[RuntimeFrame(.activity, id: "t", body: ["step": "reasoning", "item": "i", "text": "Hm"]), FakeRuntime.ended()]]
+            chat.draft = "More"
+            await chat.send()
+        }
+        let kept = try #require(chat.turns.last)
+        #expect(chat.pastActivity.count == 2)
+        await chat.delete(summary("a"))
+        #expect(chat.pastActivity.count == 1 && chat.steps(of: kept) == [.reasoning(item: "i", text: "Hm")])
+        chat.serverAddress = "http://127.0.0.1:9999"
+        #expect(chat.pastActivity.isEmpty)
+    }
+
     @Test func anotherChatStaysOpen() async throws {
         let chat = try await connected()
         await chat.select("b")
