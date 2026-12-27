@@ -75,6 +75,8 @@ struct AppStoreTests {
         #expect(AppStore.sessionMinutes("50/10") == 50)
         #expect(AppStore.sessionMinutes("2×25") == 25)
         #expect(AppStore.sessionMinutes("soon") == nil)
+        // A plan comes from an event's URL, and its length is divided by.
+        for plan in ["0/10", "2×0", "-5/10", "999999999999999999/1"] { #expect(AppStore.sessionMinutes(plan) == nil) }
     }
 
     @Test func undoRemovesMemoryAndMarksCard() {

@@ -10,8 +10,12 @@ struct CalendarReadOnly: LocalizedError {
     var errorDescription: String? { "BT Dev can read your calendar but not change it." }
 }
 
+struct CalendarEventGone: LocalizedError {
+    var errorDescription: String? { "this event isn't in Calendar any more" }
+}
+
 /// The only type that touches `EKEventStore`. Other modules read events through
-/// `events(from:to:)` and `nextEvent(after:)` and observe `changeToken`.
+/// `events(from:to:)` and observe `changeToken`.
 @MainActor
 @Observable
 public final class CalendarStore {
@@ -65,11 +69,6 @@ public final class CalendarStore {
         ekEvents(from: start, to: end).map(CalendarEventItem.init)
     }
 
-    public func nextEvent(after date: Date) -> CalendarEventItem? {
-        let end = Calendar.current.date(byAdding: .day, value: 7, to: date)!
-        return BTKit.nextEvent(in: events(from: date, to: end), after: date)
-    }
-
     public func writableCalendars() -> [EKCalendar] {
         guard access == .granted, !readOnly else { return [] }
         return store.calendars(for: .event)
@@ -81,13 +80,8 @@ public final class CalendarStore {
         access == .granted ? store.defaultCalendarForNewEvents : nil
     }
 
-    /// The occurrence `item` refers to. Searches a window around the occurrence start
-    /// because a moved occurrence keeps its original `occurrenceDate` but not its start.
-    public func event(for item: CalendarEventItem) -> EKEvent? {
-        event(identifier: item.eventIdentifier, occurrenceStart: item.occurrenceStart)
-    }
-
     /// The occurrence of `identifier` that starts, or started before it was moved, at `occurrenceStart`.
+    /// Searches a window around that time because a moved occurrence keeps its original `occurrenceDate` but not its start.
     public func event(identifier: String, occurrenceStart: Date) -> EKEvent? {
         let calendar = Calendar.current
         let start = calendar.date(byAdding: .day, value: -7, to: occurrenceStart)!

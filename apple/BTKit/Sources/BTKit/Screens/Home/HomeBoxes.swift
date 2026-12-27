@@ -17,6 +17,7 @@ struct HomeBriefing: View {
     }
 
     var body: some View {
+        let cells = cells  // counting the projects goes through all of their activity
         let none = "BT doesn't write one yet."
         let known = cells.compactMap { cell in cell.count.map { "\($0) \(cell.name)" } }
         HomeBox(number: nil, unit: "min read", title: "Morning briefing", spoken: ([none] + known).joined(separator: ", ")) {
@@ -24,15 +25,14 @@ struct HomeBriefing: View {
                 Text(none).home(13).foregroundStyle(.mac11(.muted))
                 Spacer(minLength: 8)
                 HomeLine()
-                HStack(spacing: 0) { ForEach(cells, id: \.name) { cell($0) } }
+                HStack(spacing: 0) { ForEach(cells, id: \.name) { cell($0, isFirst: $0.name == cells[0].name) } }
             }
             .padding(.top, 4)
         }
     }
 
-    private func cell(_ cell: Cell) -> some View {
-        let isFirst = cell.name == cells[0].name
-        return VStack(alignment: .leading, spacing: 6) {
+    private func cell(_ cell: Cell, isFirst: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             Image(nsImage: cell.icon).homeIcon(18).foregroundStyle(.mac11(.muted))
             Text(cell.count.map(String.init) ?? "–").home(30, 700, width: 80, line: 1).foregroundStyle(.mac11(cell.count == nil ? .muted : .ink))
             Text(cell.name).home(12).foregroundStyle(.mac11(.muted)).lineLimit(1).minimumScaleFactor(0.7)
@@ -64,22 +64,34 @@ struct HomeFocused: View {
 
 private struct HomeRing: View {
     let focus: HomeFocus
-    @State private var isDim = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
             ForEach(0..<HomeFocus.parts, id: \.self) { index in
-                let isLive = focus.isLive && index == focus.filled
-                HomeArc(index: index)
-                    .fill(.mac11(index < focus.filled || isLive ? .ink : .line))
-                    .opacity(isLive && isDim ? 0.55 : 1)
-                    .animation(isLive && !reduceMotion ? .easeInOut(duration: 1).repeatForever() : nil, value: isDim)
+                if focus.isLive, index == focus.filled {
+                    HomeLiveArc(index: index)
+                } else {
+                    HomeArc(index: index).fill(.mac11(index < focus.filled ? .ink : .line))
+                }
             }
         }
-        .onAppear { isDim = !reduceMotion }
-        .onChange(of: reduceMotion) { isDim = !reduceMotion }
         .accessibilityHidden(true)
+    }
+}
+
+/// The part being filled. Its own view, so the pulse starts whenever a part becomes the live one.
+private struct HomeLiveArc: View {
+    let index: Int
+    @State private var isDim = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HomeArc(index: index)
+            .fill(.mac11(.ink))
+            .opacity(isDim ? 0.55 : 1)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 1).repeatForever(), value: isDim)
+            .onAppear { isDim = !reduceMotion }
+            .onChange(of: reduceMotion) { isDim = !reduceMotion }
     }
 }
 
@@ -110,6 +122,7 @@ struct HomeLatestBox: View {
             HomeUpdates(title: "Done in the background", none: "", updates: updates, gap: store.homeUpdatesGap, router: router)
         case let .chat(chat, isStale):
             HomeChatBox(chat: chat, isStale: isStale, now: store.minute, model: store.chat) { router.open(.chat(sessionID: chat.id)) }
+                .id(chat.id)  // out here, or another conversation keeps what was read of the last one
         case .nothing(let why):
             HomeBox(number: nil, title: "Latest conversation", spoken: why, action: { router.open(.chat()) }) {
                 HomeRows(rows: [.init(id: "why", text: why, isNote: true)])
@@ -197,7 +210,6 @@ private struct HomeChatBox: View {
             // An answer that didn't come leaves what was known about the same conversation.
             if let read = await model?.peek(chat.id), !Task.isCancelled { peek = read }
         }
-        .id(chat.id)
     }
 }
 

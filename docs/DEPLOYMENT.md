@@ -1,8 +1,12 @@
 # Running BT on Firefly
 
-BT runs in one pod on `firefly-pi`, Pi #1 of the owner's Firefly k3s cluster (`~/Documents/firefly`). It serves one owner. The Mac app and the browser client at `/` reach it at `https://firefly-pi.<tailnet>.ts.net:8443`, through Tailscale Serve. BT has no login, so the tailnet is its only access boundary.
+This guide is for the owner, who runs the live BT server. To run BT on your own computer, follow [Try it](../README.md#try-it) instead.
 
-Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This guide covers what is specific to BT. Every command below that reaches `firefly-pi` changes or reads the live server, so run it on purpose. An agent asks the owner before each one.
+Firefly is the owner's home cluster of Raspberry Pi computers. It runs k3s, a small version of Kubernetes, which keeps programs running in containers. BT is one of those programs. It runs on the first computer, `firefly-pi`.
+
+The Mac app and the browser reach it at `https://firefly-pi.<tailnet>.ts.net:8443`. That address works only on the owner's private Tailscale network. BT has no login, so that network is the only thing that controls access.
+
+Firefly has its own repository, in `~/Documents/firefly` on the owner's Mac. Its `docs/hosting-an-app.md` covers how apps run there in general. This guide covers what is specific to BT. Every command below that reaches `firefly-pi` changes or reads the live server, so run it on purpose. An agent asks the owner before each one.
 
 ## How it fits together
 
@@ -58,7 +62,7 @@ Firefly's `docs/hosting-an-app.md` covers how apps run there in general. This gu
      ssh -t firefly-pi sudo k3s kubectl exec -it deploy/bt -- claude auth login
      ```
 
-   - **Codex:** in the Mac app's settings, set the server address, then sign in under Codex.
+   - **Codex:** in the installed BT's settings, set the server address, then sign in under Codex. BT Dev works too, once you turn on "Allow a server that isn't on this Mac".
 
 5. Run one real turn through each provider:
 

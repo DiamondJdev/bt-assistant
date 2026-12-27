@@ -9,7 +9,7 @@ struct CodeSuggestCell: View {
     var body: some View {
         let booked = CodeSuggestions.bookedMinutes(project, week: week, events: store.events)
         let fresh = CodeSuggestions.make(for: project, week: week, events: store.events)
-        let accepted = store.code.accepted[project.id] ?? [:]
+        let accepted = store.acceptedCodeSuggestions(project.id)
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text("BT suggests").monoLabel()

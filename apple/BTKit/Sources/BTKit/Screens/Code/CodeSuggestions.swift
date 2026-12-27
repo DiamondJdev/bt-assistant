@@ -64,15 +64,17 @@ enum CodeSuggestions {
         guard let hour = week.bestStartHour else {
             let start = cal.nextDate(after: week.now, matching: DateComponents(hour: weekendHour, minute: 0, weekday: 7),
                                      matchingPolicy: .nextTime) ?? week.now
-            return bookAction("Book 1h this weekend", start: start, hours: 1, title: blockTitle, calendar: cal)
+            // From Saturday morning on, that's the weekend after this one.
+            return bookAction(start < week.week.end ? "Book 1h this weekend" : "Book 1h next Saturday", start: start, hours: 1, title: blockTitle, calendar: cal)
         }
         let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: week.now))!
         let start = cal.date(bySettingHour: hour, minute: 0, second: 0, of: tomorrow)!
-        let gap = (project.weeklyGoalHours ?? 0) * 60 - booked
+        let isNextWeek = start >= week.week.end  // where nothing counts toward its goal yet
+        let gap = (project.weeklyGoalHours ?? 0) * 60 - (isNextWeek ? 0 : booked)
         let blockHours = gap > 0 ? min(maxBlockHours, max(1, Int((gap / 60).rounded(.up)))) : 1
         let what: String
         if gap > 0 {
-            what = gap <= Double(blockHours * 60) ? "the rest" : "the \(hours(project.weeklyGoalHours ?? 0)) goal"
+            what = !isNextWeek && gap <= Double(blockHours * 60) ? "the rest" : "the \(hours(project.weeklyGoalHours ?? 0)) goal"
         } else {
             what = stage?.name.lowercased() ?? project.name
         }
@@ -101,9 +103,15 @@ enum CodeSuggestions {
 }
 
 extension AppStore {
+    /// The rows accepted today, so they keep their text and done label.
+    func acceptedCodeSuggestions(_ projectID: String) -> [Int: CodeSuggestion] {
+        guard let day = code.acceptedDay, calendar.isDate(day, inSameDayAs: minute) else { return [:] }
+        return code.accepted[projectID] ?? [:]
+    }
+
     /// Performs a suggestion's write once and remembers it so the row shows its done label.
     func acceptCodeSuggestion(_ suggestion: CodeSuggestion, slot: Int, projectID: String) {
-        guard code.accepted[projectID]?[slot] == nil, let i = projects.firstIndex(where: { $0.id == projectID }) else { return }
+        guard acceptedCodeSuggestions(projectID)[slot] == nil, let i = projects.firstIndex(where: { $0.id == projectID }) else { return }
         switch suggestion.action {
         case let .book(start, end, title):
             let hours = Int(end.timeIntervalSince(start) / 3600)
@@ -119,6 +127,7 @@ extension AppStore {
             Task { await draftRoadmap(projectID: projectID) }
             return
         }
+        if code.acceptedDay.map({ calendar.isDate($0, inSameDayAs: minute) }) != true { (code.accepted, code.acceptedDay) = ([:], minute) }
         code.accepted[projectID, default: [:]][slot] = suggestion
     }
 

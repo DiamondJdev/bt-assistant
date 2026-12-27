@@ -43,8 +43,12 @@ struct FocusRingStage: View {
                 .buttonStyle(.pill(.primary, size: .large))
             Button("+5 min") { store.addFiveMinutes() }
                 .buttonStyle(.pill(.secondary, size: .large))
+                .disabled(summary.session.isIdle)
+                .opacity(summary.session.isIdle ? 0.4 : 1)
             Button(summary.endLabel) { store.endOrStartNext() }
                 .buttonStyle(.pill(.secondary, size: .large))
+                .disabled(!summary.canEnd)
+                .opacity(summary.canEnd ? 1 : 0.4)
         }
     }
 

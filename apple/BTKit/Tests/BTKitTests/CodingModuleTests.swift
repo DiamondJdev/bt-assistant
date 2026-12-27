@@ -9,6 +9,7 @@ struct CodingModuleTests {
     let calendar = Calendar.current
     let clock: TestClock
     let module: CodingModule
+    let inbox = FileManager.default.temporaryDirectory.appendingPathComponent("bt-inbox-\(UUID().uuidString)")
 
     init() throws {
         container = try ModelContainer(
@@ -20,7 +21,7 @@ struct CodingModuleTests {
         self.clock = clock
         module = CodingModule(
             modelContext: container.mainContext,
-            inboxDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("bt-inbox-\(UUID().uuidString)"),
+            inboxDirectory: inbox,
             now: { clock.now }
         )
     }
@@ -71,6 +72,26 @@ struct CodingModuleTests {
         try seed(at(hour: 9), minutes: 64, project: "web", language: "typescript")
         try seed(at(hour: 11, minute: 40), minutes: 4)
         #expect(module.snapshot == "Coding: 1h 10m today, now in bt-assistant (swift).")
+    }
+
+    @Test func newHeartbeatsOpenASession() throws {
+        #expect(module.openSession == nil)
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let beat = #"{"ts": \#(clock.now.timeIntervalSince1970), "editor": "vscode", "project": "web", "language": "swift"}"#
+        try Data(beat.utf8).write(to: inbox.appendingPathComponent("vscode-2026-10-20.jsonl"))
+        module.startWatching()
+        #expect(module.openSession?.project == "web")
+        clock.now += 3600
+        #expect(module.openSession == nil)
+    }
+
+    @Test func aSessionGoesOnPastMidnight() throws {
+        try seed(at(hour: 23), minutes: 64)
+        clock.now = at(dayOffset: 1, hour: 0, minute: 6)
+        // Its time counts on the day it started.
+        #expect(module.snapshot == "Coding: 0m today, now in bt-assistant (swift).")
+        clock.now = at(hour: 0, minute: 30)
+        #expect(module.snapshot == "Coding: none today.")
     }
 
     @Test func getStatsDefaultsToSevenDays() async throws {

@@ -91,6 +91,7 @@ public final class InboxModel {
     private(set) var problem: Problem?
     /// Proposed actions the owner left out of the next approval.
     private var unticked: Set<String> = []
+    @ObservationIgnored private var last: (cache: ChangeCache, pitches: [InboxPitch], jobs: [InboxJob])?
 
     public init(direct: DirectTurnCoordinator) {
         self.direct = direct
@@ -107,11 +108,22 @@ public final class InboxModel {
     var canDecide: Bool { isCurrent && sent == nil }
 
     /// Oldest first, like a conversation.
-    var pitches: [InboxPitch] {
-        let entries = direct.changes.cache.entries.filter { !$0.deleted }
+    var pitches: [InboxPitch] { read.pitches.filter { !direct.deletions.hides($0.id) } }
+
+    /// The feed's pitches and jobs. Views ask for them many times in one pass, so they're worked out once per change.
+    var read: (pitches: [InboxPitch], jobs: [InboxJob]) {
+        let cache = direct.changes.cache
+        if let last, last.cache == cache { return (last.pitches, last.jobs) }
+        let entries = cache.entries.filter { !$0.deleted }
+        let new = (Self.pitches(in: entries), Self.jobs(in: entries))
+        last = (cache, new.0, new.1)
+        return new
+    }
+
+    private static func pitches(in entries: [ChangeEntry]) -> [InboxPitch] {
         let actions = Dictionary(grouping: entries.filter { $0.kind == "action" }.compactMap(InboxAction.init), by: \.pitchID)
         let lengths = entries.filter { $0.kind == "branch" }.reduce(into: [String: Int]()) { $0[$1.id] = $1.revision }
-        return entries.filter { $0.kind == "pitch" && !direct.deletions.hides($0.id) }
+        return entries.filter { $0.kind == "pitch" }
             .compactMap { InboxPitch($0, actions: actions[$0.id] ?? [], length: lengths["\($0.id)/\(DirectRequest.mainBranch)"] ?? 1) }
             .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }

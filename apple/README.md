@@ -1,6 +1,10 @@
-# BT Apple clients
+# Mac app guide
 
-The macOS app has five screens, picked from the header or with ⌘1 to ⌘5: Today, Focus, Code, Calendar and BT. Focus, Code and Calendar work without a server; chat needs the BT server. [PLACEHOLDERS.md](../docs/PLACEHOLDERS.md) lists what still runs on sample data. Voice is step 12 of [the roadmap](../docs/ROADMAP.md).
+This page covers the installed BT app and the code behind it. `BTKit/` is a Swift package with nearly everything: screens, chat, timer, calendar and coding tracker. `BTMac/` is the thin app around it. [Development](../docs/DEVELOPMENT.md) has the build commands, and the [glossary](../docs/GLOSSARY.md) explains the names.
+
+The app has two designs right now. The installed BT shows the older one, Sand Grid, which this page describes. BT Dev, which you get from `make run`, shows the new one, Mac 11. Its screens are in [the design folder](../design/mac-11/README.md).
+
+In Sand Grid the app has five screens, picked from the header or with ⌘1 to ⌘5: Today, Focus, Code, Calendar and BT. Focus, Code and Calendar work without a server; chat needs the BT server. [PLACEHOLDERS.md](../docs/PLACEHOLDERS.md) lists what still runs on sample data. Voice comes [after Mac 11](../docs/ROADMAP.md#7-after-mac-11).
 
 Press ⌃⌥Space from any app to bring BT up on Calendar. Press it again while BT's window is in front to hide BT. The shortcut is fixed. If another app already owns it, BT logs the failure and runs without it.
 
@@ -8,13 +12,15 @@ Press ⌃⌥Space from any app to bring BT up on Calendar. Press it again while 
 
 Requires macOS 14 or later and Xcode with Swift 6 support. Open `BT.xcodeproj`, select `BTMac` and press Run. The project uses ad-hoc signing for local development; distribution signing is not configured.
 
-From the repository root, build and launch with:
+That builds BT Dev, because Xcode's Run button uses a debug build. From the repository root, this does the same:
 
 ```sh
 make run
 ```
 
-The installed app is sandboxed. `make run` opens BT Dev, which [isn't](../docs/DEVELOPMENT.md#bt-dev). BT asks for full calendar access the first time it launches. Pomodoro asks for permission to send notifications the first time a phase starts. It also asks to control Music (Automation) the first time it reads the playing track. The `com.apple.security.scripting-targets` entitlement limits it to Music's playback and library-read access groups. It requests outgoing network access to reach the BT server, and no microphone access yet.
+To build the installed BT, run `make build MODE=release` and open the `BT.app` it names.
+
+The installed BT is sandboxed. BT Dev [isn't](../docs/DEVELOPMENT.md#bt-dev). BT asks for full calendar access the first time it launches. Pomodoro asks for permission to send notifications the first time a phase starts. It also asks to control Music (Automation) the first time it reads the playing track. The `com.apple.security.scripting-targets` entitlement limits it to Music's playback and library-read access groups. It requests outgoing network access to reach the BT server, and no microphone access yet.
 
 If you denied a prompt, re-enable it under System Settings › Notifications › BT, or under System Settings › Privacy & Security › Automation or Calendars.
 

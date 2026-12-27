@@ -21,6 +21,10 @@ public final class ChatModel {
             chatLimit = Self.chatPage
             hasLoadedSessions = false
             memories = []
+            serverRequests = []
+            requestFrames += 1
+            if direct == nil { providers = [] }  // or they're this Mac's own
+            pastActivity = [:]
             isReachable = nil
             files?.forgetServer()
             connectDirect()
@@ -116,7 +120,7 @@ public final class ChatModel {
     /// What BT has done so far for that reply.
     private(set) var activity: [ActivityStep] = []
     /// The same for replies finished since launch, by turn. Unlike the server's copy, it says what the model thought.
-    private(set) var pastActivity: [String: [ActivityStep]] = [:]
+    var pastActivity: [String: (sessionID: String, steps: [ActivityStep])] = [:]
     /// The conversation whose provider is shortening its copy, and which one. Over only when it says so.
     var compacting: (sessionID: String, provider: String)? { didSet { if compacting == nil { deleteWaiting() } } }
     public internal(set) var errorMessage: String?
@@ -129,6 +133,8 @@ public final class ChatModel {
     public private(set) var serverRequests: [ServerRequest] = []
     /// Bumped by every socket frame about requests, so an older HTTP list never overwrites them.
     private var requestFrames = 0
+    /// Answers on their way, for requests nobody else has answered yet.
+    private var decisionsSending: Set<String> = []
     private enum LoadPart { case sessions, memories, providers, requests }
     /// Numbers each load and check.
     private var lastAsk = 0
@@ -209,6 +215,7 @@ public final class ChatModel {
         follow(direct)
         files?.makeAPI = { [weak self] in self?.endpoints.map(makeAttachmentAPI) }
         restoreDraft(keeping: direct.pendingFiles)
+        saveDraftOnQuit()
     }
 
     public func loadSessions() async {
@@ -218,6 +225,7 @@ public final class ChatModel {
         let seen = requestFrames
         lastAsk += 1
         let ask = lastAsk
+        let before = errorMessage
         do {
             let api = makeAPI(asked)
             let limit = chatLimit
@@ -228,11 +236,14 @@ public final class ChatModel {
             hasLoadedSessions = true
             // A turn on this Mac needs the open connection, so an answer over HTTP isn't enough there.
             isReachable = direct?.isConnected ?? true
-            errorMessage = nil
-            // A server older than /memories answers 404; keep the list empty rather than show an error.
-            let remembered = (try? await api.memories()) ?? []
-            // A cancelled load also gets nothing, and says nothing about what the server remembers.
-            if !Task.isCancelled, lands(.memories, ask, from: asked) { memories = remembered }
+            // One that came while this loaded isn't about the list, and is still news.
+            if errorMessage == before { errorMessage = nil }
+            // Any other failure says nothing about what the server remembers, so what was read before stays.
+            var remembered: [ServerMemory]?
+            do { remembered = try await api.memories() } catch let error as ChatServerError where error.status == 404 {
+                remembered = []  // a server from before /memories
+            } catch {}
+            if let remembered, !Task.isCancelled, lands(.memories, ask, from: asked) { memories = remembered }
             // An older server has no /providers; keep what the socket last said.
             if direct == nil, let statuses = try? await api.providers(), !statuses.isEmpty,
                lands(.providers, ask, from: asked) { providers = statuses }
@@ -310,7 +321,8 @@ public final class ChatModel {
         }
         if message == nil { currentDraft = ChatDraft() }
         let local = showSending(text, files)
-        if let direct { return await sendDirect(text, files: files, shownAs: SentTurn(view: view, turnID: local.id), over: direct) }
+        let sending = SentTurn(view: view, turnID: local.id)
+        if let direct { return await sendDirect(text, files: files, shownAs: sending, over: direct) }
         do {
             let fragments = modules.map(\.snapshot)
             let context = contextSnapshot(fragments)
@@ -329,11 +341,13 @@ public final class ChatModel {
             #endif
             try await connectedSocket(endpoints).send(frame)
         } catch {
+            // Opening another chat closed the connection. What that chat does now isn't this message's to end.
+            guard sending.view == view else { return takeBack(text, [], shownAs: sending) }
             #if BT_DIAGNOSTICS
             finishDiagnosticTurn(.failed)
             #endif
             dropSocket()
-            takeBack(text, [], shownAs: SentTurn(view: view, turnID: local.id))
+            takeBack(text, [], shownAs: sending)
             streamingText = nil
             errorMessage = Self.sendFailed
         }
@@ -362,18 +376,26 @@ public final class ChatModel {
 
     /// Answers a saved request over the open socket, or over HTTP when there is none.
     public func answer(_ id: String, _ decision: String) async {
-        serverRequests.removeAll { $0.id == id }
+        let (asked, place) = (endpoints, serverRequests.firstIndex { $0.id == id })
+        let request = place.map { serverRequests.remove(at: $0) }
         requestFrames += 1
+        decisionsSending.insert(id)
+        defer { decisionsSending.remove(id) }
         let frame = ClientFrame.decision(requestID: id, decision: decision, feedback: nil)
         if let socket {
-            await reply(frame, on: socket)
-        } else if let endpoints {
+            guard await !reply(frame, on: socket) else { return }
+            errorMessage = Self.lostConnection
+        } else if let asked {
             do {
-                try await makeAPI(endpoints).answer(requestID: id, decision: decision, feedback: nil)
+                return try await makeAPI(asked).answer(requestID: id, decision: decision, feedback: nil)
             } catch {
                 errorMessage = error.localizedDescription
+                if (error as? ChatServerError)?.status == 409 { return }  // it was answered somewhere else
             }
         }
+        // The server is still waiting for this one.
+        guard let request, let place, endpoints == asked, decisionsSending.contains(id), !serverRequests.contains(where: { $0.id == id }) else { return }
+        serverRequests.insert(request, at: min(place, serverRequests.count))
     }
 
     /// Requests server confirmation before running an approved call.
@@ -444,10 +466,12 @@ public final class ChatModel {
     }
 
     /// Sends on the socket the call came from; a result for a dropped socket has nowhere to go.
-    private func reply(_ frame: ClientFrame, on socket: any ChatSocket) async {
-        guard self.socket === socket else { return }
+    /// False when it didn't go out.
+    @discardableResult
+    private func reply(_ frame: ClientFrame, on socket: any ChatSocket) async -> Bool {
+        guard self.socket === socket else { return false }
         // A failed write means the socket is going; the receive loop reports the lost connection.
-        try? await socket.send(frame)
+        return (try? await socket.send(frame)) != nil
     }
 
     private func clearApprovals() {
@@ -466,7 +490,7 @@ public final class ChatModel {
                 frame = try await socket.receive()
             } catch {
                 guard self.socket === socket else { return }
-                self.socket = nil
+                dropSocket()  // a frame that can't be read leaves it open
                 #if BT_DIAGNOSTICS
                 finishDiagnosticTurn(.disconnected)
                 #endif
@@ -488,6 +512,7 @@ public final class ChatModel {
             if selectedSessionID == nil { selectedSessionID = id }
             requestFrames += 1
             serverRequests = requests
+            decisionsSending.formIntersection(requests.map(\.id))
             // A message sent before this frame already named its provider.
             if framed.provider == nil { framed = (provider, fallbackFrom) }
             if !providers.isEmpty { self.providers = providers }
@@ -502,6 +527,7 @@ public final class ChatModel {
         case .requestResolved(let id):
             requestFrames += 1
             serverRequests.removeAll { $0.id == id }
+            decisionsSending.remove(id)
         case .delta(let text):
             #if BT_DIAGNOSTICS
             if isSending, !text.isEmpty, let diagnosticTurnID { DiagnosticsRecorder.shared.event(.firstText, turnID: diagnosticTurnID) }
@@ -526,7 +552,8 @@ public final class ChatModel {
             streamingText = nil
             // The server stopped waiting; a late answer would go nowhere.
             clearApprovals()
-            await loadSessions()
+            // Beside this loop, which has to read the next reply.
+            Task { await loadSessions() }
         case .error(let message, let turnID, let metrics, let resetAt, let failures):
             // A fallback that then failed too did not answer.
             notice = nil
@@ -543,10 +570,12 @@ public final class ChatModel {
             streamingText = nil
             clearApprovals()
             // A rejected message may not have been saved; the server's history is the truth.
-            if let id = selectedSessionID, let endpoints,
-               let history = try? await makeAPI(endpoints).history(sessionID: id, branchID: nil, limit: max(Self.historyPage, turns.count)),
-               selectedSessionID == id {
-                turns = history
+            guard let id = selectedSessionID, let endpoints else { return }
+            let (shown, before) = (view, turns)
+            Task {
+                let history = try? await makeAPI(endpoints).history(sessionID: id, branchID: nil, limit: max(Self.historyPage, before.count))
+                // A message sent since isn't in it.
+                if let history, view == shown, turns == before { turns = history }
             }
         case .toolCall(let id, let name, let args):
             await handleToolCall(id: id, name: name, args: args, from: socket)
@@ -708,13 +737,13 @@ public final class ChatModel {
             if outcome.status == "completed" {
                 // The server's own id, so what's kept about the reply is still found after a reload.
                 let id = outcome.replyID ?? UUID().uuidString
-                if !outcome.steps.isEmpty { pastActivity[id] = outcome.steps }
+                if !outcome.steps.isEmpty { pastActivity[id] = (outcome.sessionID, outcome.steps) }
                 turns.append(ChatTurn(id: id, ts: Date().timeIntervalSince1970, role: "bt", text: outcome.text, compute: provider))
             }
             streamingText = nil
             activity = []
         } else if let id = outcome.replyID, !outcome.steps.isEmpty {
-            pastActivity[id] = outcome.steps
+            pastActivity[id] = (outcome.sessionID, outcome.steps)
         }
         // Without a receipt Firefly doesn't have the reply yet, and its history would hide it.
         if outcome.revision != nil || historyIsStale {
@@ -740,7 +769,7 @@ public final class ChatModel {
     private func show(_ active: DirectTurnCoordinator.Active) {
         let isOnScreen = selectedSessionID == nil && sent?.view == view
         permissions.show(active, isOnScreen: isOnScreen)
-        runningSession = active.sessionID
+        if runningSession != active.sessionID { runningSession = active.sessionID }
         // A new conversation gets its id from the ticket.
         if isOnScreen {
             selectedSessionID = active.sessionID
@@ -756,11 +785,13 @@ public final class ChatModel {
         }
         guard isShown(active.sessionID, active.branchID) else { return }
         #if BT_DIAGNOSTICS
-        if streamingText?.isEmpty ?? true, !active.text.isEmpty, let diagnosticTurnID {
+        // The recorder keeps the first time and counts the rest. Text only grows.
+        if active.text.utf8.count > streamingText?.utf8.count ?? 0, let diagnosticTurnID {
             DiagnosticsRecorder.shared.event(.firstText, turnID: diagnosticTurnID)
         }
         #endif
-        (streamingText, activity) = (active.text, active.steps)
+        streamingText = active.text
+        if activity != active.steps { activity = active.steps }
     }
 
     /// Puts a turn that a lost connection or a restart left open where it belongs, before anything else is sent.

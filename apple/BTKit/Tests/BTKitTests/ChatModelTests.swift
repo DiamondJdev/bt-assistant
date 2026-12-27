@@ -70,6 +70,119 @@ struct ChatModelTests {
         #expect(factory.made.isEmpty)
     }
 
+    @Test func anAnswerThatFailsLeavesOutWhatSomeoneElseAnsweredMeanwhile() async throws {
+        api.pendingRequests = [Self.request]
+        let model = makeModel()
+        try await waitUntil { model.serverRequests.count == 1 }
+        let socket = await sendHi(model)
+        socket.sends = .untilClosed
+        let answering = Task { await model.answer("r1", "accept") }
+        try await waitUntil { model.serverRequests.isEmpty }
+        socket.push(.requestResolved(id: "r1"))
+        try await Task.sleep(for: .milliseconds(50))
+        socket.close()
+        await answering.value
+        #expect(model.serverRequests.isEmpty)
+    }
+
+    @Test func anAnswerThatFailsKeepsTheCard() async throws {
+        let other = ServerRequest(id: "r2", conversationID: "s1", provider: "claude", kind: "Bash", summary: "Bash {}", createdAt: 2)
+        api.pendingRequests = [Self.request, other]
+        api.answerError = SendFailed()
+        let model = makeModel()
+        try await waitUntil { model.serverRequests.count == 2 }
+        await model.answer("r1", "accept")
+        #expect(model.serverRequests == [Self.request, other] && model.errorMessage != nil)
+
+        // Someone else answered it, so there is nothing left to ask.
+        api.answerError = ChatServerError(status: 409, body: Data())
+        await model.answer("r1", "accept")
+        #expect(model.serverRequests == [other])
+
+        let socket = await sendHi(model)
+        socket.sends = .fail
+        await model.answer("r2", "accept")
+        #expect(model.serverRequests == [other] && model.errorMessage == ChatModel.lostConnection)
+    }
+
+    @Test func anotherServerStartsWithoutTheOldOnesRequests() async throws {
+        api.pendingRequests = [Self.request]
+        api.statuses = [Self.ready("claude"), Self.ready("codex")]
+        let model = makeModel()
+        try await waitUntil { !model.serverRequests.isEmpty && !model.providers.isEmpty }
+        api.beforeSessions = { throw SendFailed() }
+        model.serverAddress = "http://127.0.0.1:8080"
+        #expect(model.serverRequests.isEmpty && model.providers.isEmpty)
+        try await waitUntil { model.isReachable == false }
+        #expect(model.serverRequests.isEmpty)
+    }
+
+    @Test func onlyAnOlderServerHasNoMemories() async throws {
+        let model = makeModel()
+        try await waitUntil { !model.memories.isEmpty }
+        api.memoriesError = ChatServerError(status: 500, body: Data())
+        await model.loadSessions()
+        #expect(model.memories == api.memories)
+        api.memoriesError = ChatServerError(status: 404, body: Data())
+        await model.loadSessions()
+        #expect(model.memories.isEmpty)
+    }
+
+    @Test func theNextReplyDoesNotWaitForTheListToReload() async throws {
+        let model = makeModel()
+        try await waitUntil { !model.memories.isEmpty }
+        let socket = await sendHi(model)
+        let gate = Gate()
+        api.beforeMemories = { await gate.wait() }
+        socket.push(.done(text: "Hello!", compute: "claude", toolsUsed: []))
+        try await waitUntil { gate.isWaiting }
+        _ = await sendHi(model)
+        socket.push(.delta("Hel"))
+        try await waitUntil { model.streamingText == "Hel" }
+        gate.open()
+    }
+
+    @Test func aMessageSentAgainAfterAnErrorStaysOnScreen() async throws {
+        let model = makeModel()
+        await model.select("s1")
+        let socket = await sendHi(model)
+        let gate = Gate()
+        api.beforeHistory = { await gate.wait() }
+        socket.push(.error("Response failed. Try again."))
+        try await waitUntil { gate.isWaiting }
+        model.draft = "Again"
+        await model.send()
+        socket.push(.delta("Hel"))
+        gate.open()
+        try await waitUntil { model.streamingText == "Hel" }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.turns.last?.text == "Again" && model.isSending)
+    }
+
+    @Test func aSendThatFailsAfterAnotherChatOpenedLeavesThatChatAlone() async throws {
+        let model = makeModel()
+        await model.select("s1")
+        factory.sends = .untilClosed
+        model.draft = "One"
+        let sending = Task { await model.send() }
+        try await waitUntil { factory.made.count == 1 }
+        await model.select("s2")
+        factory.sends = .work
+        model.draft = "Two"
+        await model.send()
+        await sending.value
+        #expect(model.isSending && model.errorMessage == nil && !factory.made[1].isClosed)
+        #expect(model.turns.last?.text == "Two" && model.draft == "One")
+    }
+
+    @Test func aSocketThatFailsIsClosed() async throws {
+        let model = makeModel()
+        let socket = await sendHi(model)
+        socket.fail()  // as a frame that can't be decoded does, with the connection still open
+        try await waitUntil { model.errorMessage == ChatModel.lostConnection }
+        #expect(socket.isClosed)
+    }
+
     @Test func aSlowRequestListDoesNotUndoNewerSocketFrames() async throws {
         api.pendingRequests = [Self.request]
         api.requestsDelay = .milliseconds(300)
@@ -386,7 +499,7 @@ struct ChatModelTests {
 
     @Test func failedWriteRestoresTheDraft() async {
         let model = makeModel()
-        factory.failSends = true
+        factory.sends = .fail
         model.draft = "Hi"
         await model.send()
 
@@ -718,8 +831,10 @@ private final class FakeChatAPI: ChatAPI, @unchecked Sendable {
         return snapshot
     }
     func answer(requestID: String, decision: String, feedback: String?) async throws {
+        if let answerError { throw answerError }
         answers.append((requestID, decision))
     }
+    var answerError: (any Error)?
 
     let summaries = [ChatSessionSummary(id: "s1", label: "Chemistry", updatedAt: 2)]
     let turns = [ChatTurn(id: "t1", ts: 1, role: "user", text: "Study plan", compute: nil)]
@@ -728,10 +843,13 @@ private final class FakeChatAPI: ChatAPI, @unchecked Sendable {
     var beforeSessions: (@MainActor () async throws -> Void)?
     var beforeMemories: (@MainActor () async -> Void)?
     var memories = [ServerMemory(name: "lab-room", description: "Lab is in 210", type: "user", updated: "2026-10-21T18:05:00Z")]
+    var beforeHistory: (@MainActor () async -> Void)?
     var historyFails = false
+    var memoriesError: (any Error)?
 
     func memories() async throws -> [ServerMemory] {
         await beforeMemories?()
+        if let memoriesError { throw memoriesError }
         try Task.checkCancellation()  // as URLSession does
         return memories
     }
@@ -743,6 +861,7 @@ private final class FakeChatAPI: ChatAPI, @unchecked Sendable {
         return summaries
     }
     func history(sessionID: String, branchID: String?, limit: Int) async throws -> [ChatTurn] {
+        await beforeHistory?()
         if historyFails { throw SendFailed() }
         return turns
     }
@@ -780,13 +899,16 @@ private final class FakeToolModule: ToolModule {
 private final class FakeChatSocket: ChatSocket, @unchecked Sendable {
     private let lock = NSLock()
     private var _sent: [ClientFrame] = []
-    private let failSends: Bool
+    /// `untilClosed` holds each send until the connection goes, and then fails it.
+    enum Sends { case work, fail, untilClosed }
+    var sends: Sends
+    private(set) var isClosed = false
     private let inbox: AsyncThrowingStream<ServerFrame, any Error>
     private let continuation: AsyncThrowingStream<ServerFrame, any Error>.Continuation
     private var iterator: AsyncThrowingStream<ServerFrame, any Error>.AsyncIterator
 
-    init(failSends: Bool) {
-        self.failSends = failSends
+    init(_ sends: Sends) {
+        self.sends = sends
         (inbox, continuation) = AsyncThrowingStream.makeStream()
         iterator = inbox.makeAsyncIterator()
     }
@@ -797,7 +919,8 @@ private final class FakeChatSocket: ChatSocket, @unchecked Sendable {
     func fail() { continuation.finish(throwing: SendFailed()) }
 
     func send(_ frame: ClientFrame) async throws {
-        if failSends { throw SendFailed() }
+        while sends == .untilClosed, !isClosed { try await Task.sleep(for: .milliseconds(5)) }
+        if sends != .work { throw SendFailed() }
         lock.withLock { _sent.append(frame) }
     }
 
@@ -806,17 +929,32 @@ private final class FakeChatSocket: ChatSocket, @unchecked Sendable {
         return frame
     }
 
-    func close() { continuation.finish(throwing: SendFailed()) }
+    func close() {
+        isClosed = true
+        continuation.finish(throwing: SendFailed())
+    }
+}
+
+/// Holds whatever waits on it until a test opens it.
+@MainActor
+final class Gate {
+    private(set) var isWaiting = false
+    private var isOpen = false
+    func open() { isOpen = true }
+    func wait() async {
+        isWaiting = true
+        while !isOpen { try? await Task.sleep(for: .milliseconds(5)) }
+    }
 }
 
 @MainActor
 private final class FakeSocketFactory {
     var made: [FakeChatSocket] = []
     var urls: [URL] = []
-    var failSends = false
+    var sends = FakeChatSocket.Sends.work
 
     func make(_ url: URL) -> any ChatSocket {
-        let socket = FakeChatSocket(failSends: failSends)
+        let socket = FakeChatSocket(sends)
         made.append(socket)
         urls.append(url)
         return socket

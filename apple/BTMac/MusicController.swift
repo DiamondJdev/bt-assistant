@@ -10,6 +10,8 @@ import os
 final class MusicController: NowPlayingSource {
     private(set) var status: NowPlayingStatus = .notRunning
     private var isObserving = false
+    /// Title, artist and album of the last track read, to know when its picture can be kept.
+    @ObservationIgnored private var lastTrack: [String] = []
 
     private nonisolated static let bundleID = "com.apple.Music"
     private nonisolated static let notPermitted = -1743
@@ -47,7 +49,7 @@ final class MusicController: NowPlayingSource {
     // ponytail: scripts run on the main actor (NSAppleScript isn't thread-safe and this keeps
     // results in order); a hung Music would stall the UI, move to a serial actor if that happens.
     func refresh() {
-        status = Self.fetchStatus()
+        status = fetchStatus()
     }
 
     private func send(_ command: String) {
@@ -59,26 +61,31 @@ final class MusicController: NowPlayingSource {
         !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
     }
 
-    private static func fetchStatus() -> NowPlayingStatus {
-        guard isRunning else { return .notRunning }
+    private func fetchStatus() -> NowPlayingStatus {
+        guard Self.isRunning else { return .notRunning }
         let script = """
         tell application "Music"
             set s to player state as string
             if s is "stopped" then return {s}
-            return {s, name of current track, artist of current track}
+            return {s, name of current track, artist of current track, album of current track}
         end tell
         """
-        switch run(script) {
+        switch Self.run(script) {
         case .failure(let error):
-            return error.code == notPermitted ? .notPermitted : .stopped
+            return error.code == Self.notPermitted ? .notPermitted : .stopped
         case .success(let result):
             guard result.numberOfItems >= 3,
                   let state = result.atIndex(1)?.stringValue, state != "stopped"
             else { return .stopped }
-            let artwork = try? run("tell application \"Music\" to if (count of artworks of current track) > 0 then get data of artwork 1 of current track").get().data
+            let track = (2...4).map { result.atIndex($0)?.stringValue ?? "" }
+            // Every play, pause and skip gets here twice, from `send` and from Music's own
+            // notification, and the picture is by far the slowest part to read.
+            let kept: Data? = if track == lastTrack, case .playing(let last) = status { last.artwork } else { nil }
+            lastTrack = track
+            let artwork = kept ?? (try? Self.run("tell application \"Music\" to if (count of artworks of current track) > 0 then get data of artwork 1 of current track").get().data)
             return .playing(NowPlayingTrack(
-                title: result.atIndex(2)?.stringValue ?? "",
-                artist: result.atIndex(3)?.stringValue ?? "",
+                title: track[0],
+                artist: track[1],
                 artwork: artwork,
                 isPlaying: state == "playing"
             ))

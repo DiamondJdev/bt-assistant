@@ -6,6 +6,7 @@ struct TemporaryChatPane: View {
     let store: AppStore
     let chat: ChatModel
     let router: Mac11Router
+    @State private var reader = ReaderPlace()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -14,8 +15,8 @@ struct TemporaryChatPane: View {
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
             }
             ScrollViewReader { proxy in
-                ScrollView { TemporaryThread(temporary: temporary, store: store) }
-                    .modifier(FollowsTemporaryThread(temporary: temporary, proxy: proxy))
+                ScrollView { TemporaryThread(temporary: temporary, store: store).keeps(reader) }
+                    .modifier(FollowsTemporaryThread(temporary: temporary, proxy: proxy, reader: reader))
                     .onChange(of: temporary.editing?.id) { if let id = temporary.editing?.id { proxy.scrollTo(id) } }
             }
             .frame(maxHeight: .infinity)
@@ -51,9 +52,13 @@ struct TemporaryChatPane: View {
 private struct FollowsTemporaryThread: ViewModifier {
     let temporary: TemporaryChat
     let proxy: ScrollViewProxy
+    let reader: ReaderPlace
 
     func body(content: Content) -> some View {
-        content.onChange(of: [temporary.turns.last?.id, temporary.streamingText, temporary.errorMessage], initial: true) {
+        content.onChange(of: [temporary.streamingText, temporary.turns.last?.id, temporary.errorMessage], initial: true) { old, new in
+            // Opening the chat and sending a message go to the end, wherever the reader was.
+            if old == new || (old[0] == nil && new[0] != nil) { reader.isAtEnd = true }
+            guard reader.isAtEnd else { return }
             proxy.scrollTo("bottom", anchor: .bottom)
         }
     }

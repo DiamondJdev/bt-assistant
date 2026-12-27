@@ -143,18 +143,26 @@ final class ComposerFiles {
     func copy(of file: ChatFile) async throws -> URL {
         guard let url = file.url(in: root) else { throw missing(file) }
         if FileManager.default.fileExists(atPath: url.path) { return url }
-        guard let data = try? await makeAPI()?.download(file.id, as: profileID()), ChatFile.hash(data) == file.sha256 else { throw missing(file) }
-        try PrivateFile.write(data, to: url)
+        guard let data = try? await makeAPI()?.download(file.id, as: profileID()), try await keep(data, of: file, at: url) else { throw missing(file) }
         return url
+    }
+
+    /// False when these aren't the file's bytes. Off the main actor, like `stage`: they can be 10 MB.
+    private nonisolated func keep(_ data: Data, of file: ChatFile, at url: URL) async throws -> Bool {
+        guard ChatFile.hash(data) == file.sha256 else { return false }
+        try PrivateFile.write(data, to: url)
+        return true
     }
 
     /// Another copy under its own name, for Quick Look, which shows the file's name. `keepOnly` removes it at the next launch.
     func preview(of file: ChatFile) async throws -> URL {
         let copy = try await copy(of: file)
         let url = previews(of: copy).appendingPathComponent(file.previewName)
-        if !FileManager.default.fileExists(atPath: url.path) { try PrivateFile.write(Data(contentsOf: copy), to: url) }
+        if !FileManager.default.fileExists(atPath: url.path) { try await duplicate(copy, at: url) }
         return url
     }
+
+    private nonisolated func duplicate(_ copy: URL, at url: URL) async throws { try PrivateFile.write(Data(contentsOf: copy), to: url) }
 
     private func previews(of copy: URL) -> URL {
         ChatFile.folder(root).appendingPathComponent("shown/\(copy.deletingPathExtension().lastPathComponent)", isDirectory: true)

@@ -18,6 +18,19 @@ struct FocusScreenTests {
         #expect(s.nextEventLabel == "Class at 1:30")
     }
 
+    @Test func onlyAClassIsCalledAClass() {
+        let store = makeStore()
+        // What EventKit gives for an event in the owner's own calendar.
+        let dentist = CalendarEvent(title: "Dentist", start: Self.thursday + 8040, end: Self.thursday + 11640, kind: .classSession, source: .apple, calendarTitle: "Home")
+        store.events = [dentist]
+        #expect(FocusSummary(store).nextEventLabel == "Dentist at 3:00")
+        store.endOrStartNext()
+        #expect(FocusSummary(store).btNote.accent == "Leave by 2:50.")
+        let hours = CalHoursBreakdown(day: Self.thursday, events: [dentist], cal: .bt)
+        #expect(hours.classHours == 0 && hours.otherHours == 1)
+        #expect(CalFormat.sourceLabel(dentist) == "APPLE · EVENT")
+    }
+
     @Test func noNextEventFallsBack() {
         let store = makeStore()
         store.events = []

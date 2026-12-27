@@ -23,6 +23,8 @@ struct SavedPlans: Codable, Equatable {
     }
 
     static let key = "store.plans"
+    /// The last plans this version couldn't read. New ones are saved over `key` at once, and this was the only copy.
+    static let unreadableKey = "store.plans.unreadable"
     private static let logger = Logger(subsystem: "BTKit", category: "SavedPlans")
 
     var focus: Focus
@@ -51,6 +53,7 @@ struct SavedPlans: Codable, Equatable {
             return try JSONDecoder().decode(SavedPlans.self, from: data)
         } catch {
             logger.error("Could not read saved plans: \(error.localizedDescription)")
+            defaults.set(data, forKey: unreadableKey)
             return nil
         }
     }

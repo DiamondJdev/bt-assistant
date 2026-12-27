@@ -57,6 +57,10 @@ struct BTLiveTests {
         (-20 * 60.0, "NOW"),
         (-3 * 3600.0, "3H"),
         (-2 * 86400.0, "TUE"),
+        (-6 * 86400.0, "FRI"),
+        // A weekday alone would read as last week's.
+        (-7 * 86400.0, "OCT 15"),
+        (-21 * 86400.0, "OCT 1"),
     ] as [(Double?, String)])
     func ageLabel(offset: Double?, expected: String) {
         let date = offset.map { Self.thursday.addingTimeInterval($0) }

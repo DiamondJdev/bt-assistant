@@ -77,19 +77,9 @@ public struct Mac11GlanceMenu: View {
     @ViewBuilder private func heroView(_ item: GlanceItem, now: Date) -> some View {
         switch item {
         case let .focus(title, end, duration, isBreak):
-            let seconds = max(0, Int(end.timeIntervalSince(now).rounded(.up)))
-            countdown(ActiveFocusSession.clock(seconds), unit: isBreak ? "left in break" : "left in focus")
-            heroText(isBreak ? "Break" : title)
-            if duration > 0 {
-                let remaining = min(Double(seconds) / duration, 1)
-                ProgressView(value: remaining)
-                    .accessibilityLabel(isBreak ? "Break time remaining" : "Focus time remaining")
-            }
-            HStack {
-                Button("Pause") { store.pomodoro?.pause() }
-                Button("End session") { store.pomodoro?.stop() }
-            }
-            .buttonStyle(.mac11())
+            timer(isBreak ? "Break" : title, remaining: end.timeIntervalSince(now), duration: duration, isBreak: isBreak, isPaused: false)
+        case let .paused(title, remaining, duration, isBreak):
+            timer(isBreak ? "Break" : title, remaining: remaining, duration: duration, isBreak: isBreak, isPaused: true)
         case let .event(event):
             let minutes = max(0, Int((event.start.timeIntervalSince(now) / 60).rounded(.up)))
             countdown("\(minutes)", unit: minutes == 1 ? "minute to event" : "minutes to event")
@@ -106,15 +96,27 @@ public struct Mac11GlanceMenu: View {
             heroText(name)
             openButton("Open Project", target: item.target)
         case let .deadline(event):
-            let date = event.isAllDay ? event.end : event.start
-            let seconds = Int(date.timeIntervalSince(now))
-            let hours = Double(seconds) / 3600
-            if hours < 1 { countdown("\(max(1, Int(ceil(hours * 60))))", unit: "min until due") }
-            else if hours < 24 { countdown("\(Int(ceil(hours)))", unit: "hr until due") }
-            else { countdown("\(Int(ceil(hours / 24)))", unit: "days until due") }
+            // Home's own countdown, so the two never disagree.
+            let left = HomeState.countdown(to: event, now: now)
+            countdown(left.number, unit: "\(left.unit) until due")
             heroText(event.title, detail: event.start.formatted(event.isAllDay ? .dateTime.weekday(.wide) : .dateTime.weekday(.wide).hour().minute()))
             openButton("Open in Calendar", target: item.target)
         }
+    }
+
+    @ViewBuilder private func timer(_ title: String, remaining: TimeInterval, duration: TimeInterval, isBreak: Bool, isPaused: Bool) -> some View {
+        let seconds = max(0, Int(remaining.rounded(.up)))
+        countdown(ActiveFocusSession.clock(seconds), unit: "left in \(isBreak ? "break" : "focus")\(isPaused ? ", paused" : "")")
+        heroText(title)
+        if duration > 0 {
+            ProgressView(value: min(Double(seconds) / duration, 1))
+                .accessibilityLabel(isBreak ? "Break time remaining" : "Focus time remaining")
+        }
+        HStack {
+            Button(isPaused ? "Resume" : "Pause") { if isPaused { store.pomodoro?.resume() } else { store.pomodoro?.pause() } }
+            Button("End session") { store.pomodoro?.stop() }
+        }
+        .buttonStyle(.mac11())
     }
 
     private func heroText(_ title: String, detail: String? = nil) -> some View {

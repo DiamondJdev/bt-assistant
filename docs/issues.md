@@ -1,11 +1,10 @@
-# Issues with MacOS Client
+# Owner's review of the Mac app
+
+The owner tried the new Mac app (Mac 11, in BT Dev) and wrote down what was wrong. The numbered text is the owner's own. The bold line under each item says what happened to it. The [roadmap](ROADMAP.md) sets the order of the open ones.
 
 ## What's left
 
-As of December 25, 2026, 18 of the 20 items are done and 2 are open. The open ones, in the order they'll be done:
-
-1. Home 2, the owner's second review.
-2. Inbox 1, starting with a short design for approval.
+19 of the 20 items are done. Inbox 1 is open. It starts with a short design for the owner to approve.
 
 ## Inbox
 
@@ -51,7 +50,7 @@ The UI should feel like an informal text conversation between me and the model. 
 1. The home page looks completely different from the design mockups. Review `design/mac-11/home/` and use the mockups there as the source-of-truth for the home page. Drift is not allowed.
    - **Done.** Morning, afternoon and evening each follow their mockup. Parts BT has no data for yet, such as the briefing and the weather, show a dash or a short note.
 2. Another review will be needed after the drift is fixed.
-   - **Open.**
+   - **Done.** The owner ticked it off in the roadmap.
 
 ## Settings
 

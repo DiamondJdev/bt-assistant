@@ -11,6 +11,8 @@ struct Mac11Inbox: View {
     @State private var filter = InboxModel.Filter.all
     @State private var query = ""
     @State private var discussing: Discussed?
+    /// The pitch a link asked for, until the feed has scrolled to it.
+    @State private var wanted: String?
 
     private struct Discussed: Identifiable { let id: String }
 
@@ -108,7 +110,12 @@ struct Mac11Inbox: View {
                     else if let newest = asks.last?.id ?? shown.last?.id { proxy.scrollTo(newest, anchor: .bottom) }
                 }
                 .onChange(of: router.inboxItemID) {
-                    if let target = router.takeInboxItem() { proxy.scrollTo(target, anchor: .top) }
+                    // The filter or the search could be hiding it. It's in the feed by the time `wanted` has changed.
+                    if let target = router.takeInboxItem() { (filter, query, wanted) = (.all, "", target) }
+                }
+                .onChange(of: wanted) {
+                    if let wanted { proxy.scrollTo(wanted, anchor: .top) }
+                    wanted = nil
                 }
             }
         }

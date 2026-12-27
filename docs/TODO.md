@@ -1,4 +1,6 @@
-# TODO List
+# Loose ideas
+
+The owner's early notes, kept as written. The ones that were picked up are in the [roadmap](ROADMAP.md).
 
 ## 9/25
 

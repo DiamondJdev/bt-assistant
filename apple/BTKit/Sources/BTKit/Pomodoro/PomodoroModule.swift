@@ -37,7 +37,9 @@ public final class PomodoroModule: ToolModule {
 
     public let nowPlaying: (any NowPlayingSource)?
     /// Names the work phases logged from now on, e.g. the calendar block Focus started from.
-    public var label: String?
+    public var label: String? {
+        didSet { defaults.set(label, forKey: Keys.label) }
+    }
     /// Bumps each time a work phase is logged.
     public private(set) var logToken = 0
 
@@ -50,6 +52,7 @@ public final class PomodoroModule: ToolModule {
     private enum Keys {
         static let state = "pomodoro.state"
         static let durations = "pomodoro.durations"
+        static let label = "pomodoro.label"
     }
 
     private static let logger = Logger(subsystem: "BTKit", category: "Pomodoro")
@@ -68,6 +71,8 @@ public final class PomodoroModule: ToolModule {
         self.nowPlaying = nowPlaying
         state = Self.load(PomodoroState.self, key: Keys.state, from: defaults) ?? .idle
         durations = Self.load(PomodoroDurations.self, key: Keys.durations, from: defaults) ?? PomodoroDurations()
+        // Before `tick`, which logs a phase that ended while BT was closed.
+        label = defaults.string(forKey: Keys.label)
         tick()
     }
 

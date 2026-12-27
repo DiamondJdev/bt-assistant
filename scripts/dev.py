@@ -261,7 +261,8 @@ class Developer:
         selected = False
         if suite in {"swift", "all"}:
             self.mac_tools("swift")
-            command = ["swift", "test", "--package-path", str(self.root / "apple/BTKit"), "--scratch-path", str(self.cache / "swift")]
+            # BT has no XCTest tests, and XCTest can hang on macOS 27 while it looks for some.
+            command = ["swift", "test", "--disable-xctest", "--package-path", str(self.root / "apple/BTKit"), "--scratch-path", str(self.cache / "swift")]
             if test_filter:
                 command += ["--filter", test_filter]
             output = self.run(command)

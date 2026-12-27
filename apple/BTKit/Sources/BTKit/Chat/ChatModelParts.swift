@@ -109,7 +109,7 @@ extension ChatModel {
     public func show(branch: String) async { await open(selectedSessionID, branch: branch) }
 
     /// What BT did for a finished reply.
-    func steps(of turn: ChatTurn) -> [ActivityStep] { pastActivity[turn.id] ?? turn.steps?.compactMap(\.step) ?? [] }
+    func steps(of turn: ChatTurn) -> [ActivityStep] { pastActivity[turn.id]?.steps ?? turn.steps?.compactMap(\.step) ?? [] }
 
     func readLibrary() async throws -> ServerLibrary {
         guard let endpoints else { throw URLError(.badURL) }
