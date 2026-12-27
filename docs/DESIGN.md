@@ -1,52 +1,94 @@
-# BT — Design
+# How BT works
 
-A voice-native assistant loosely based on BT-7274 from Titanfall 2, running with heavy providers
-and ultra-thin consumers.
+This page follows one message through BT, then explains the decisions behind the design. The [glossary](GLOSSARY.md) explains the names.
 
-> BT runs on `firefly-pi`, a Raspberry Pi 5 in my Firefly cluster, and I use my Macbook and iPhone as clients. Networking is handled via Tailscale on all devices.
+## One message, from start to finish
 
-## Decisions locked in
+There are two ways to answer a message. Which one runs depends on the app you use.
 
-- **Compute**: text chat runs on my subscriptions: Claude through the Claude Agent SDK,
-  or ChatGPT through `codex app-server`. `BT_LOCAL=1` switches it to Ollama, which voice
-  requires. The Pi doesn't run Ollama, so the live server has no voice. No API keys.
-- **Scope, phase 1**: Desktop Hub Provider with thin clients. BT's own tools are memory
-  and skills; the Mac app adds calendar and Pomodoro as client tools. No smart home yet.
-- **Activation**: Three modes of activation:
-  1. Wake Word (planned, not built yet): "Hey BT" and "BT" (I have two since just BT will likely unintentionally trigger often)
-  2. Push-to-talk: Interface on clients to manually trigger BT instead of the wake word (think holding the power button on iPhones)
-  3. Typed Text: All methods digest to text for cost/performance reasons, so this just bypasses the Speech to Text to Speech loop
-- **Transcript**: Stored and served by server, clients simply stream to/from and render.
+### Through the server
 
-## Components
+The browser client and the installed BT app work this way:
 
-| Layer | Choice | Why |
-| --- | --- | --- |
-| Wake word (planned) | openWakeWord | Free, local, trainable custom wake word ("Hey BT") |
-| STT | faster-whisper | Fast on GPU, good accuracy, easy Python API |
-| LLM (default) | Claude through the `claude` CLI and Agent SDK | Runs on my subscription, so no per-token billing |
-| LLM (`BT_PROVIDER=codex` or per conversation) | Codex through `codex app-server` (CLI 0.175.0) | Runs on my ChatGPT plan; Claude and Codex each fall back to the other |
-| LLM (local, `BT_LOCAL=1`) | Ollama, `qwen3:8b` by default | OpenAI-compatible API and ROCm compatible; voice uses it |
-| TTS | Piper (v1), evaluate Kokoro-82M later | Fast, cheap, CLI-driven, easy to swap |
-| Transcript store | SQLite | Zero-ops, one file, easy to inspect/back up, good enough for now |
-| Clients | Browser client at `/`, native macOS app (`apple/`) | Reached over Tailscale; iOS is still to come |
+1. The app sends your text to the server over a WebSocket, `/chat/ws`. The installed BT also adds a short summary of your calendar, focus timer and coding time.
+2. The server stores your message in its database. It then writes a *turn note*: the time, any saved memories that match your words, and the app's summary.
+3. The server picks the provider this conversation uses, Claude or Codex, and passes it the message and the note. It keeps one live session open for each conversation, so the provider remembers what came before.
+4. The reply arrives in pieces, and the server forwards each one to the app.
+5. If the model wants to use a tool, the server runs it, or asks the installed BT to run it when it needs something on your Mac. A tool that changes something waits for your approval first.
+6. When the reply is finished, the server stores it with the name of the provider that wrote it.
 
-## Routing
+The code for one turn is in `server/bt/llm/turns.py`.
 
-With `BT_LOCAL=1`, every turn goes to Ollama and nothing falls back.
+### On the Mac
 
-Otherwise each conversation stores its provider, Claude or Codex. `BT_PROVIDER` only sets it for new conversations. The switch beside the message box changes it, and a message that starts with "ask Codex" or "ask Claude" sends just that turn to the other one.
+BT Dev, the development app, works this way. It will replace the first way in the installed app:
 
-If the chosen provider fails before it writes anything, BT runs the same turn on the other subscription and says why. A usage limit or sign-out also moves the conversation to the other provider until you switch back. A failure after output has started is reported as an error. Every transcript records which provider answered.
+1. The app asks the server to reserve the turn. The server stores your message and marks the conversation busy, so that no other device can answer it too.
+2. The app runs `claude` or `codex` on the Mac, through a copy of BT's Python code inside the app.
+3. When the reply is finished, the app sends it to the server and waits for a receipt.
+4. If the connection drops, the app keeps the reply in a file and sends it again later. It never runs the model a second time for the same message.
 
-## Personality
+Running on the Mac lets a chat work with files in a folder you pick, which a server elsewhere can't reach. [The Mac app's runtime](MAC-RUNTIME.md) has the details.
 
-`bt/personality/SOUL.md` holds the personality, and `bt/personality/system_prompt.py` builds the system prompt from it, adding separate output rules for voice and text.
-This will take tuning, so expect frequent changes.
+## What is stored where
 
-> `SOUL.MD` modeled similar to OpenClaw and Hermes Agent approach?
+| Data | Place |
+| --- | --- |
+| Conversations, jobs, approvals | One SQLite file on the server |
+| Files you attach | A folder beside that database |
+| Memories | Markdown files on the server, which you can read and edit |
+| Calendar events | Your own calendars on the Mac. BT keeps no copy |
+| Focus sessions, coding time | The Mac app's own database |
+| Project roadmaps, focus goals, window settings | The Mac app's preferences |
+| Your sign-ins | Wherever `claude` and `codex` keep them. BT never reads them |
 
-## Open for phase 2+
+## Decisions and their reasons
 
-- More integrations (system control, smart home) as LLM-callable tools.
-- Voice selection/tuning pass (Piper voice, or a designed/cloned voice).
+**Subscriptions, no API keys.** The owner already pays for Claude and ChatGPT. BT runs their official programs, which use those plans. It refuses to start when it finds an API key, because the programs would then bill for each message.
+
+**The server owns the conversations.** Every device sees the same chats, and a phone or browser needs no storage of its own. The cost is that no chat can start while the server is unreachable.
+
+**One server process.** The record of which conversation is busy lives in that process's memory. One person doesn't need more, and it avoids a second service to run.
+
+**No login.** The server listens only on its own machine or a private Tailscale address. Being on the owner's private network is the permission to use it.
+
+**Ask before changing things.** A model can read your calendar at any time, but it can't change it without a yes from you. Approvals are stored, so a restart doesn't lose them. After a crash BT checks whether an action already happened, and never runs it again on a guess.
+
+**One provider can stand in for the other.** A usage limit on one plan shouldn't stop a chat. On the server, BT passes the message to the other provider if the first one failed before it wrote anything or used a tool. BT Dev never does that by itself. After a usage limit it offers you the other provider.
+
+**SQLite.** It is one file, needs no upkeep and is simple to back up and look inside.
+
+**Local models are optional.** With `BT_LOCAL=1`, everything goes to Ollama and nothing leaves the machine. Voice needs this mode. The Raspberry Pi can't run a useful model, so the live server has no voice.
+
+**Personality in a text file.** `server/bt/personality/SOUL.md` describes how BT behaves. `system_prompt.py`, beside it, adds separate rules for spoken and written replies.
+
+## The code
+
+```text
+server/             the server, in Python
+  bt/gateway/       HTTP and WebSocket endpoints
+  bt/llm/           providers, turns, sessions, handoff
+  bt/transcript/    the database: conversations, branches, jobs, approvals
+  bt/tools/         tools a model can use
+  bt/companion/     entry point for the copy inside the Mac app
+  bt/voice/         speech in and out, off by default
+  bt/client/        the browser client
+  bt/devui/         the developer page at /dev
+  bt/personality/   SOUL.md and the system prompt
+  tests/
+apple/
+  BTKit/            nearly all of the Mac app, as a Swift package
+  BTMac/            the thin app around it
+editors/vscode/     the VS Code extension
+deploy/             the Kubernetes manifest for the live server
+scripts/            what `make` runs
+docs/  design/      these documents, and the mockups for the new Mac window
+```
+
+The [module table](../AGENTS.md#module-overview) goes file by file. It sits in the guide for coding agents, and is just as useful to people.
+
+## Not decided yet
+
+- Which wake word engine to use, if BT ever listens for "Hey BT".
+- Which voice BT should have. Piper is the current one.
+- How far BT should go into other systems, such as mail and smart home devices.

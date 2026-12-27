@@ -73,4 +73,4 @@ The second waits until something hits the breakpoint, so run it in the backgroun
 
 ## Tests
 
-`make test FILTER=…` and `make test SUITE=server FILTER=…` are faster than the app for logic. `docs/DEVELOPMENT.md` covers the provider smoke scripts.
+`make test FILTER=…` and `make test SUITE=server FILTER=…` are faster than the app for logic. `docs/PROVIDER-CHECKS.md` covers the provider smoke scripts.

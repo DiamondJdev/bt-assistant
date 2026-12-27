@@ -1,6 +1,6 @@
 # Mac 11 Phase 1 data and backup inventory
 
-Paths below come from the app, server and deployment configuration at `4471e23`. The installed Mac paths, bound Pi volume, backup job results and restore results still need live verification. Firefly owns committed chat history. BT Dev keeps a pending response on the Mac until Firefly acknowledges it. [Direct turns](../../DEVELOPMENT.md#chat-turns-on-this-mac) · [Firefly state and backups](../../DEPLOYMENT.md#backups-and-restore)
+Paths below come from the app, server and deployment configuration at `4471e23`. The installed Mac paths, bound Pi volume, backup job results and restore results still need live verification. Firefly owns committed chat history. BT Dev keeps a pending response on the Mac until Firefly acknowledges it. [Direct turns](../../MAC-RUNTIME.md#chat-turns-on-this-mac) · [Firefly state and backups](../../DEPLOYMENT.md#backups-and-restore)
 
 ## Mac data
 
@@ -32,7 +32,7 @@ R13 needs coverage for local-only records, files and settings, plus retention an
 
 ## Reauthentication after restore
 
-On the Mac, Claude uses the owner’s native CLI sign-in and writes session files under `~/.claude/projects`. BT Dev’s Codex sign-in and native sessions use `~/Library/Application Support/BT Dev/companion/codex-home`. On Firefly, Claude uses `/data/home` and Codex uses `/data/codex-home`. `/data/claude-home` is Claude’s working directory. Live sign-in state and artifacts are unverified on both hosts. [Companion runtime](../../DEVELOPMENT.md#companion-runtime) · [Firefly providers](../../DEPLOYMENT.md#providers) · [Server configuration](../../../server/bt/config.py)
+On the Mac, Claude uses the owner’s native CLI sign-in and writes session files under `~/.claude/projects`. BT Dev’s Codex sign-in and native sessions use `~/Library/Application Support/BT Dev/companion/codex-home`. On Firefly, Claude uses `/data/home` and Codex uses `/data/codex-home`. `/data/claude-home` is Claude’s working directory. Live sign-in state and artifacts are unverified on both hosts. [Companion runtime](../../MAC-RUNTIME.md) · [Firefly providers](../../DEPLOYMENT.md#providers) · [Server configuration](../../../server/bt/config.py)
 
 Sign in through each host’s native flow after restore. Keep CLI homes and credentials out of portable exports and re-pair Syncthing if its identity is lost. A database restore preserves provider references even when their native sessions are missing. For a move to a new server, follow the migration procedure for clearing references on the offline copy so the next turn can resume from BT’s history. [Firefly migration procedure](../../DEPLOYMENT.md#moving-data-in-from-another-server)
 

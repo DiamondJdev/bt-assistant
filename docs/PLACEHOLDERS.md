@@ -1,5 +1,7 @@
 # Placeholder content in the Mac app
 
+Some screens still show sample data or fixed values. This page lists each one and what it needs to become real. It also explains where the real data comes from. The first half covers Sand Grid, the design in the installed app. The sections named Mac 11 cover the new design in BT Dev.
+
 The Sand Grid screens read everything from `AppStore` (`apple/BTKit/Sources/BTKit/Store/AppStore.swift`). `BTMacApp.swift` gives the store its real sources:
 
 | Data | Source | Without the source |
@@ -57,7 +59,7 @@ Chat in BT Dev shows no sample data. These parts wait for something else:
 
 Inbox in BT Dev shows pitches from the server and no sample data. These parts are missing:
 
-- Only outside agents' calls reach Inbox today. The server can store a pitch with several grouped changes (`propose` in `server/bt/transcript/actions.py`), but no feature creates one yet.
+- Inbox gets outside agents' calls, skills that BT drafts or wants to delete, and questions from chats that work in a folder. The server can also store a pitch with several grouped changes (`propose` in `server/bt/transcript/actions.py`), but no feature creates one yet.
 - When BT can't tell whether a change happened and has no way to check, Inbox shows "Outcome unknown". You can't mark it as settled, so that pitch keeps counting as waiting.
 - Permission requests from a chat turn that runs on the server still appear only in Chat. Those from a turn on this Mac are in Inbox too.
 - Briefings, documents, Undo and starting a new topic from Inbox aren't built.
@@ -87,7 +89,7 @@ Each item below says what still runs on fixed data and what has to change to mak
 - Kinds for events BT didn't create are guessed from the calendar title. With the real calendar list, the owner could pick a kind per calendar and `SavedPlans` could keep that choice.
 - Month "looking ahead" drafts come from a local rule (`CalMonthMath.lookAheadDrafts`), and the "I can draft 4 more" line is fixed copy. BT should propose these through a server tool that returns blocks, which the app adds as `btDraft` events.
 - The Day composer's prompt and its draft come from a local parser (`CalDayDraft`). Send the prompt to BT instead and show the block it proposes.
-- Repeat rules can't be set or changed in the app. `recurrenceOption` and `recurrenceRules` (`Calendar/Recurrence.swift`) convert them for EventKit and need a control in the event popover.
+- Repeat rules can't be set or changed in the app. The event popover shows them in words (`recurrenceSummary` in `Calendar/CalendarSourceEventKit.swift`) and needs a control.
 - There is no Blackboard deadlines feed, so with EventKit connected there are no deadline events. Blackboard can share its calendar as an iCal feed. Subscribing to it in macOS Calendar would bring due dates into EventKit, and marking that calendar's events as `deadline` would put them in the DUE row.
 
 ### Code

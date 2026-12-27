@@ -2,7 +2,7 @@
 
 BT is a local-first personal assistant. The Python/FastAPI hub handles text chat through the owner's Claude subscription (the Claude Agent SDK driving the official `claude` CLI) or ChatGPT plan (`codex app-server`), chosen per conversation with `BT_PROVIDER` as the default for new ones and fallback to the other before any output; Ollama with `BT_LOCAL=1`, which voice requires; SQLite transcripts; and streaming voice. No API keys are used, and startup refuses `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `OPENAI_API_KEY`.
 
-See `README.md` for setup, `docs/DESIGN.md` for design context and `docs/DEPLOYMENT.md` for the live server on `firefly-pi`.
+See `README.md` for setup, `docs/DESIGN.md` for how a message travels and why, `docs/GLOSSARY.md` for names, `docs/SERVER.md` for settings and endpoints, `docs/MAC-RUNTIME.md` for turns on the Mac and `docs/DEPLOYMENT.md` for the live server on `firefly-pi`. `docs/README.md` lists every document.
 
 Debug and profile builds are BT Dev, a separate app with its own data and the Mac 11 window; release is the installed BT. `make run`, `make build MODE=debug|profile|release`, `make companion`, `make test [SUITE=swift|server|all] [FILTER=...]`, `make server`, `make logs` and `make clean-artifacts` wrap the build, test, log and cleanup commands; see `docs/DEVELOPMENT.md`. Debug and profile builds compile in `BT_DIAGNOSTICS` (Developer → Diagnostics… in the Mac app); release does not. Keep diagnostics content-free: timings and counts, never message text or tool arguments.
 

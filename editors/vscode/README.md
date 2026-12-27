@@ -1,6 +1,6 @@
 # BT heartbeat for VS Code
 
-Records coding time for the BT Mac app. The extension has no dependencies and no build step.
+Records coding time for the installed BT Mac app. BT Dev reads a different folder, so it doesn't see this. The extension has no dependencies and no build step.
 
 ## Install
 
