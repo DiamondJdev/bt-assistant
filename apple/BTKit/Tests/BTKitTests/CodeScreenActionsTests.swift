@@ -107,6 +107,20 @@ struct CodeScreenActionsTests {
         #expect(book.title.hasPrefix("Book Mon ") && book.title.hasSuffix(" for the 10h goal"))
     }
 
+    @Test func anAcceptedSuggestionMakesRoomTheNextDay() {
+        let clock = TestClock(AppStoreTests.thursday)
+        let store = AppStore(clock: { clock.now })
+        let book = suggestions("bt-client")[0]
+        store.acceptCodeSuggestion(book, slot: 0, projectID: "bt-client")
+        #expect(store.acceptedCodeSuggestions("bt-client") == [0: book])
+        clock.now += 86_400
+        store.tick()
+        #expect(store.acceptedCodeSuggestions("bt-client").isEmpty)
+        let count = store.events.count
+        store.acceptCodeSuggestion(book, slot: 0, projectID: "bt-client")
+        #expect(store.events.count == count + 1)
+    }
+
     @Test func trackRepoAddsAndSelectsPlaceholder() {
         #expect(!store.trackRepo(path: "   "))
         #expect(store.trackRepo(path: "~/dev/notes/"))
