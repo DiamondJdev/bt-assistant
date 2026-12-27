@@ -1,5 +1,6 @@
 import asyncio
 import os
+import threading
 
 import pytest
 
@@ -180,3 +181,18 @@ def test_a_bad_request_from_the_mac_is_refused_in_words(store, skills, change):
 	with pytest.raises(DirectError) as refused:
 		Commands(store).run('mac', 'c1', 'propose_skill_deletion', {'session_id': store.new_session(), 'name': 'x', **change})
 	assert str(refused.value) and _pitches(store) == ([], [])
+
+
+def test_skill_folders_are_read_and_written_away_from_the_event_loop(store, skills, monkeypatch):
+	threads = []
+	for name in ('install', 'contents'):
+		run = getattr(skills, name)
+		monkeypatch.setattr(skills, name, lambda *args, run=run, **kwargs: threads.append(threading.current_thread()) or run(*args, **kwargs))
+	_draft(skills, **DRAFT)
+	_decide(store, 'approve')
+	_restarted(store)
+	_ask(skills)
+	_decide(store, 'approve', 'd2')
+	_restarted(store)
+	assert not (skills.root / 'lab-report').exists()
+	assert len(threads) > 2 and threading.main_thread() not in threads
