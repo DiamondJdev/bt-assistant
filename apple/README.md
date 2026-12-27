@@ -14,7 +14,7 @@ From the repository root, build and launch with:
 make run
 ```
 
-The app is sandboxed. BT asks for full calendar access the first time it launches. Pomodoro asks for permission to send notifications the first time a phase starts. It also asks to control Music (Automation) the first time it reads the playing track. The `com.apple.security.scripting-targets` entitlement limits it to Music's playback and library-read access groups. It requests outgoing network access to reach the BT server, and no microphone access yet.
+The installed app is sandboxed. `make run` opens BT Dev, which [isn't](../docs/DEVELOPMENT.md#bt-dev). BT asks for full calendar access the first time it launches. Pomodoro asks for permission to send notifications the first time a phase starts. It also asks to control Music (Automation) the first time it reads the playing track. The `com.apple.security.scripting-targets` entitlement limits it to Music's playback and library-read access groups. It requests outgoing network access to reach the BT server, and no microphone access yet.
 
 If you denied a prompt, re-enable it under System Settings › Notifications › BT, or under System Settings › Privacy & Security › Automation or Calendars.
 

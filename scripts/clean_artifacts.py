@@ -11,9 +11,11 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator
+from xml.parsers.expat import ExpatError
 
 from dev import LOCK, MODES, DevError, Developer
 
@@ -22,7 +24,7 @@ BUILD_TOOLS = {
     "SWBBuildService", "XCBBuildService", "swift-build", "swift-driver", "swift-frontend", "swift-package", "swift-test",
     "xcodebuild", "xctest",
 }
-# package_companion.py works in a TemporaryDirectory beside its result, and leaves it there when killed.
+# package_companion.py and remove() work in a temporary folder in the cache folder, and leave it there when killed.
 STAGING_NAME, STAGING_CONTENTS = re.compile(r"tmp[a-z0-9_]{8}"), {"previous", "python", "runtime"}
 
 
@@ -45,7 +47,7 @@ class Process:
 def find(developer: Developer) -> list[Artifact]:
     root, cache = developer.root, developer.cache
     names = ["swift", *(developer.derived_data(mode).name for mode in MODES), "companion"]
-    found = [Artifact(cache / name, "info.plist" if name.startswith("derived-data-") else None) for name in names]
+    found = [Artifact(cache / name) for name in names]
     if cache.is_dir():
         found += [Artifact(path) for path in sorted(cache.iterdir()) if is_staging(path)]
     found.append(Artifact(root / "apple/BTKit/.build", in_checkout=True))
@@ -65,9 +67,10 @@ def is_staging(path: Path) -> bool:
 def workspace(plist: Path) -> str | None:
     """The project that Xcode says it built in this folder."""
     try:
-        return plistlib.loads(plist.read_bytes()).get("WorkspacePath")
-    except (OSError, ValueError, AttributeError, plistlib.InvalidFileException):
+        project = plistlib.loads(plist.read_bytes()).get("WorkspacePath")
+    except (OSError, ValueError, AttributeError, ExpatError):
         return None
+    return project if isinstance(project, str) else None
 
 
 def ownership_problem(artifact: Artifact, developer: Developer) -> str | None:
@@ -76,9 +79,9 @@ def ownership_problem(artifact: Artifact, developer: Developer) -> str | None:
         return "it is a link, so it may belong to another checkout"
     if not path.is_dir() or path.stat().st_uid != os.getuid():
         return "it is not a folder that you own"
-    if path.parent == developer.cache and (path / "info.plist").exists():
-        if workspace(path / "info.plist") != str(developer.root / "apple/BT.xcodeproj"):
-            return "Xcode built it for another checkout"
+    # The cache folder's name comes from this checkout's path, so only a readable record can say otherwise.
+    if path.parent == developer.cache and workspace(path / "info.plist") not in {None, str(developer.root / "apple/BT.xcodeproj")}:
+        return "Xcode built it for another checkout"
     if artifact.in_checkout:
         if artifact.marker and not (path / artifact.marker).is_file():
             return f"it has no {artifact.marker}"
@@ -90,17 +93,25 @@ def ownership_problem(artifact: Artifact, developer: Developer) -> str | None:
 
 def running_processes() -> dict[int, Process]:
     """Every process with its arguments and environment, and the open files of yours. Empty if macOS didn't answer."""
-    def output(*command: str) -> str:
-        return subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=30).stdout
+    def output(*command: str) -> list[str]:
+        # In other locales lsof escapes accented letters. Not splitlines(), which also splits inside a value.
+        result = subprocess.run(
+            command, capture_output=True, encoding="utf-8", errors="replace", timeout=30, env={**os.environ, "LC_ALL": "en_US.UTF-8"},
+        )
+        return [line for line in result.stdout.split("\n") if line]
 
     try:
-        listed = output("ps", "-axww", "-E", "-o", "pid=,ppid=,command=")
+        # lsof first: a program that starts in between still shows up in ps.
         opened = output("lsof", "-nP", "-w", "+c", "0", "-u", str(os.getuid()), "-F", "pcfn")
-    except (OSError, subprocess.TimeoutExpired):
-        return {}
+        return parse_processes(opened, output("ps", "-axww", "-E", "-o", "pid=,ppid=,command="))
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+        return {}  # and never the error, which can quote someone's environment
+
+
+def parse_processes(opened: list[str], listed: list[str]) -> dict[int, Process]:
     names, folders, files = {}, {}, {}
     pid = descriptor = ""
-    for line in opened.splitlines():
+    for line in opened:
         kind, value = line[:1], line[1:]
         if kind == "p":
             pid = int(value)
@@ -114,7 +125,7 @@ def running_processes() -> dict[int, Process]:
                 folders[pid] = value
     if os.getpid() not in files:
         return {}  # lsof reports some failures only by leaving processes out
-    rows = (line.split(None, 2) for line in listed.splitlines())
+    rows = (line.split(None, 2) for line in listed)
     return {
         int(row[0]): Process(
             int(row[1]), names.get(int(row[0]), "another user's process"), row[2] if len(row) > 2 else "",
@@ -153,10 +164,12 @@ def activity_problem(artifact: Artifact, developer: Developer, processes: dict[i
     family = own_family(processes)
     tools = {"uv"} if artifact.path.name == ".venv" else BUILD_TOOLS
     verify = developer.cache.with_name(developer.cache.name.replace("bt-dev-", "bt-verify-", 1))
+    # package_companion.py names its result, not the folder it works in.
+    paths = [artifact.path, *([developer.cache / "companion"] if STAGING_NAME.fullmatch(artifact.path.name) else [])]
     for pid, process in processes.items():
         named = pid not in family
         reason = None
-        if is_open(process, artifact.path) or named and mentions(process, artifact.path):
+        if any(is_open(process, path) or named and mentions(process, path) for path in paths):
             reason = "is using it"
         elif is_open(process, verify) or named and mentions(process, verify):
             reason = "belongs to a bt-verify run"
@@ -204,7 +217,13 @@ def shown(size: int | None) -> str:
     return f"{amount:.1f} {unit}"
 
 
-def remove(artifact: Artifact) -> None:
+def remove(artifact: Artifact, cache: Path) -> None:
+    if artifact.path.parent == cache and not STAGING_NAME.fullmatch(artifact.path.name):
+        # Moved aside first, so a deletion that stops halfway never leaves half a build under its real name.
+        aside = Path(tempfile.mkdtemp(dir=cache))
+        artifact.path.rename(aside / "previous")
+        shutil.rmtree(aside)
+        return
     for child in artifact.path.iterdir():
         if child.name == artifact.marker:
             continue
@@ -225,36 +244,34 @@ def clean(
 ) -> int:
     environment = Artifact(developer.root / "server/.venv", "pyvenv.cfg", in_checkout=True)
     has_venv = os.path.lexists(environment.path)
-    total, code, venv_deleted = 0, 0, False
+    sizes, code, venv_deleted = [], 0, False
     with cleanup_lock(developer, apply) as idle:
         found = find(developer) + ([environment] if venv and has_venv else [])
         if not found:
             print("Nothing to clean in this checkout.")
         for artifact in found:
-            problem = ownership_problem(artifact, developer)
-            size = None if problem else measure(artifact.path)
-            if not problem and size is None:
-                problem = "its size could not be measured"
-            if not problem:
-                problem = activity_problem(artifact, developer, snapshot()) if idle else "a BT command in this checkout is still running"
+            size = measure(artifact.path)
+            problem = activity_problem(artifact, developer, snapshot()) if idle else "a BT command in this checkout is still running"
+            # Ownership last, right before deleting: the checks above take long enough for a folder to change.
+            problem = ownership_problem(artifact, developer) or problem or ("its size could not be measured" if size is None else None)
             if problem:
                 report("skip", size, artifact.path, problem)
                 continue
             if apply:
                 try:
-                    remove(artifact)
+                    remove(artifact, developer.cache)
                 except OSError as error:
                     report("failed", size, artifact.path, f"{error}. Run this again to finish.")
                     code = 1
                     continue
                 venv_deleted |= artifact is environment
             report("deleted" if apply else "would delete", size, artifact.path)
-            total += size
+            sizes.append(size)
     if has_venv and not venv:
         report("keep", measure(environment.path), environment.path, "Add VENV=1 to include it.")
-    if total:
+    if sizes:
         # uv and Xcode clone files, and macOS counts the shared blocks in every copy.
-        print(f"{'Deleted' if apply else 'Would delete'} {shown(total)}. Disk space gained can be less, because copies can share blocks.")
+        print(f"{'Deleted' if apply else 'Would delete'} {shown(sum(sizes))}. Disk space gained can be less, because copies can share blocks.")
         if not apply:
             print(f"Nothing was deleted. To delete: make clean-artifacts{' VENV=1' if venv else ''} APPLY=1")
     if venv_deleted:

@@ -417,8 +417,8 @@ def main():
     add("down", down, "stop everything and delete the data, keeping evidence").add_argument("--keep", action="store_true", help="keep the data")
     args = parser.parse_args()
     try:
-        # `up` and `restart` copy the last build, so `make clean-artifacts` has to wait.
-        with DEV.in_use() if args.run in (up, restart) else contextlib.nullcontext():
+        # These copy the last build, so `make clean-artifacts` has to wait.
+        with DEV.in_use() if args.run in (up, restart, trace) else contextlib.nullcontext():
             args.run(args)
     except (Stop, DevError, subprocess.CalledProcessError) as error:
         print(f"bt-verify: {error}", file=sys.stderr)

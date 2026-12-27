@@ -260,6 +260,64 @@ class CleanArtifactsTests(unittest.TestCase):
         self.clean(apply=True)  # info.plist, which says whose folder it is, goes last
         self.assert_gone(*self.built())
 
+    def test_a_folder_swapped_for_a_link_after_the_checks_is_skipped(self):
+        other, venv = self.checkout("two"), self.root / VENV
+        self.clean(apply=True)  # so the venv is the only thing left to check
+        def snapshot():
+            if not venv.is_symlink():
+                venv.rename(self.root / "moved")
+                venv.symlink_to(other.root / VENV)
+            return IDLE
+        with patch.object(cleaner, "XCODE_DERIVED_DATA", self.xcode), contextlib.redirect_stdout(io.StringIO()):
+            cleaner.clean(self.developer, apply=True, venv=True, snapshot=snapshot)
+        self.assert_kept(other.root / VENV / "lib/big.py")
+
+    def test_an_interrupted_deletion_never_leaves_half_a_runtime(self):
+        real = cleaner.shutil.rmtree
+        def interrupt(path, *args, **options):
+            if any(child.name == "manifest.json" for child in Path(path).rglob("*")):
+                raise KeyboardInterrupt
+            real(path, *args, **options)
+        with patch.object(cleaner.shutil, "rmtree", side_effect=interrupt), self.assertRaises(KeyboardInterrupt):
+            self.clean(apply=True)
+        self.assert_gone(self.cache / "companion")
+        self.clean(apply=True)
+        self.assertEqual({path.name for path in self.cache.iterdir()}, {"downloads", "logs", "notes", "run.sh", dev.LOCK})
+
+    def test_damaged_xcode_records_do_no_harm(self):
+        self.write(self.xcode / "Other-a/info.plist", '<?xml version="1.0"?><plist><dict><key>Work')
+        (self.xcode / "Other-b").mkdir()
+        (self.xcode / "Other-b/info.plist").write_bytes(plistlib.dumps({"WorkspacePath": ["a"]}))
+        self.write(self.cache / "derived-data-debug/info.plist", "")
+        self.clean(apply=True)
+        self.assert_kept(self.xcode / "Other-a", self.xcode / "Other-b")
+        self.assert_gone(*self.built())  # the cache folder's name already says whose it is
+
+    def test_packaging_without_make_protects_its_staging_folder(self):
+        process = cleaner.Process(1, "Python", text=f"Python scripts/package_companion.py {self.cache}/companion --cache x")
+        self.clean(processes={**IDLE, 7: process}, apply=True)
+        self.assert_kept(self.cache / "companion", self.cache / "tmpab12cd_x")
+        self.assert_gone(self.cache / "swift")
+
+    def test_an_empty_folder_still_gets_the_closing_lines(self):
+        self.clean(apply=True)
+        (self.cache / "swift").mkdir()
+        with patch.object(cleaner, "measure", return_value=0):
+            self.assertIn("APPLY=1", self.clean())
+
+    def test_process_listing_survives_odd_text_and_never_prints_it(self):
+        def answers(ps, lsof):
+            return lambda command, **options: subprocess.CompletedProcess(command, 0, ps if command[0] == "ps" else lsof)
+        me = os.getpid()
+        lsof = f"p{me}\ncPython\nfcwd\nn/\np7\ncx\nf3\nn/a\u2028b\n"
+        with patch.object(cleaner.subprocess, "run", side_effect=answers(f"{me} 1 Python\n7 1 x A=1\u2028KEY=secret z\n", lsof)):
+            found = cleaner.running_processes()
+        self.assertEqual(found[7].files, ("/a\u2028b",))
+        self.assertIn("KEY=secret", found[7].text)
+        for ps, files in ((f"{me} 1 Python\nKEY=secret x\n", lsof), (f"{me} 1 Python\n", "pKEY=secret\n"), (f"{me} 1 Python\n", "p7\ncx\nf3\nn/a\n")):
+            with patch.object(cleaner.subprocess, "run", side_effect=answers(ps, files)):
+                self.assertEqual(cleaner.running_processes(), {})
+
     @unittest.skipUnless(sys.platform == "darwin", "cleanup reads macOS's ps and lsof")
     def test_real_processes_are_seen(self):
         script = "import sys, time; keep = open(sys.argv[1]) if len(sys.argv) > 1 else None; time.sleep(60)"
@@ -278,10 +336,15 @@ class CleanArtifactsTests(unittest.TestCase):
                     self.processes = cleaner.running_processes()
                     output = self.clean(venv=True)
                     self.assertRegex(output, rf"skip +[\d.]+ KiB +{used}\n.*PID {pid}")
-                    self.assertEqual(output.count("skip"), 1)
+                    # Using the runtime also protects the folder it may be packaged in.
+                    self.assertEqual(output.count("skip"), 2 if used.name == "companion" else 1)
                 finally:
                     os.kill(pid, signal.SIGKILL)
                     time.sleep(0.2)
+        accented = self.base / "é/a"
+        self.write(accented)
+        with accented.open(), patch.dict(os.environ, {"LC_ALL": "C"}):
+            self.assertTrue(cleaner.is_open(cleaner.running_processes()[os.getpid()], accented.parent))
         self.processes = cleaner.running_processes()
         self.assertNotIn("skip", self.clean(apply=True, venv=True))
 

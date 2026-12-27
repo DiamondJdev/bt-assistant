@@ -203,10 +203,10 @@ make test SUITE=all
 
 `FILTER` goes to Swift's `--filter`, pytest's `-k` and Node's `--test-name-pattern`. A filtered runner may select no tests if another runner in the requested suite has a match. The command fails when none of the runners select tests. Test failures and runner errors still stop the suite immediately.
 
-The wrapper has its own tests, which mock every subprocess:
+The wrappers have their own tests. They run no real build, and the cleanup tests use throwaway folders:
 
 ```sh
-python3 -B -m unittest discover -s scripts -p 'test_dev.py'
+python3 -B -m unittest scripts/test_dev.py scripts/test_clean_artifacts.py
 ```
 
 ## Artifacts and logs
@@ -233,7 +233,7 @@ It covers this checkout only:
 
 It never touches app data, `bt-verify` runs (use `bt-verify down`), Claude scratchpads, or shared folders such as `/tmp/btkit-build`.
 
-A path is skipped, with the reason, when it is a link, holds tracked files, was built for another checkout, or is in use. The other `make` commands hold a lock while they run, and so does `bt-verify` while it starts the app. Cleanup deletes nothing while one of them runs, and a command started during cleanup waits. For work started any other way, it checks which programs have files open in a path or name it in their arguments or environment. If it can't check, it deletes nothing.
+A path is skipped, with the reason, when it is a link, holds tracked files, was built for another checkout, or is in use. `make run`, `build`, `companion`, `test` and `server` hold a lock while they run, and so does `bt-verify` while it starts the app. Cleanup deletes nothing while one of them runs, and a command started during cleanup waits. For work started any other way, it checks which programs have files open in a path or name it in their arguments or environment. If it can't check, it deletes nothing.
 
 If a deletion stops halfway, run it again. Clean a worktree before you remove it, because the command only knows the checkout it runs in.
 
