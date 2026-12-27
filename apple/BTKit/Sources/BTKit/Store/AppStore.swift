@@ -461,7 +461,7 @@ public final class AppStore {
     }
 
     /// Re-reads coding activity when it changed or the day rolled over. Goals, roadmaps and
-    /// tracked repos live here, so they carry over. ponytail: in memory only; lost on relaunch.
+    /// tracked repos live here, so they carry over; `SavedPlans` keeps them for the next launch.
     func reloadProjectsIfNeeded() {
         guard let codeSource else { return }
         let day = calendar.startOfDay(for: now)

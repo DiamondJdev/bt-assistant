@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The redesigned app window: the Sand Grid header over the selected module.
+/// The shipped app's window: the Sand Grid header over the selected module.
 public struct BTAppView: View {
     @Bindable var store: AppStore
 

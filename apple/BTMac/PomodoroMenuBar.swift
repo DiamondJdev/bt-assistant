@@ -29,8 +29,7 @@ struct PomodoroMenuBarLabel: View {
     let pomodoro: PomodoroModule
     let clock: PomodoroClock
     let store: AppStore
-    /// Nil in BT Dev, so the installed BT keeps ⌃⌥Space.
-    let hotkey: GlobalHotkey?
+    let hotkey: GlobalHotkey
     let windowLaunch: LoginWindowLaunch
     @Environment(\.openWindow) private var openWindow
 
@@ -48,7 +47,7 @@ struct PomodoroMenuBarLabel: View {
                 openWindow(id: "main")
                 NSApp.activate()
             }
-            hotkey?.install(toggle)
+            hotkey.install(toggle)
         }
     }
 
