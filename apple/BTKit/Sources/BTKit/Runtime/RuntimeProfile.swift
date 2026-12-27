@@ -8,6 +8,8 @@ public struct RuntimeProfile: Equatable, Sendable {
     public struct WrongBuild: Error, Equatable { public let profile: String, buildMode: String }
 
     static let devBundleID = "com.diamondjdev.bt.dev"
+    /// What `bt-verify` renames its copy of BT Dev to, plus an ID for the checkout.
+    static let verifyBundlePrefix = devBundleID + ".verify-"
     static let productionBundleID = "com.diamondjdev.bt"
     /// `UserDefaults` key: the owner let BT Dev use a server that isn't on this Mac.
     public static let remoteHubKey = "allowRemoteHub"
@@ -26,8 +28,9 @@ public struct RuntimeProfile: Equatable, Sendable {
 
     public static func resolve(bundleID: String, support: URL) throws -> RuntimeProfile {
         switch bundleID {
-        case devBundleID:
-            let root = support.appendingPathComponent("BT Dev", isDirectory: true)
+        case _ where isDevBundle(bundleID):
+            let folder = bundleID == devBundleID ? "BT Dev" : "BT Verify \(bundleID.dropFirst(verifyBundlePrefix.count))"
+            let root = support.appendingPathComponent(folder, isDirectory: true)
             return RuntimeProfile(
                 id: "mac-dev", root: root, hub: URL(string: "http://127.0.0.1:8081"),
                 storeURL: root.appendingPathComponent("BT.store"),
@@ -43,6 +46,14 @@ public struct RuntimeProfile: Equatable, Sendable {
         }
     }
 
+    /// BT Dev itself, or a verification copy of it with its own data and preferences.
+    static func isDevBundle(_ bundleID: String) -> Bool {
+        guard bundleID != devBundleID else { return true }
+        guard bundleID.hasPrefix(verifyBundlePrefix) else { return false }
+        let checkout = bundleID.dropFirst(verifyBundlePrefix.count)
+        return !checkout.isEmpty && checkout.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+
     /// Returns self when the build mode stamped in Info.plist fits the identity.
     public func checked(buildMode: String) throws -> RuntimeProfile {
         guard isDev == (buildMode != "release") else { throw WrongBuild(profile: id, buildMode: buildMode) }
@@ -51,6 +62,6 @@ public struct RuntimeProfile: Equatable, Sendable {
 
     /// True in BT Dev until the owner opts in to a server elsewhere.
     static var loopbackOnly: Bool {
-        Bundle.main.bundleIdentifier == devBundleID && !UserDefaults.standard.bool(forKey: remoteHubKey)
+        isDevBundle(Bundle.main.bundleIdentifier ?? "") && !UserDefaults.standard.bool(forKey: remoteHubKey)
     }
 }

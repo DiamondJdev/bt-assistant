@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Summarize an Instruments trace of BT Dev as text: trace-report FILE.trace"""
+
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+
+TABLES = ("time-profile", "potential-hangs", "hitches", "swiftui-updates", "OSSignpostIntervals")
+TOP = 15
+OURS = ("BT Dev", "BT Verify")  # a debug build keeps its code in "BT Dev.debug.dylib"
+# Wrappers the compiler writes, which repeat the function they wrap.
+NOISE = ("compiler-generated", "@__swiftmacro", "__debug_main", "static BTMacApp.$main")
+
+
+def export(trace, *arguments):
+    return subprocess.run(["xctrace", "export", "--input", trace, *arguments], capture_output=True, check=True).stdout
+
+
+def rows(xml):
+    """Each row as {column: element}. Instruments writes a value once and then refers to it by ID."""
+    root = ET.fromstring(xml)
+    seen = {element.get("id"): element for element in root.iter() if element.get("id")}
+
+    def resolve(element):
+        return seen.get(element.get("ref"), element)
+
+    columns = []
+    for node in root.iter("node"):
+        # Only the first of several tables with one schema carries it.
+        if (schema := node.find("schema")) is not None:
+            columns = [column.findtext("mnemonic") for column in schema.findall("col")]
+        for row in node.findall("row"):
+            yield dict(zip(columns, map(resolve, row))), resolve
+
+
+def shown(element):
+    return "" if element is None else element.get("fmt") or element.text or ""
+
+
+def number(element):
+    return int(element.text) if element is not None and (element.text or "").isdigit() else 0
+
+
+def table(title, counter, unit):
+    print(f"\n{title}")
+    for name, amount in counter.most_common(TOP):
+        print(f"  {amount:10.1f} {unit}  {name[:150]}")
+    if not counter:
+        print("  none")
+
+
+def cpu(xml):
+    own, inclusive, threads = Counter(), Counter(), Counter()
+    for row, resolve in rows(xml):
+        if shown(row.get("thread-state")) not in ("", "Running"):
+            continue  # App Launch samples waiting threads too
+        weight = number(row.get("weight")) / 1e6
+        thread = shown(row.get("thread"))
+        threads["main thread" if thread.startswith("Main Thread") else "other threads"] += weight
+        stack = row.get("stack")
+        frames = [] if stack is None else [resolve(frame) for frame in stack.iter("frame")]
+        names = []
+        for frame in frames:
+            binary = frame.find("binary")
+            binary = None if binary is None else resolve(binary)
+            source = frame.find("source")
+            path = None if source is None else source.find("path")
+            where = ""
+            if path is not None:
+                where = f" ({(resolve(path).text or '').rsplit('/', 1)[-1]}:{source.get('line')})"
+            names.append((frame.get("name") or "?", binary is not None and (binary.get("name") or "").startswith(OURS), where))
+        if names:
+            own[names[0][0]] += weight
+        # Once per sample, however deep the recursion.
+        for name in {name + where for name, ours, where in names if ours and name != "main" and not name.startswith("0x")}:
+            if any(noise in name for noise in NOISE):
+                continue
+            inclusive[name] += weight
+    table("CPU by thread", threads, "ms")
+    table("CPU in BT's own functions, callees included", inclusive, "ms")
+    table("CPU by the function that was running", own, "ms")
+
+
+def spans(title, xml, *columns):
+    found = [(number(row.get("duration")) / 1e6, shown(row.get("start")), " ".join(shown(row.get(c)) for c in columns)) for row, _ in rows(xml)]
+    print(f"\n{title}: {len(found)}")
+    for milliseconds, start, detail in sorted(found, reverse=True)[:TOP]:
+        print(f"  {milliseconds:10.1f} ms  at {start}  {detail}")
+
+
+def grouped(title, xml, key):
+    times = defaultdict(list)
+    for row, _ in rows(xml):
+        if name := key(row):
+            times[name].append(number(row.get("duration")) / 1e6)
+    print(f"\n{title}")
+    for name, values in sorted(times.items(), key=lambda item: -sum(item[1]))[:TOP]:
+        print(f"  {sum(values):10.1f} ms total  {max(values):8.2f} ms max  {len(values):6} times  {name[:120]}")
+    if not times:
+        print("  none")
+
+
+def swiftui(row):
+    if not shown(row.get("module")).startswith(OURS) or shown(row.get("category")).startswith("Skipped"):
+        return None
+    return shown(row.get("description"))
+
+
+def signpost(row):
+    if shown(row.get("subsystem")) != "com.diamondjdev.bt":
+        return None
+    return shown(row.get("start-message")) or shown(row.get("name"))
+
+
+def main(trace):
+    contents = export(trace, "--toc").decode()
+    present = [name for name in TABLES if f'schema="{name}"' in contents]
+    with ThreadPoolExecutor() as pool:
+        exports = pool.map(lambda name: export(trace, "--xpath", f'/trace-toc/run/data/table[@schema="{name}"]'), present)
+        xml = dict(zip(present, exports))
+    duration = re.search(r"<duration>([\d.]+)</duration>", contents)
+    print(f"{trace}\nrecorded {duration[1] if duration else '?'} s; tables: {', '.join(present)}")
+    if "time-profile" in xml:
+        cpu(xml["time-profile"])
+    if "potential-hangs" in xml:
+        spans("Main thread hangs", xml["potential-hangs"], "hang-type")
+    if "hitches" in xml:
+        spans("Hitches", xml["hitches"], "process", "narrative-description")
+    if "swiftui-updates" in xml:
+        grouped("SwiftUI updates of BT's views", xml["swiftui-updates"], swiftui)
+    if "OSSignpostIntervals" in xml:
+        grouped("BT's signposts (Diagnostics › Instruments signposts must be on)", xml["OSSignpostIntervals"], signpost)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    main(sys.argv[1])

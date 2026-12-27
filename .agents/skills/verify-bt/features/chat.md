@@ -1,0 +1,40 @@
+# Chat
+
+Chat holds conversations with Claude or Codex. The Mac runs each turn, and the server saves it.
+
+## Sub-features
+
+- `chat-send`: a new conversation, a reply and a follow-up that remembers it.
+- `chat-model`: picking a model and reasoning effort.
+- `chat-recover`: quitting in the middle of a reply.
+- `chat-files`: attaching a file.
+- `chat-folder`: working in a folder, with a permission question.
+- `chat-temporary`: a chat that isn't saved.
+
+## How to get to it (user POV)
+
+- Click the Chat tab or press ⌘3. New chat is in the side list, in File › New Chat and on ⌘N.
+- Send from Home's message box.
+
+## Driving it with bt-verify
+
+Preconditions: `$B ui press Chat` has opened the screen.
+
+- **Pick Haiku.** `$B ui press "Model," --role Button`, `$B ui press "Haiku 5.5, Claude"`, then `$B ui press "Model," --role Button` again to close the list. The button reads "Model, Haiku 5.5".
+- **Send.** `$B ui set "Message BT" "Remember the word lantern. Reply with one word: ok"`, then `$B ui press Send --role Button`. Stop appears while the reply runs.
+- **Wait for the end.** `$B ui wait '"Stop"' --timeout 5`, then `$B ui wait '"Stop"' gone --timeout 60`.
+- **Follow up.** Send "What word did I ask you to remember?" the same way. The reply says lantern.
+- **Check what was saved.** `sqlite3 -readonly "$($B info db)" "select role, text from turns"` lists each message once.
+- **Quit in the middle.** Send "Write a 300 word story.", wait for Stop, then run `$B restart app` and open Chat. It says "BT was cut off before it could answer", keeps the earlier messages and accepts a new one.
+- **Attach a file.** `$B ui press "Attach files"`, then the file panel steps in [SKILL.md](../SKILL.md#drive). "note.txt, Ready" shows above the message box. Ask something only the file answers.
+- **Work in a folder.** Make a scratch folder. `$B ui press "Files and permissions"`, `$B ui press "Choose a folder"`, then the panel steps, ending with Choose. The button reads "Read-only · " and the folder's name. Ask for a new file. "Allow this change?" appears. Press "Allow once" and read the file on disk. Repeat with Deny and check there's no file.
+- **Temporary chat.** `$B ui press "Temporary chat"`. The heading reads "Temporary chat" with "Not saved". Send a message, press "Close and discard", and check that `turns` has no new row.
+- **Proof.** Take `$B ui shot` with a reply that has a heading, a table and a code block. No mockup covers Chat alone, so compare with `design/mac-11/flows/index.html` and `design/mac-11/system/design-system.html`.
+
+## Gotchas
+
+- The model list stays open after a choice, and it takes over ⌘1 to ⌘9 and turns off the Go menu until it closes.
+- A new chat starts on the last model picked. A new run starts on Claude's default, which costs more than Haiku.
+- For a moment after sending, the message box's accessibility value can still hold the old text. The screenshot shows it empty.
+- `$B ui shot` fails while a popover is open and BT is on a Space that isn't showing. Close the popover or run `$B ui front`.
+- "Reply with X" puts X in your own message, so match the reply with `'="X"'`.

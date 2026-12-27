@@ -53,6 +53,8 @@ Paths below are relative to `server/`.
 
 ## Before a pull request
 
+The `verify-bt` skill (`.agents/skills/verify-bt/SKILL.md`) runs an isolated copy of BT Dev and its server that an agent can click through, screenshot, debug and profile. Use it for the checks below. When you change a screen's wording or flow, update its page in the skill's `features/` too.
+
 Use the change in BT Dev as the owner would, with a test server and real provider turns, before you propose a pull request. Find the feature without being told where it is, follow up in the same thread, restart in the middle, and compare screenshots with `design/mac-11/` and the plan. Passing tests, a review and a clean build don't count as this. List what you tried, and what you didn't, in the test plan.
 
 ### UI changes
