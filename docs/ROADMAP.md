@@ -43,14 +43,14 @@ The [phase 2 plan](superpowers/plans/2026-12-22-mac-11-phase-2.md) covers all of
 
 ### Chat fixes from the UI review
 
-- [x] Delete chats, with a right-click action and a trash icon on hover. [Chat 8](issues.md#chat)
-- [x] Let models propose deleting a skill. [Chat 14](issues.md#chat)
+- [x] Delete chats, with a right-click action and a trash icon on hover.
+- [x] Let models propose deleting a skill.
 
 ### Settings and Home from the UI review
 
-- [x] Restyle Settings to match Mac 11, with the new usage cards, a refresh icon, the same detail for Claude and Codex, and the real logos. [Settings 1 to 3 and Chat 1](issues.md#settings)
-- [x] Match Home to its mockups. [Home 1](issues.md#home)
-- [x] Review Home a second time (owner). [Home 2](issues.md#home)
+- [x] Restyle Settings to match Mac 11, with the new usage cards, a refresh icon, the same detail for Claude and Codex, and the real logos.
+- [x] Match Home to its mockups.
+- [x] Review Home a second time (owner).
 
 ### Chat behavior from the T3 Code list
 
@@ -165,7 +165,7 @@ Nothing here is scheduled, so these have no checkboxes.
 - [x] Triage 1: project notes in the vault have an `id` and the agreed frontmatter, and active and paused projects have a roadmap. Done 2026-12-20.
 - [x] Triage 2: Syncthing keeps the Obsidian vault in sync between the Mac and the Pi (PR #40). Done 2026-12-20 ([plan](superpowers/plans/2026-12-18-triage-2-syncthing.md)).
 - [x] Mac 11 phase 1, apart from the open checks above: local turns with both providers and safe reconnection, in the installed BT Dev and against an isolated Pi pod ([evidence](research/mac-11/phase-1-evidence.md)).
-- [x] Mac 11 phase 2, so far: 19 of the 20 [UI review](issues.md) items, and T3 steps 1 to 5 except the leftovers above.
+- [x] Mac 11 phase 2, so far: 19 of the 20 items, and T3 steps 1 to 5 except the leftovers above.
 
 ## Decisions
 
