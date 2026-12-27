@@ -27,7 +27,6 @@ if TYPE_CHECKING:
 log = logging.getLogger("bt.tools")
 
 DEFAULT_TIMEOUT_SECS = 10.0
-LOG_PREVIEW_CHARS = 120
 
 ToolHandler = Callable[..., Awaitable[str]]
 Reader = Callable[["ToolContext", Mapping[str, Any]], str]
@@ -124,7 +123,7 @@ async def run_tool(spec: ToolSpec, ctx: ToolContext, arguments: Mapping[str, Any
 	except MissingArguments as exc:
 		return ToolFailure(exc)
 	except ValueError as exc:
-		log.warning("tool %s rejected its arguments: %s", spec.name, exc)
+		log.warning("tool %s rejected its arguments error_type=%s", spec.name, type(exc).__name__)
 		return ToolFailure(f"{spec.name} could not run: {exc}")
 	except UnusableResult as exc:
 		return ToolFailure(exc)
@@ -164,10 +163,10 @@ async def call_tool(spec: ToolSpec, ctx: ToolContext, arguments: Mapping[str, An
 
 	ctx.used.append(spec.name)
 	log.info(
-		"tool %s(%s) -> %s [%.0fms]",
+		"tool %s(%s) -> %d characters [%.0fms]",  # never what they say
 		spec.name,
-		", ".join(f"{k}={v!r}" for k, v in known.items()),
-		_preview(result),
+		", ".join(known),
+		len(result),
 		(time.monotonic() - started) * 1000,
 	)
 	return result
@@ -181,17 +180,12 @@ async def dispatch_call(name: str, raw_arguments: str | None, ctx: ToolContext) 
 	try:
 		arguments = json.loads(raw_arguments or "{}")
 	except json.JSONDecodeError:
-		log.warning("tool %s got invalid JSON arguments: %r", name, raw_arguments)
+		log.warning("tool %s got invalid JSON arguments", name)
 		return ToolFailure(f"Arguments for {name} were not valid JSON. Call it again with valid arguments.")
 
 	if not isinstance(arguments, dict):
 		return ToolFailure(f"Arguments for {name} must be an object.")
 	return await run_tool(spec, ctx, arguments)
-
-
-def _preview(text: str) -> str:
-	flat = " ".join(text.split())
-	return flat if len(flat) <= LOG_PREVIEW_CHARS else flat[:LOG_PREVIEW_CHARS] + "..."
 
 
 def _and_join(items: list[str]) -> str:
