@@ -1,13 +1,5 @@
 import SwiftUI
 
-struct CalWeekColumns {
-    static let gutter: CGFloat = 44
-    static let gap: CGFloat = 6
-    let width: CGFloat
-    var columnWidth: CGFloat { max(0, (width - Self.gutter - Self.gap * 7) / 7) }
-    func x(_ day: Int) -> CGFloat { Self.gutter + Self.gap + CGFloat(day) * (columnWidth + Self.gap) }
-}
-
 struct CalWeekGrid: View {
     @Bindable var store: AppStore
     @State private var showsUpcoming = false

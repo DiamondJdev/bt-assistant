@@ -14,7 +14,7 @@ The Sand Grid screens read everything from `AppStore` (`apple/BTKit/Sources/BTKi
 
 Tests and previews build `AppStore` without sources, so `SampleData` stays as their fixture.
 
-BT Dev sets `liveDataOnly`, so it starts without `SampleData` and hides the sample music, BT note, look-ahead drafts, "Plan with BT" and the ledger. Fixed goals and labels, such as the 2-hour focus goal and the "UARK classes" layer, still show.
+BT Dev sets `liveDataOnly`, so it starts without `SampleData` and hides the sample music, BT note, look-ahead drafts, "Plan with BT" and the ledger. Fixed goals, such as the 2-hour focus goal, still show.
 
 ## How the real sources behave
 
@@ -83,9 +83,8 @@ Each item below says what still runs on fixed data and what has to change to mak
 
 ### Calendar
 
-- The Week sidebar's calendar list (`CalWeekLayer`) is a fixed set of kinds with sample names such as "UARK classes". To list real calendars, read `CalendarStore.writableCalendars()`, keep each event's calendar name on `CalendarEvent`, and filter by calendar instead of by kind.
+- Calendar has no list of the owner's calendars to show or hide. To add one, read `CalendarStore.writableCalendars()`, keep each event's calendar name on `CalendarEvent`, and filter by calendar instead of by kind.
 - Kinds for events BT didn't create are guessed from the calendar title. With the real calendar list, the owner could pick a kind per calendar and `SavedPlans` could keep that choice.
-- The Week BT bar's sentences are fixed copy about CHEM SI and the lab report (`CalWeekBTBar.sentence`). They should describe the draft from its own fields, or come from the server with the draft.
 - Month "looking ahead" drafts come from a local rule (`CalMonthMath.lookAheadDrafts`), and the "I can draft 4 more" line is fixed copy. BT should propose these through a server tool that returns blocks, which the app adds as `btDraft` events.
 - The Day composer's prompt and its draft come from a local parser (`CalDayDraft`). Send the prompt to BT instead and show the block it proposes.
 - Repeat rules can't be set or changed in the app. `recurrenceOption` and `recurrenceRules` (`Calendar/Recurrence.swift`) convert them for EventKit and need a control in the event popover.

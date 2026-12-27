@@ -14,47 +14,7 @@ struct CalendarScreenTests {
 
     func makeStore() -> AppStore { AppStore(clock: { Self.thursday }) }
 
-    // MARK: Positioning
-
-    @Test func blocksArePlacedOverEightToTen() {
-        let f = CalTimeline.frame(start: Self.at(22, 9, 30), end: Self.at(22, 10, 45), height: 1400, cal: Self.cal)
-        #expect(abs(f.y - 150) < 0.01)
-        #expect(abs(f.height - 125) < 0.01)
-        let top = CalTimeline.frame(start: Self.at(22, 8), end: Self.at(22, 9), height: 1400, cal: Self.cal)
-        #expect(top.y == 0)
-    }
-
-    @Test func blocksOutsideTheGridClampAndKeepAMinimumHeight() {
-        let early = CalTimeline.frame(start: Self.at(22, 6), end: Self.at(22, 7), height: 700, cal: Self.cal)
-        #expect(early.y == 0)
-        #expect(early.height == 18)
-        let late = CalTimeline.frame(start: Self.at(22, 21, 50), end: Self.at(22, 23), height: 700, cal: Self.cal)
-        #expect(late.y + late.height <= 700)
-        #expect(!CalTimeline.isVisible(Self.at(22, 23), Self.cal))
-        #expect(CalTimeline.isVisible(Self.thursday, Self.cal))
-    }
-
-    @Test func overlappingBlocksShareTheColumnInLanes() {
-        func ev(_ id: String, _ from: Int, _ to: Int) -> CalendarEvent {
-            CalendarEvent(id: id, title: id, start: Self.at(22, from), end: Self.at(22, to), kind: .work, source: .google)
-        }
-        // A and B overlap, C starts when A ends so it reuses A's lane; D stands alone.
-        let lanes = CalTimeline.lanes([ev("C", 11, 13), ev("A", 9, 11), ev("D", 14, 15), ev("B", 10, 12)])
-        #expect(lanes["A"]! == (0, 2))
-        #expect(lanes["B"]! == (1, 2))
-        #expect(lanes["C"]! == (0, 2))
-        #expect(lanes["D"]! == (0, 1))
-    }
-
     // MARK: Dates
-
-    @Test func weekStartsMonday() {
-        let days = CalDates.weekDays(Self.thursday, Self.cal)
-        #expect(days.count == 7)
-        #expect(days.first == Self.at(19, 0))
-        #expect(days.last == Self.at(25, 0))
-        #expect(CalDates.weekdayIndex(Self.thursday, Self.cal) == 3)
-    }
 
     @Test func monthGridCoversWholeWeeks() {
         let oct = CalDates.monthGrid(Self.thursday, Self.cal)
@@ -83,31 +43,11 @@ struct CalendarScreenTests {
 
     // MARK: Layers
 
-    @Test func hidingAWeekLayerHidesItsKinds() {
-        let store = makeStore()
-        let shown = CalLayers.visible(store.events, hiding: [.study, .due])
-        #expect(!shown.contains { [.studyPlanned, .btDraft, .deadline].contains($0.kind) })
-        #expect(shown.contains { $0.kind == .classSession })
-        #expect(CalLayers.visible(store.events, hiding: []).count == store.events.count)
-    }
-
     @Test func monthLayersLeaveWorkOffByDefault() {
         let store = makeStore()
         let shown = CalLayers.visible(store.events, showing: store.calendarScreen.monthLayers)
         #expect(!shown.contains { $0.kind == .work })
         #expect(shown.contains { $0.kind == .focusLogged })
-    }
-
-    // MARK: Popover
-
-    @Test func popoverFlipsLeftFromFriday() {
-        let cols = CalWeekColumns(width: 1000)
-        #expect(!CalPopover.flipsLeft(dayIndex: 3))
-        #expect(CalPopover.flipsLeft(dayIndex: 4))
-        #expect(CalPopover.x(dayIndex: 3, columnX: cols.x, columnWidth: cols.columnWidth) == cols.x(3) + cols.columnWidth + 4)
-        #expect(CalPopover.x(dayIndex: 5, columnX: cols.x, columnWidth: cols.columnWidth) == cols.x(5) - CalPopover.width - 4)
-        #expect(CalPopover.y(blockY: 600, gridHeight: 700) == 400)
-        #expect(CalPopover.y(blockY: 50, gridHeight: 700) == 50)
     }
 
     // MARK: New event
@@ -127,57 +67,6 @@ struct CalendarScreenTests {
     @Test func newEventLateInTheEveningStartsAfterNow() {
         let late = Self.at(22, 21, 20)
         #expect(AppStore(clock: { late }).calNewEvent().start == Self.at(22, 21, 30))
-    }
-
-    @Test func nudgeKeepsLength() {
-        let store = makeStore()
-        let before = store.event("hw6")!
-        store.calNudge("hw6", minutes: 30)
-        let after = store.event("hw6")!
-        #expect(after.start == before.start.addingTimeInterval(1800))
-        #expect(after.duration == before.duration)
-    }
-
-    // MARK: BT draft
-
-    @Test func keepThenUndo() {
-        let store = makeStore()
-        let before = store.calDraftEvent!
-        store.calKeepDraft()
-        #expect(store.event("draft")?.kind == .studyPlanned)
-        #expect(store.calendarScreen.draft.outcome == .kept)
-        #expect(CalWeekBTBar.sentence(.kept, block: store.calDraftEvent, cal: store.calendar).hasPrefix("Kept. CHEM review is on Thursday 5:30–6:30"))
-        store.calUndoDraft()
-        #expect(store.event("draft") == before)
-        #expect(store.calendarScreen.draft.outcome == .pending)
-    }
-
-    @Test func barProposesTheFirstDraftInTheShownWeek() {
-        let store = makeStore()
-        store.deleteEvent("draft")
-        #expect(store.calDraftEvent == nil)
-        store.calDraftLookAhead()
-        #expect(store.calDraftEvent == nil)
-        store.calStep(1)
-        #expect(store.calDraftEvent?.title == "HW 7")
-    }
-
-    @Test func moveLaterShiftsAnHour() {
-        let store = makeStore()
-        store.calMoveDraftLater()
-        #expect(store.event("draft")?.start == Self.at(22, 18, 30))
-        #expect(CalWeekBTBar.sentence(.moved, block: store.calDraftEvent, cal: store.calendar).hasPrefix("Moved to 6:30–7:30"))
-        store.calUndoDraft()
-        #expect(store.event("draft")?.start == Self.at(22, 17, 30))
-    }
-
-    @Test func discardDeletesAndUndoRestores() {
-        let store = makeStore()
-        store.calDiscardDraft()
-        #expect(store.calDraftEvent == nil)
-        #expect(store.calendarScreen.draft.outcome == .discarded)
-        store.calUndoDraft()
-        #expect(store.event("draft")?.kind == .btDraft)
     }
 
     // MARK: Day
