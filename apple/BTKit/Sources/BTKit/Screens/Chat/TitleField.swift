@@ -10,6 +10,7 @@ struct TitleField: View {
     /// Opening a chat gives its message box the keyboard for a moment, which mustn't end the edit.
     @State private var hasSettled = false
     @State private var clicks: Any?
+    @State private var pressedElsewhere = false
     @FocusState private var isFocused: Bool
 
     init(title: String, done: @escaping (String?) -> Void) {
@@ -40,8 +41,9 @@ struct TitleField: View {
             .onChange(of: isFocused) { if hasSettled, !isFocused { finish(text) } }
             .onAppear {
                 // Most of the window doesn't take the keyboard, so a click there wouldn't end the edit by itself.
-                clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-                    if !Self.isInField(event) { finish(text) }
+                // Saving waits for the release to be handled: a refusal moves the list, and the click would miss its chat.
+                clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+                    if event.type == .leftMouseDown { pressedElsewhere = !Self.isInField(event) } else if pressedElsewhere { Task { finish(text) } }
                     return event
                 }
             }
