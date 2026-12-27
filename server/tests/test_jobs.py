@@ -214,7 +214,10 @@ async def test_a_job_knows_only_the_actions_from_before_it_or_its_own(path, ledg
 		ticket = direct.begin(pitch, 'r', 1, 'claude', 'Hm', MAC)
 		with rig.store.transaction() as conn:
 			actions.insert_action(conn, pitch, 1, actions.Proposal('ledger', {}, 'LATER'), time.time() + 5)
+		asked = []
+		rig.store._conn.set_trace_callback(lambda sql: asked.append(sql) if 'job_id, created_at FROM actions' in sql else None)
 		await rig.reaches(rig.delegate(pitch, turn=ticket.turn_id), 'completed')
+		assert asked == []  # not one more question per action
 		note = rig.providers['claude'].turns[0].note
 		assert 'EARLIER' in note and 'LATER' not in note
 

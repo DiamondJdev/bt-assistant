@@ -76,7 +76,7 @@ def load_action(conn: sqlite3.Connection, action_id: str) -> dict[str, Any] | No
 
 def _with_detail(action: dict[str, Any]) -> dict[str, Any]:
 	"""Without its arguments. `detail` is what the summary can't say, for whoever has to read it before a decision."""
-	shown = {name: value for name, value in action.items() if name not in ("arguments", "opens")}
+	shown = {name: value for name, value in action.items() if name not in ("arguments", "opens", "asked_by", "asked_at")}
 	text = _DETAILS.get(action["kind"])
 	return shown | {"detail": text(json.loads(action["arguments"])) if text else None}
 
@@ -101,6 +101,7 @@ def linked(
 	"""
 	cursor = conn.execute(
 		"""SELECT a.id, a.kind, a.summary, a.state, a.outcome, a.arguments, a.pitch_id = ?1 AND a.position = 0 AS opens,
+			a.job_id AS asked_by, a.created_at AS asked_at,
 			COALESCE(l.branch_id, CASE WHEN a.pitch_id = ?1 THEN a.branch_id ELSE j.branch_id END) AS branch_id
 			FROM actions a LEFT JOIN jobs j ON j.id = a.job_id
 			LEFT JOIN action_links l ON l.action_id = a.id AND l.session_id = ?1
