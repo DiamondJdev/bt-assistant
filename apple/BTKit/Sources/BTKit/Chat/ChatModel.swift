@@ -779,7 +779,8 @@ public final class ChatModel {
         }
         guard isShown(active.sessionID, active.branchID) else { return }
         #if BT_DIAGNOSTICS
-        if streamingText?.isEmpty ?? true, !active.text.isEmpty, let diagnosticTurnID {
+        // The recorder keeps the first time and counts the rest. Text only grows.
+        if active.text.utf8.count > streamingText?.utf8.count ?? 0, let diagnosticTurnID {
             DiagnosticsRecorder.shared.event(.firstText, turnID: diagnosticTurnID)
         }
         #endif

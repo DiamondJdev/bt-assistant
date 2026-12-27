@@ -147,6 +147,16 @@ import Testing
     }
 
     #if BT_DIAGNOSTICS
+    @Test func diagnosticsCountEveryUpdateOfTheText() async throws {
+        let chat = try await connected()
+        chat.enableDiagnostics()
+        chat.modules = [LongModule()]
+        chat.draft = "Hi"
+        await chat.send()
+        let turn = try #require(DiagnosticsRecorder.shared.snapshot().turns.last { $0.contextChars == LongModule.length })
+        #expect(turn.chunks == 2 && turn.firstTextMs != nil)
+    }
+
     /// Its length tells this turn from other tests' in the shared recorder.
     private struct LongModule: ToolModule {
         static let length = 1237
