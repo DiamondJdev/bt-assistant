@@ -142,7 +142,7 @@ def health() -> dict[str, str]:
 @app.get("/ready", response_model=None)
 async def ready() -> dict | JSONResponse:
 	try:
-		await asyncio.to_thread(store.list_sessions)
+		await asyncio.to_thread(store.check)
 		key = CONFIG.active_provider
 		# Ollama is checked live, as before; Claude's check spawns a CLI, so it is cached.
 		current = await (ollama_status() if key == "ollama" else STATUS.get(key))

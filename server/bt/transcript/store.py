@@ -235,6 +235,11 @@ class TranscriptStore:
 		with self._lock:
 			self._conn.close()
 
+	def check(self) -> None:
+		"""Raises if the database can't be read."""
+		with self._lock:
+			self._conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+
 	# One atomic write: everything commits together or not at all. Listeners hear about it if the feed moved.
 	@contextmanager
 	def transaction(self) -> Iterator[sqlite3.Connection]:

@@ -1,5 +1,6 @@
 import asyncio
 import os
+import sqlite3
 from dataclasses import replace
 
 import httpx
@@ -114,6 +115,18 @@ def test_claude_readiness_reports_the_provider_without_contacting_ollama(client,
     assert body['providers'][0]['key'] == 'claude'
 
 
+def test_readiness_checks_the_database_without_reading_the_chats(client, monkeypatch):
+    _claude_mode(monkeypatch, FAKE_CLAUDE)
+    asked = []
+    gateway.store._conn.set_trace_callback(asked.append)
+    assert client.get('/ready').status_code == 200
+    assert asked and not any('sessions' in sql for sql in asked)
+    gateway.store._conn.set_trace_callback(None)
+    gateway.store.close()
+    assert client.get('/ready').json()['reason'] == 'Server check failed'
+    gateway.store = TranscriptStore(':memory:')  # for the client to close
+
+
 def test_signed_out_claude_is_still_ready(client, monkeypatch):
     _claude_mode(monkeypatch, FAKE_CLAUDE)
     monkeypatch.setenv('FAKE_CLAUDE_AUTH', '{"loggedIn": false}')
@@ -157,6 +170,35 @@ def test_memories_lists_the_index_without_bodies(client, monkeypatch, tmp_path):
     assert entry['type'] == 'user'
     assert entry['updated']
     assert 'body' not in entry
+
+
+def test_memories_that_cannot_be_read_say_so(client, monkeypatch):
+    class Locked:
+        def index(self):
+            raise PermissionError('no')
+    monkeypatch.setattr(gateway, 'get_memory', Locked)
+    response = client.get('/memories')
+    assert (response.status_code, response.json()['detail']) == (503, "BT can't read its memory folder.")
+
+
+def test_one_failure_while_stopping_leaves_nothing_else_open(monkeypatch):
+    closed = []
+
+    async def fail():
+        raise RuntimeError('would not close')
+
+    async def app_server():
+        closed.append('codex')
+    db = TranscriptStore(':memory:')
+    monkeypatch.setattr(gateway, 'store', db)
+    monkeypatch.setattr(SESSIONS, 'close_all', fail)
+    monkeypatch.setattr(gateway.codex_rpc.APP_SERVER, 'close', app_server)
+    with pytest.raises(RuntimeError, match='would not close'):
+        with TestClient(gateway.app):
+            pass
+    assert closed == ['codex']
+    with pytest.raises(sqlite3.ProgrammingError):  # closed too
+        db.list_sessions()
 
 
 def test_startup_rejects_voice_without_local(monkeypatch):
