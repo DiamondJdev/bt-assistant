@@ -206,7 +206,7 @@ async def load_skill(ctx: ToolContext, name: str = "", file: str = "") -> str:
 	shown = [s for s in ctx.skills.scan().skills if ctx.surface in s.surfaces]
 	if not name:
 		return "Available skills. " + " ".join(s.line for s in shown) if shown else "There are no skills."
-	skill = ctx.skills.get(name)
+	skill = next((s for s in shown if s.name == name), None)
 	if skill is None:
 		return ToolFailure(f"There is no skill named {name}. Available skills: {', '.join(s.name for s in shown) or 'none'}.")
 
