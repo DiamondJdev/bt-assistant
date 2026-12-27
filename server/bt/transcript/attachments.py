@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import sqlite3
 import tempfile
@@ -177,13 +178,11 @@ def claim(conn: sqlite3.Connection, profile_id: str, session_id: str, turn_id: s
 def of_turns(conn: sqlite3.Connection, turn_ids: Iterable[str]) -> dict[str, tuple[dict[str, Any], ...]]:
 	"""Each turn's files in the order they were attached. Turns without any are left out."""
 	found: dict[str, tuple[dict[str, Any], ...]] = {}
-	for turn_id in turn_ids:
-		rows = _rows(
-			conn, f"""SELECT {_COLUMNS} FROM turn_attachments l JOIN attachments a ON a.id = l.attachment_id
-				WHERE l.turn_id = ? ORDER BY l.position""", turn_id,
-		)
-		if rows:
-			found = {**found, turn_id: tuple(rows)}
+	for turn_id, *file in conn.execute(
+		f"""SELECT l.turn_id, {_COLUMNS} FROM turn_attachments l JOIN attachments a ON a.id = l.attachment_id
+			WHERE l.turn_id IN (SELECT value FROM json_each(?)) ORDER BY l.position""", (json.dumps(list(turn_ids)),),
+	):
+		found[turn_id] = (*found.get(turn_id, ()), dict(zip(_SHOWN, file)))
 	return found
 
 

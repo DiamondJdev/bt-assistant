@@ -360,3 +360,19 @@ def test_status_gives_a_profile_its_own_sessions_only(client, store, direct):
     direct.finish(ticket.turn_id, ticket.revision, 'completed', 'Seen', 'native-1')
     assert direct.status(MAC, session_id=ticket.session_id).resume_refs == {'claude': 'native-1'}
     assert direct.status('other-mac', session_id=ticket.session_id).resume_refs == {}
+
+
+def test_reading_a_conversation_asks_for_its_files_once(client, store, direct):
+    session = ''
+    for n in range(3):
+        ticket = begin(direct, [uploaded(client, b'%d' % n), uploaded(client, b'%d!' % n)], session=session, request=f'r{n}', revision=2 * n)
+        session = ticket.session_id
+        finish(direct, ticket)
+    asked = []
+    store._conn.set_trace_callback(lambda sql: asked.append(sql) if 'turn_attachments' in sql else None)
+    turns = store.history(session)
+    assert len(asked) == 1
+    assert [[a['size'] for a in t.attachments] for t in turns if t.role == 'user'] == [[1, 2]] * 3
+    asked.clear()
+    ticket = begin(direct, [], session=session, request='last', revision=6)
+    assert len(asked) == 1 and [len(m.get('attachments', ())) for m in ticket.history] == [2, 0, 2, 0, 2, 0, 0]
