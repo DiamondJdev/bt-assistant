@@ -168,8 +168,8 @@ struct ChatModelTests {
         try await waitUntil { factory.made.count == 1 }
         await model.select("s2")
         factory.sends = .work
-        model.draft = "Two"
-        await model.send()
+        // Not through the box: "One" may already be back in it.
+        await model.send("Two")
         await sending.value
         #expect(model.isSending && model.errorMessage == nil && !factory.made[1].isClosed)
         #expect(model.turns.last?.text == "Two" && model.draft == "One")
