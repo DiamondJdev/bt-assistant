@@ -157,7 +157,7 @@ enum CalFormat {
     /// "APPLE · CLASS"
     static func sourceLabel(_ event: CalendarEvent) -> String {
         let kind: String = switch event.kind {
-        case .classSession: "Class"
+        case .classSession: CalWeekKind.classify(event) == .classSession ? "Class" : "Event"
         case .work: "Work"
         case .focusLogged: "Logged"
         case .studyPlanned: "Study"

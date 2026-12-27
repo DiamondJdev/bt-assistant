@@ -73,10 +73,13 @@ struct FocusSummary {
             : "Break at \(time(now.addingTimeInterval(Double(session.remainingSeconds))))"
     }
 
+    /// EventKit events have the class kind unless they're BT's or work, so the kind alone doesn't tell.
+    private var isNextClass: Bool { next.map { CalWeekKind.classify($0) == .classSession } ?? false }
+
     /// "Class at 1:30"
     var nextEventLabel: String {
         guard let next else { return noEventLabel }
-        let name = next.kind == .classSession ? "Class" : (nextShortTitle ?? next.title)
+        let name = isNextClass ? "Class" : (nextShortTitle ?? next.title)
         return "\(name) at \(time(next.start))"
     }
 
@@ -117,7 +120,7 @@ struct FocusSummary {
         switch (isBreak, leave) {
         case let (false, leave?): return ("At the break I’ll fade the music and", "remind you to leave by \(leave).")
         case (false, nil): return ("At the break I’ll fade the music.", "Nothing else is on today.")
-        case let (true, leave?): return ("Music is paused for your break.", "Leave for class by \(leave).")
+        case let (true, leave?): return ("Music is paused for your break.", "Leave \(isNextClass ? "for class " : "")by \(leave).")
         case (true, nil): return ("Music is paused for your break.", "Stand up and stretch.")
         }
     }

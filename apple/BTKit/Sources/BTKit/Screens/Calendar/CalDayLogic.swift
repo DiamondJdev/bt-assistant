@@ -152,7 +152,9 @@ struct CalHoursBreakdown: Equatable {
         for e in events where e.kind != .deadline && e.kind != .focusLogged {
             let h = max(0, min(e.end, hi).timeIntervalSince(max(e.start, lo))) / 3600
             switch e.kind {
-            case .classSession: classHours += h
+            case .classSession:
+                // EventKit gives this kind to everything that isn't BT's or work.
+                if CalWeekKind.classify(e) == .classSession { classHours += h } else { otherHours += h }
             case .studyPlanned, .btDraft, .focusLogged: focusHours += h
             case .work: otherHours += h
             case .deadline: break
