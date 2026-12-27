@@ -79,6 +79,13 @@ enum CalDates {
         return (0..<count).map { cal.date(byAdding: .day, value: $0, to: gridStart)! }
     }
 
+    /// What is on `day`, in order. An event past midnight is on both days, but something due is due once.
+    static func events(on day: Date, in events: [CalendarEvent], _ cal: Calendar) -> [CalendarEvent] {
+        CalWeekLayout.events(on: day, in: events, calendar: cal)
+            .filter { $0.kind != .deadline || cal.isDate($0.start, inSameDayAs: day) }
+            .sorted { $0.start < $1.start }
+    }
+
     /// Moves the shown date by one period of the mode.
     static func step(_ date: Date, mode: CalendarMode, by n: Int, _ cal: Calendar) -> Date {
         switch mode {

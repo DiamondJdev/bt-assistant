@@ -32,8 +32,8 @@ struct CalDayDraft: Equatable {
         text = text.trimmingCharacters(in: .whitespaces)
         let title = text.isEmpty ? "Study block" : text.prefix(1).uppercased() + text.dropFirst()
 
-        let dayEvents = events.filter { cal.isDate($0.start, inSameDayAs: day) && $0.kind != .deadline && $0.kind != .focusLogged }
-        let after = anchor.flatMap { a in dayEvents.sorted { $0.start < $1.start }.first { words($0.title).isSuperset(of: words(a)) } }
+        let dayEvents = CalDates.events(on: day, in: events, cal).filter { $0.kind != .deadline && $0.kind != .focusLogged }
+        let after = anchor.flatMap { a in dayEvents.first { words($0.title).isSuperset(of: words(a)) } }
         let start: Date
         let why: String
         if let after {
@@ -94,7 +94,7 @@ enum CalDayRow: Identifiable, Equatable {
     /// Timed events in order, the NOW band at the current time (today only),
     /// the open gap from the last block to bed, and deadlines.
     static func rows(day: Date, now: Date, events: [CalendarEvent], cal: Calendar) -> [CalDayRow] {
-        let dayEvents = events.filter { cal.isDate($0.start, inSameDayAs: day) }.sorted { $0.start < $1.start }
+        let dayEvents = CalDates.events(on: day, in: events, cal)
         var timed: [(Date, CalDayRow)] = dayEvents.map { e in
             (e.start, e.kind == .deadline ? .due(e) : .event(e, isPast: e.end <= now))
         }

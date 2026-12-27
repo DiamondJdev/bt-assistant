@@ -22,7 +22,7 @@ struct CalMonthGrid: View {
                 ForEach(0..<rows, id: \.self) { r in
                     HStack(spacing: 0) {
                         ForEach(days[(r * 7)..<(r * 7 + 7)], id: \.self) { day in
-                            CalMonthCell(store: store, day: day, events: visible.filter { cal.isDate($0.start, inSameDayAs: day) },
+                            CalMonthCell(store: store, day: day, events: CalDates.events(on: day, in: visible, cal),
                                          allDay: store.allDayEvents(on: day))
                         }
                     }

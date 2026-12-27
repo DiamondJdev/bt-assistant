@@ -245,6 +245,22 @@ struct CalendarScreenTests {
         #expect(isPast)
     }
 
+    @Test func aShiftPastMidnightIsOnBothDays() {
+        let store = makeStore()
+        store.events = [
+            CalendarEvent(id: "shift", title: "Shift", start: Self.at(24, 22), end: Self.at(25, 9), kind: .work, source: .google),
+            // Due once, on the day it starts.
+            CalendarEvent(id: "due", title: "Essay", start: Self.at(24, 23, 59), end: Self.at(25, 0, 29), kind: .deadline, source: .blackboard),
+        ]
+        #expect(store.events(on: Self.at(24, 12)).map(\.id) == ["shift", "due"])
+        #expect(store.events(on: Self.at(25, 12)).map(\.id) == ["shift"])
+        #expect(store.events(on: Self.at(26, 12)).isEmpty)
+        let sunday = CalDayRow.rows(day: Self.at(25, 12), now: Self.thursday, events: store.events, cal: Self.cal)
+        #expect(sunday.first?.id == "shift")
+        let draft = CalDayDraft.parse("1h reading", day: Self.at(25, 12), now: Self.thursday, events: store.events, cal: Self.cal)
+        #expect(draft.start == Self.at(25, 9))
+    }
+
     // MARK: Month
 
     @Test func loadBarIsBookedShareOfTheDay() {

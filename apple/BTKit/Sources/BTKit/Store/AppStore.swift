@@ -351,7 +351,7 @@ public final class AppStore {
     }
 
     public func events(on day: Date) -> [CalendarEvent] {
-        events.filter { calendar.isDate($0.start, inSameDayAs: day) }.sorted { $0.start < $1.start }
+        CalDates.events(on: day, in: events, calendar)
     }
 
     /// All-day events covering any part of `day`, multi-day ones on each day they span.
