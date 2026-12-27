@@ -146,8 +146,8 @@ class SessionManager:
 			await asyncio.to_thread((store or get_store()).set_native_ref, session_id, live.provider, None)
 
 	async def close_all(self) -> None:
-		for sid in list(self._live):
-			await self.discard(sid, forget_ref=False)
+		# At once: each can take seconds, and the server has only so long to stop.
+		await asyncio.gather(*(self.discard(sid, forget_ref=False) for sid in list(self._live)))
 		await asyncio.gather(*self._closing.values(), return_exceptions=True)
 
 

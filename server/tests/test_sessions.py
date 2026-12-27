@@ -7,6 +7,7 @@ import pytest
 from bt.llm import sessions
 from bt.llm.provider import Conversation, Failure, TextDelta, ToolItem, TurnEnd, TurnFailed, TurnIO
 from bt.llm.sessions import SessionManager
+from bt.llm.tokens import TOKENS
 from bt.llm.turns import answer_turn
 from bt.transcript.store import TranscriptStore
 from fakes.provider import FakeProvider
@@ -922,3 +923,31 @@ async def test_a_session_from_before_an_edit_reached_its_file_is_not_used_again(
     assert provider.opened == [None, None]  # opened after the write, so it stays
     assert db.native_ref(sid, 'claude') == 'ref-2'
     await manager.close_all()
+
+
+@pytest.mark.parametrize('ref', [None, 'gone'])
+@sync
+async def test_a_replacement_that_cannot_open_ends_the_chats_token(monkeypatch, db, ref):
+    provider, manager = _install(monkeypatch, _reply('One'))
+    sid = db.new_session()
+    await _ask(db, sid, 'a')
+    token = TOKENS.issue(sid)
+    db.set_native_ref(sid, 'claude', ref)
+
+    async def broken(conv, resume_ref):
+        raise OSError('no CLI')
+    monkeypatch.setattr(provider, 'open_session', broken)
+    with pytest.raises(OSError):  # another toolset needs a new session
+        await manager.acquire(Conversation(sid, None, ({'type': 'function', 'function': {'name': 'other'}},)), 'claude', store=db)
+    assert provider.sessions[0].closed and TOKENS.resolve(token) is None
+
+
+@sync
+async def test_stopping_closes_every_session_at_once(monkeypatch, db):
+    provider, manager = _install(monkeypatch, _reply('One'), _reply('Two'))
+    for _ in range(2):
+        await _ask(db, db.new_session(), 'a')
+    both = asyncio.Barrier(2)
+    for session in provider.sessions:
+        monkeypatch.setattr(session, 'close', both.wait)
+    await asyncio.wait_for(manager.close_all(), 1)
