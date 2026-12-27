@@ -15,7 +15,8 @@ final class PomodoroClock {
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 pomodoro.tick()
-                self?.now = Date()
+                // While nothing runs, the label only changes with the timer's own state.
+                if pomodoro.state.isRunning { self?.now = Date() }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
