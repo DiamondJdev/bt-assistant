@@ -11,6 +11,8 @@ struct CalDayDraft: Equatable {
     var focusPlan: String
     var focusText: String
     var why: String
+    /// False when the day has no room for it, so `start` is only somewhere to edit from.
+    var fits = true
 
     /// The mockup's simple parse: a leading duration ("1h", "45m"), the title, and an optional
     /// "after <event>" anchor that starts 15 min after that event on `day` ends.
@@ -36,19 +38,21 @@ struct CalDayDraft: Equatable {
         let after = anchor.flatMap { a in dayEvents.first { words($0.title).isSuperset(of: words(a)) } }
         let start: Date
         let why: String
+        var fits = true
         if let after {
             start = after.end.addingTimeInterval(bufferMinutes * 60)
             why = "15 min buffer after \(anchor ?? after.title)"
         } else {
-            start = firstOpening(day: day, now: now, events: dayEvents, minutes: minutes, cal: cal)
-            why = "First open time that day"
+            let opening = firstOpening(day: day, now: now, events: dayEvents, minutes: minutes, cal: cal)
+            (start, fits) = (opening.start, opening.isOpen)
+            why = fits ? "First open time that day" : "No open time that day"
         }
         let sessions = max(1, Int(minutes / 30))
         return CalDayDraft(
             title: title, start: start, end: start.addingTimeInterval(minutes * 60),
             focusPlan: "\(sessions)×25",
             focusText: sessions == 1 ? "1 × 25" : "\(sessions) × 25 with a 5 min break",
-            why: why
+            why: why, fits: fits
         )
     }
 
@@ -56,8 +60,8 @@ struct CalDayDraft: Equatable {
         Set(s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
     }
 
-    /// Earliest quarter hour from 8 AM (or now) with `minutes` free before 11 PM.
-    private static func firstOpening(day: Date, now: Date, events: [CalendarEvent], minutes: Double, cal: Calendar) -> Date {
+    /// Earliest quarter hour from 8 AM (or now) with `minutes` free before 11 PM. Not open when there is none.
+    private static func firstOpening(day: Date, now: Date, events: [CalendarEvent], minutes: Double, cal: Calendar) -> (start: Date, isOpen: Bool) {
         let open = cal.date(bySettingHour: 8, minute: 0, second: 0, of: day)!
         let earliest = cal.isDate(day, inSameDayAs: now) ? max(open, now) : open
         var t = earliest
@@ -66,10 +70,10 @@ struct CalDayDraft: Equatable {
         let bed = cal.date(bySettingHour: 23, minute: 0, second: 0, of: day)!
         while t.addingTimeInterval(minutes * 60) <= bed {
             let end = t.addingTimeInterval(minutes * 60)
-            guard let clash = events.first(where: { $0.start < end && $0.end > t }) else { return t }
+            guard let clash = events.first(where: { $0.start < end && $0.end > t }) else { return (t, true) }
             t = clash.end
         }
-        return earliest
+        return (earliest, false)
     }
 }
 

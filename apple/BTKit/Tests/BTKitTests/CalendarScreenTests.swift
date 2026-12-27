@@ -202,6 +202,15 @@ struct CalendarScreenTests {
         #expect(CalDayDraft.parse("  ", day: Self.thursday, now: Self.thursday, events: [], cal: Self.cal).title == "Study block")
     }
 
+    @Test func aFullDayHasNoOpenTime() {
+        let day = Self.at(23, 12)
+        let busy = [CalendarEvent(title: "Conference", start: Self.at(23, 8), end: Self.at(23, 23), kind: .work, source: .google)]
+        let full = CalDayDraft.parse("1h reading", day: day, now: Self.thursday, events: busy, cal: Self.cal)
+        #expect(!full.fits && full.why == "No open time that day")
+        let free = CalDayDraft.parse("1h reading", day: day, now: Self.thursday, events: [], cal: Self.cal)
+        #expect(free.fits && free.why == "First open time that day")
+    }
+
     @Test func addingTheDraftUpdatesHoursAndDueSoon() {
         let store = makeStore()
         let before = CalHoursBreakdown(day: Self.thursday, events: store.events(on: Self.thursday), cal: Self.cal)
