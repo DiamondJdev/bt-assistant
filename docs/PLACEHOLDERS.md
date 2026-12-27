@@ -51,7 +51,7 @@ Chat in BT Dev shows no sample data. These parts wait for something else:
 - The conversation list is one list, latest first. Conversations don't record a project, so there is nothing to group them by.
 - New project is shown but turned off.
 - Temporary chat works with Claude Code 2.1.352 and 2.1.358 only. Other versions and Codex show why they can't be used; see the [audit](research/mac-11/temporary-chat-audit.md).
-- Spoken replies and results of jobs on Firefly don't list the steps BT took.
+- Replies spoken through the old browser voice don't list the steps BT took. That voice needs a local model and runs nowhere today.
 
 ## Mac 11 Inbox
 

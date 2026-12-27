@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 	result_turn_id TEXT REFERENCES turns(id),
 	steps INTEGER NOT NULL DEFAULT 0,
 	last_tool TEXT,
+	step_log TEXT NOT NULL DEFAULT '[]',  -- each step as JSON: its tool, whether it worked, the action it asked for
 	revision INTEGER NOT NULL,
 	created_at REAL NOT NULL,
 	updated_at REAL NOT NULL

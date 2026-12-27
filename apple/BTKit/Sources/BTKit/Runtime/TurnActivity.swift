@@ -12,13 +12,15 @@ public enum ActivityStep: Equatable, Sendable {
     case file(id: String, kind: String, worked: Bool?)
     /// The owner said no.
     case refused(kind: String)
+    /// A job's change that may or may not have happened.
+    case unconfirmed(String)
     /// The provider shortened its own copy of the conversation.
     case compacted
 
-    /// A tool failed, or BT wasn't allowed to use one.
+    /// A tool failed or may have, or BT wasn't allowed to use one.
     var isProblem: Bool {
         switch self {
-        case .tool(_, _, false?), .file(_, _, false?), .declined: true
+        case .tool(_, _, false?), .file(_, _, false?), .declined, .unconfirmed: true
         default: false
         }
     }

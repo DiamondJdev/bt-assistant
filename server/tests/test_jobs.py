@@ -483,6 +483,7 @@ async def test_a_changed_source_needs_a_new_yes_for_the_same_job(path, ledger):
 		rig.decide('approve', again.id)
 		await rig.reaches(job, 'completed')
 		assert ledger.effects == [again.id]
+		assert steps(rig, job) == [('tool', 'ledger', True)]  # the one it was asked again as
 
 
 def test_a_jobs_tools_do_not_depend_on_the_agents_token(monkeypatch):
@@ -568,6 +569,160 @@ def test_cancelling_names_the_revision_and_needs_a_job_that_is_not_over(path, le
 	with pytest.raises(DirectError):
 		rig.command('cancel_job', {'job_id': 'gone', 'revision': 1})
 	rig.store.close()
+
+
+# -- the steps under its result --
+
+
+def steps(rig, job):
+	"""What the result lists, as the app will read it."""
+	turns = rig.store.history(rig.job(job)['session_id'])
+	[result] = [t for t in turns if t.id == rig.job(job)['result_turn_id']]
+	return [(s['kind'], s['name'], s['worked']) for s in result.steps]
+
+
+SEARCH, LEDGER = ('memory_search', {'query': 'x'}), ('ledger', {'n': 'a'})
+SEARCHED = ('tool', 'memory_search', True)
+
+
+@pytest.mark.parametrize('verdict, step', [('approve', ('tool', 'ledger', True)), ('decline', ('refused', 'ledger', None))])
+@sync
+async def test_a_result_lists_every_attempts_steps_and_what_became_of_each_change(path, ledger, verdict, step):
+	async with Rig(path, ledger) as rig:
+		# A forgetful model asks again, which is no new step.
+		script(rig, calls(rig, SEARCH, LEDGER), calls(rig, LEDGER, ('bt_conversation_read', {'at': 'x', 'count': 1})))
+		job = rig.delegate(rig.chat('Hi'))
+		await rig.reaches(job, 'paused')
+		rig.decide(verdict, rig.actions('proposed')[0].id)
+		await rig.reaches(job, 'completed')
+		assert steps(rig, job) == [SEARCHED, step, ('tool', 'bt_conversation_read', False)]
+		assert rig.job(job)['steps'] == 3  # the count a running job shows
+
+
+@sync
+async def test_a_change_that_could_not_be_made_says_so(path, ledger):
+	async with Rig(path, ledger) as rig:
+		script(rig, calls(rig, LEDGER), reply('Could not.'))
+		job = rig.delegate(rig.chat('Hi'))
+		await rig.reaches(job, 'paused')
+		ledger.refusal = 'The ledger is turned off.'
+		rig.decide('approve', rig.actions('proposed')[0].id)
+		await rig.reaches(job, 'completed')
+		assert steps(rig, job) == [('tool', 'ledger', False)]
+
+
+@pytest.mark.parametrize('codex_fails', [True, False])
+@sync
+async def test_steps_from_a_provider_that_failed_stay(path, ledger, codex_fails):
+	async with Rig(path, ledger) as rig:
+		def searches(key, end):
+			async def play(turn, io):
+				await rig.tools(key)['memory_search'].run({'query': 'x'})
+				yield TextDelta('m', 0, 'Some.')
+				yield end
+			return play
+		crash = TurnEnd('failed', Failure('crashed', 'x', True))
+		script(rig, searches('claude', crash))
+		script(rig, searches('codex', crash if codex_fails else TurnEnd('completed')), key='codex')
+		job = rig.delegate(rig.chat('Hi'))
+		await rig.reaches(job, 'failed' if codex_fails else 'completed')
+		assert steps(rig, job) == [SEARCHED, SEARCHED]
+
+
+def test_steps_outlive_a_restart_and_an_unfinished_one_claims_nothing(path, ledger, monkeypatch):
+	async def stuck(ctx, **args):
+		await asyncio.Event().wait()
+	spec = ToolSpec('stuck', 'Waits.', {}, (), stuck, None, 60.0)
+	monkeypatch.setitem(registry._REGISTRY, 'stuck', spec)
+
+	async def dies(rig):
+		rig.approvals.start()
+		rig.runner.start()
+		script(rig, calls(rig, SEARCH, ('stuck', {})))
+		job = rig.delegate(rig.chat('Hi'))
+		await rig.until(lambda: rig.job(job)['last_tool'] == 'stuck')
+		return job
+	job = _last_process(path, ledger, dies)
+
+	@sync
+	async def restarted():
+		async with Rig(path, ledger, claude=[reply('Done.')]) as rig:
+			await rig.reaches(job, 'completed')
+			assert steps(rig, job) == [SEARCHED, ('tool', 'stuck', None)]
+	restarted()
+
+
+def test_a_cancelled_job_lists_a_change_nobody_can_confirm(path, ledger):
+	job, _ = _dies_in_the_effect(path, ledger)
+
+	@sync
+	async def restarted():
+		async with Rig(path, ledger, operation=ledger.operation(lookup=None)) as rig:
+			await rig.reaches(job, 'needs_review')
+			rig.cancel(job)
+			await rig.reaches(job, 'cancelled')
+			assert steps(rig, job) == [('unconfirmed', 'ledger', None)]
+	restarted()
+
+
+@sync
+async def test_a_change_whose_record_is_gone_is_not_called_done(path, ledger):
+	async with Rig(path, ledger) as rig:
+		script(rig, calls(rig, LEDGER), reply('Done.'))
+		sid = rig.chat('Hi')
+		job = rig.delegate(sid)
+		await rig.reaches(job, 'paused')
+		with rig.store.conversation(sid):  # the result waits for this to end
+			rig.decide('decline', rig.actions('proposed')[0].id)
+			await rig.reaches(job, 'completed')
+			with rig.store.transaction() as conn:
+				conn.execute('DELETE FROM actions WHERE job_id = ?', (job,))
+		rig.runner.kick()
+		await rig.until(lambda: rig.job(job)['result_turn_id'])
+		assert steps(rig, job) == [('unconfirmed', 'ledger', None)]
+
+
+@sync
+async def test_a_change_still_running_when_the_result_arrives_is_not_called_failed(path, ledger):
+	async with Rig(path, ledger) as rig:
+		tries, gate = [], asyncio.Event()
+
+		async def flaky(action):
+			tries.append(action.id)
+			if len(tries) == 1:
+				raise NotDone('Full.')
+			await gate.wait()
+			return await ledger.run(action)
+		rig.approvals.actions._find_for_job = lambda kind: ledger.operation(run=flaky)
+		script(rig, calls(rig, LEDGER), reply('Could not.'))
+		sid = rig.chat('Hi')
+		job = rig.delegate(sid)
+		await rig.reaches(job, 'paused')
+		with rig.store.conversation(sid):  # the result waits for this to end
+			rig.decide('approve', rig.actions('proposed')[0].id)
+			await rig.reaches(job, 'completed')
+			rig.decide('approve', rig.actions('failed')[0].id)
+			await rig.until(lambda: rig.actions('running'))
+		rig.runner.kick()
+		await rig.until(lambda: rig.job(job)['result_turn_id'])
+		assert steps(rig, job) == [('unconfirmed', 'ledger', None)]
+		gate.set()
+		await rig.until(lambda: rig.actions('succeeded'))
+
+
+def test_a_job_from_before_steps_still_finishes(path, ledger):
+	rig = Rig(path, ledger)
+	job = rig.delegate(rig.chat('Hi'))
+	rig.store._conn.execute('ALTER TABLE jobs DROP COLUMN step_log')
+	rig.store._conn.commit()
+	rig.store.close()
+
+	@sync
+	async def updated():
+		async with Rig(path, ledger, claude=[reply('Done.')]) as rig:
+			await rig.reaches(job, 'completed')
+			assert steps(rig, job) == []
+	updated()
 
 
 # -- what a job waits for --

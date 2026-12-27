@@ -54,7 +54,7 @@ Before this step, the list of what BT did under a reply lasted only until the ap
 
 The owner decided that a saved thinking step says only that BT thought, without the summary's text, because a summary can quote a file or command. The text shows until the app restarts.
 
-Steps describe a reply and don't decide whether it's saved. A repeated `finish` with different steps gets the same receipt, and the first steps stay. The server keeps a kind it doesn't know, and the app leaves it out of the list. Only completed replies have steps.
+Steps describe a reply and don't decide whether it's saved. A repeated `finish` with different steps gets the same receipt, and the first steps stay. The server keeps a kind it doesn't know, and the app leaves it out of the list. Only completed replies have steps, and the results of Firefly jobs, also failed and cancelled ones.
 
 - [x] Add steps to the `finish` frame and store them with the reply. Keep each step's kind, tool name and result, and leave out arguments, file contents and command text.
 - [x] Store the same for replies that run on the server. BT's tools now tell the provider when they fail; before, a failure looked like any other answer.

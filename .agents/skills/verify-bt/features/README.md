@@ -27,5 +27,5 @@ One file per part of BT Dev that the owner uses. Read this page, then the file f
 ## Not covered
 
 - Calendar with events. macOS asks for access again for each new copy, and only the owner can answer. Ask them to click Allow when a change needs it. Without it you can check only the "Calendar isn't connected" states.
-- Turns through Codex, voice, jobs sent to Firefly, the menu bar glance and notifications have no steps here yet.
+- Turns through Codex, voice, the menu bar glance and notifications have no steps here yet.
 - Focus still uses its old Sand Grid design. It has no steps here yet.

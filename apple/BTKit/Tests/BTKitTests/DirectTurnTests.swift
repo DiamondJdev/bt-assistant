@@ -889,7 +889,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         #expect(long?.count == 500 && long?.first?.name?.unicodeScalars.count == 128)
         let steps: [ActivityStep] = [
             .tool(id: "", name: "x", worked: nil), .tool(id: "", name: "x", worked: true), .declined("command"),
-            .file(id: "", kind: "edit", worked: false), .refused(kind: "command"), .compacted, .reasoning(item: "", text: ""),
+            .file(id: "", kind: "edit", worked: false), .refused(kind: "command"), .unconfirmed("x"), .compacted, .reasoning(item: "", text: ""),
         ]
         #expect(SavedStep.all(steps)?.compactMap(\.step) == steps)
     }

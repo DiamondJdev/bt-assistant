@@ -191,6 +191,7 @@ class TranscriptStore:
 		self._conn.executescript(SCHEMA + branches.SCHEMA + pitches.SCHEMA + job_table.SCHEMA + attachments.SCHEMA)
 		self._add_columns("turns", context="TEXT", steps="TEXT")
 		self._add_columns("actions", job_id="TEXT")
+		self._add_columns("jobs", step_log="TEXT NOT NULL DEFAULT '[]'")
 		self._migrate_providers()
 		self._migrate_branches()
 		changes.open_feed(self._conn)

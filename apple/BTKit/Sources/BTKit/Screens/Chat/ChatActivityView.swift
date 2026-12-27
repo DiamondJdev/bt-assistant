@@ -40,8 +40,10 @@ extension ChatText {
     static func activity(_ steps: [ActivityStep], isThinking: Bool) -> String {
         guard let last = steps.last else { return "" }
         if steps.count == 1 { return step(last, isRunning: isThinking) }
-        let failed = steps.count(where: \.isProblem)
+        let unsure = steps.count { if case .unconfirmed = $0 { true } else { false } }
+        let failed = steps.count(where: \.isProblem) - unsure
         return "\(isThinking ? step(last, isRunning: true) : "Worked on this") · \(steps.count) steps" + (failed > 0 ? ", \(failed) didn't work" : "")
+            + (unsure > 0 ? ", \(unsure) not confirmed" : "")
     }
 
     /// In the box while a question waits, because words sent then are its answer.
@@ -60,7 +62,8 @@ extension ChatText {
         case .file(_, let kind, nil) where isRunning: kind == "command" ? "Running a command…" : kind == "edit" ? "Changing a file…" : "Reading files…"
         case .file(_, let kind, false?): "\(file(kind)): didn't work"
         case .file(_, let kind, _): file(kind)
-        case .refused(let kind): "You didn't allow \(kind == "command" ? "a command" : kind == "edit" ? "a file change" : "it")"
+        case .refused(let kind): "You didn't allow \(asked(kind))"
+        case .unconfirmed(let name): "Tried \(asked(name)). BT can't tell whether it worked"
         case .compacted: "Shortened its copy of this conversation"
         }
     }
@@ -70,6 +73,16 @@ extension ChatText {
         case "command": "Ran a command"
         case "edit": "Changed a file"
         default: "Read files"
+        }
+    }
+
+    /// What the owner was asked to allow.
+    private static func asked(_ kind: String) -> String {
+        switch kind {
+        case "command": "a command"
+        case "edit": "a file change"
+        case LibraryTools.save: "saving a memory"
+        default: "it"
         }
     }
 
