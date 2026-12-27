@@ -86,7 +86,7 @@ A browser allows the microphone only over HTTPS or on `localhost`. Tailscale Ser
 - If the provider fails before it writes anything or uses a tool, the server sends the same message to the other one and tells you why. A failure after that is shown as an error.
 - After a usage limit or a sign-out, the conversation stays with the other provider until you switch back. The switch then reads "Codex (fell back from Claude)".
 - The other provider gets the messages it hasn't seen. If there are too many, it gets the newest ones and your first one, and it can read the rest with the `bt_conversation_read` tool.
-- After a server restart, each conversation continues in the same Claude session or Codex thread.
+- After a server restart, BT tries to continue each conversation in the same Claude session or Codex thread. If the provider no longer has it, BT starts a new one and gives it the messages from its own copy.
 
 BT Dev answers on the Mac and has its own rules: it never switches by itself. See [Chat turns on this Mac](MAC-RUNTIME.md#chat-turns-on-this-mac).
 
@@ -112,7 +112,7 @@ That folder is right when `BT_DB_PATH` is unset. BT keeps this sign-in in `codex
 
 The live server has no local model, so nobody uses this mode day to day. It is tested, but only with fakes.
 
-With `BT_LOCAL=1`, [Ollama](https://ollama.com/) answers everything and nothing leaves your machine. Install and start Ollama, then:
+With `BT_LOCAL=1`, the server sends every message to [Ollama](https://ollama.com/) instead of Claude or ChatGPT. Your messages stay on your machine as long as `BT_OLLAMA_URL` points at it, which is the default. BT Dev is separate: its chats run on the Mac through Claude or ChatGPT, whatever the server uses. Install and start Ollama, then:
 
 1. Get a model:
 

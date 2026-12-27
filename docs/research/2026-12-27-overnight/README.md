@@ -4,23 +4,27 @@ One night of work on the Mac app, the server and the docs. The goal was 50 fixed
 
 ## Speed
 
-`make bench` measures how long the Mac 11 window keeps the main thread busy. It runs the real window with a fake server, in an optimized build. These are medians of three rounds in milliseconds, for the old code (`6fff723`) and the new code (`ae47df8`):
+`make bench` measures how long the Mac 11 window keeps the main thread busy. It runs the real window with a fake server, in an optimized build. These are medians of five rounds in milliseconds:
 
 | Case | Before | After |
 | --- | --- | --- |
-| Open a chat with 200 messages | 450 | 51 |
-| Leave that chat for Home and come back | 642 | 106 |
-| Type a letter in it | 19.3 | 6.8 |
-| Receive a piece of a reply in it | 22.2 | 6.0 |
+| Open a chat with 200 messages | 454 | 52 |
+| Leave that chat for Home and come back | 642 | 108 |
+| Type a letter in it | 19.2 | 6.0 |
+| Receive a piece of a reply in it | 22.4 | 5.2 |
 | Receive a piece of a reply in a new chat | 5.3 | 2.4 |
-| One second passing in it | 12.5 | 0.2 |
-| Scroll up in it, per frame | 2.0 | 2.0 |
+| One second passing in it | 12.4 | 0.2 |
+| Scroll up in it, per frame | 2.6 | 2.5 |
 | One second passing on Home | 2.5 | 2.5 |
-| Jump through it, ten messages a step | 2.0 | 5.1 |
+| Scroll up through all 200 messages, in total | 212 | 838 |
 
-The target was set before the first change: at most half the time for every case at 5 ms or more, and no other case over 10% slower. The first part is met. The second is missed in one case, jumping through a long chat. A chat now opens with its newest 20 messages and draws older ones as the reader gets near, so that work moved from opening to jumping. At 5 ms a step it still fits in one frame of a 120 Hz display.
+"Before" is `6fff723`, the code on main plus the first benchmark. "After" is `cd2ac1a`. Both ran `ClientBenchmark.swift` from `cd2ac1a`, copied over the older one. To repeat it, do the same and run `make bench` in each checkout.
 
-The real app, in profile builds with the same 200-message chat, measured after the chat changes and before the later fixes:
+The target was set before the first change: at most half the time for every case at 5 ms or more, and no other case over 10% slower. Reading back through a whole long chat misses it. It costs four times as much as before, in about eight pauses of up to 0.1 seconds. A chat now opens with its newest 20 messages and draws twelve older ones each time the reader gets near, so that work moved from opening the chat to reading back. Opening and then reading all of it takes 890 ms, where it took 666.
+
+This case joined the benchmark late, after a review found that the case it replaced didn't reach the oldest messages. The replaced case is the "jump" in the decision log.
+
+The real app, in profile builds with the same 200-message chat, measured once after `6b5aa9d` and before the later fixes:
 
 | Measure | Before | After |
 | --- | --- | --- |
@@ -34,7 +38,7 @@ Launch is not twice as fast.
 
 ## Docs
 
-A reader who didn't write the docs answered 14 of 15 questions about BT from them. The notes on unclear wording and the wrong facts it found were mostly fixed. It had seen `AGENTS.md`, so the test wasn't fully cold. The README's quick start was run from a clean copy up to a real reply.
+A reader who didn't write the docs answered 14 of 15 questions about BT from them. It had seen `AGENTS.md`, so the test wasn't fully cold. Most of what it found unclear or wrong was fixed. A later review by another model found four more statements that said too much, and those were fixed too. The README's quick start was run from a clean copy up to a real reply.
 
 ## Left alone
 
@@ -45,7 +49,7 @@ A reader who didn't write the docs answered 14 of 15 questions about BT from the
 
 ## Fixes and improvements
 
-Each line is one commit, and some cover several faults. Lines marked † repair faults introduced earlier the same night.
+Each line is one commit, and some cover several faults. Lines marked † repair faults introduced earlier the same night. Without those 6, there are 76 fixes for faults that were on main, 25 commits that save work and 3 that remove or share code.
 
 ### Mac app: faults fixed
 
@@ -100,69 +104,74 @@ Each line is one commit, and some cover several faults. Lines marked † repair 
 49. Don't move a reader when a reply ends in a chat that was already open (`6d9c792`) †
 50. Keep late-evening events and gaps on the day shown, and count hidden all-day events (`340ad03`) †
 51. Stop make test from hanging in XCTest before the Swift tests start (`6bcf835`)
+52. Don't bring back a request that someone else answered meanwhile (`55885bb`) †
+53. Forget a temporary chat's parsed text when it closes (`fdbcb45`) †
+54. Scroll to an old message that search found (`48454b9`) †
 
 ### Mac app: less work done
 
-52. Add make bench, which measures the Mac 11 window's main-thread time (`6fff723`)
-53. Draw only the part of a chat that changed or is near (`b0dbac4`)
-54. Don't redraw everything that shows questions for each piece of a reply (`de53042`)
-55. Ask both providers for their models at the same time (`a774067`)
-56. Work out Inbox's pitches and jobs once per change of the feed (`3c0387a`)
-57. Read and write files on messages off the main actor (`d131c01`)
-58. Try strings first when reading JSON from the server (`5253c0d`)
-59. Look up the current coding session once per change (`aeef16e`)
-60. Work out a project's best hours once per draw in Code (`a30fecf`)
-61. Convert the BT screen's messages once per draw, not three times (`71c0e1b`)
-62. Decode album art once per track, not once a second (`0f19d9c`)
-63. Count Home's projects once per draw, not seven times (`f6b30f3`)
-64. Don't redraw the menu bar label every second while no timer runs (`403f70f`)
-65. Read album art from Music once per track, not on every pause (`6ccc3fd`)
+55. Add make bench, which measures the Mac 11 window's main-thread time (`6fff723`)
+56. Draw only the part of a chat that changed or is near (`b0dbac4`)
+57. Don't redraw everything that shows questions for each piece of a reply (`de53042`)
+58. Ask both providers for their models at the same time (`a774067`)
+59. Work out Inbox's pitches and jobs once per change of the feed (`3c0387a`)
+60. Read and write files on messages off the main actor (`d131c01`)
+61. Try strings first when reading JSON from the server (`5253c0d`)
+62. Look up the current coding session once per change (`aeef16e`)
+63. Work out a project's best hours once per draw in Code (`a30fecf`)
+64. Convert the BT screen's messages once per draw, not three times (`71c0e1b`)
+65. Decode album art once per track, not once a second (`0f19d9c`)
+66. Count Home's projects once per draw, not seven times (`f6b30f3`)
+67. Don't redraw the menu bar label every second while no timer runs (`403f70f`)
+68. Read album art from Music once per track, not on every pause (`6ccc3fd`)
+69. Draw older messages twelve at a time, for fewer pauses while reading back (`8af6520`)
 
 ### Mac app: code removed or shared
 
-66. Remove calendar code the app doesn't use (`e06977b`)
-67. Share the budget loop between the context and its omitted count (`0ae2276`)
-68. Remove the old Week sidebar, BT bar and layout nothing shows (`b568be0`)
+70. Remove calendar code the app doesn't use (`e06977b`)
+71. Share the budget loop between the context and its omitted count (`0ae2276`)
+72. Remove the old Week sidebar, BT bar and layout nothing shows (`b568be0`)
 
 ### Server and web client: faults fixed
 
-69. Keep the Codex app-server when an optional answer is late (`afe0d13`)
-70. Let go of a Codex job's provider when its attempt ends (`3c8cd8a`)
-71. A job from before a Codex sign-in no longer rejects it (`6cbc4fc`)
-72. Open memories by the name search gives, and link to their files (`9c9438b`)
-73. Refuse an outside agent's call that lacks a required argument (`4a618d5`)
-74. Keep tool arguments and answers out of the log (`f1bda58`)
-75. Voice can't open a skill that is for text chats only (`7e2cd53`)
-76. Report a memory that isn't there, or a job's incomplete call, as failed (`a9957c6`)
-77. Tell a Codex conversation that it runs on Codex (`772f93a`)
-78. A blank BT_DB_PATH no longer means a database that is thrown away (`8b2e84d`)
-79. Remove the half copy a killed backup leaves (`15b146b`)
-80. One failure while BT stops leaves nothing else open (`fc41426`)
-81. Say so when BT can't read its memory folder (`b749df5`)
-82. End a chat's token and grants when its new session can't open (`3aa4a66`)
-83. Give the pod time to close its database when it stops (`18d986c`)
-84. Keep sweeping old files when an upload finishes meanwhile (`0800623`)
-85. Say that another device is using voice, instead of reconnecting forever (`4f05eda`)
-86. Don't mix two conversations after quick clicks in the web client (`cc1c91f`)
-87. Keep the voice label on messages after a reload (`1052443`)
-88. The dev page lets go of voice when the microphone is refused (`8a6df21`)
-89. Make the provider switch smoke test run, and run Claude too (`6dbdca2`)
-90. Stop recording a Codex fixture when its turn fails (`1dcda90`)
-91. Report an output cap only for calls that have one (`54b6adf`)
-92. Count cached input in Claude's prompt size (`4b28466`)
-93. One rule BT can't read no longer turns off a folder's other Codex rules (`155a60a`)
-94. End a pending Codex sign-in when its app-server is replaced (`96f4e59`)
-95. Keep a message sent while the web client loads a chat in order (`ba2fd6a`)
+73. Keep the Codex app-server when an optional answer is late (`afe0d13`)
+74. Let go of a Codex job's provider when its attempt ends (`3c8cd8a`)
+75. A job from before a Codex sign-in no longer rejects it (`6cbc4fc`)
+76. Open memories by the name search gives, and link to their files (`9c9438b`)
+77. Refuse an outside agent's call that lacks a required argument (`4a618d5`)
+78. Keep tool arguments and answers out of the log (`f1bda58`)
+79. Voice can't open a skill that is for text chats only (`7e2cd53`)
+80. Report a memory that isn't there, or a job's incomplete call, as failed (`a9957c6`)
+81. Tell a Codex conversation that it runs on Codex (`772f93a`)
+82. A blank BT_DB_PATH no longer means a database that is thrown away (`8b2e84d`)
+83. Remove the half copy a killed backup leaves (`15b146b`)
+84. One failure while BT stops leaves nothing else open (`fc41426`)
+85. Say so when BT can't read its memory folder (`b749df5`)
+86. End a chat's token and grants when its new session can't open (`3aa4a66`)
+87. Give the pod time to close its database when it stops (`18d986c`)
+88. Keep sweeping old files when an upload finishes meanwhile (`0800623`)
+89. Say that another device is using voice, instead of reconnecting forever (`4f05eda`)
+90. Don't mix two conversations after quick clicks in the web client (`cc1c91f`)
+91. Keep the voice label on messages after a reload (`1052443`)
+92. The dev page lets go of voice when the microphone is refused (`8a6df21`)
+93. Make the provider switch smoke test run, and run Claude too (`6dbdca2`)
+94. Stop recording a Codex fixture when its turn fails (`1dcda90`)
+95. Report an output cap only for calls that have one (`54b6adf`)
+96. Count cached input in Claude's prompt size (`4b28466`)
+97. One rule BT can't read no longer turns off a folder's other Codex rules (`155a60a`)
+98. End a pending Codex sign-in when its app-server is replaced (`96f4e59`)
+99. Keep a message sent while the web client loads a chat in order (`ba2fd6a`)
+100. End a chat's token when its turn is cancelled while the old session closes (`96c75e1`)
 
 ### Server and web client: less work done
 
-96. Check readiness without listing 50 conversations (`54d4ca2`)
-97. Close every session at once when BT stops (`1b0cfa4`)
-98. Read a job's known actions in one query (`b865bb4`)
-99. Index what deleting a chat and a job's actions look up (`6b7c662`)
-100. Read the files of a whole conversation in one query (`ffa67de`)
-101. A hidden browser tab stops asking whether BT is ready (`aa2415b`)
-102. Read and write skill folders without holding up other requests (`1da5a62`)
-103. Check Claude and Codex at the same time (`a5e0ce9`)
-104. Check a long reply from the Mac once (`bb8d4ed`)
-105. Look up memories and skills for a message without holding up other chats (`7a45a0f`)
+101. Check readiness without listing 50 conversations (`54d4ca2`)
+102. Close every session at once when BT stops (`1b0cfa4`)
+103. Read a job's known actions in one query (`b865bb4`)
+104. Index what deleting a chat and a job's actions look up (`6b7c662`)
+105. Read the files of a whole conversation in one query (`ffa67de`)
+106. A hidden browser tab stops asking whether BT is ready (`aa2415b`)
+107. Read and write skill folders without holding up other requests (`1da5a62`)
+108. Check Claude and Codex at the same time (`a5e0ce9`)
+109. Check a long reply from the Mac once (`bb8d4ed`)
+110. Look up memories and skills for a message without holding up other chats (`7a45a0f`)

@@ -29,7 +29,7 @@ flowchart LR
 
 | Part | What it does | Written in |
 | --- | --- | --- |
-| Server | Stores every conversation, remembers things about you, and runs a model to answer | Python, FastAPI, SQLite |
+| Server | Stores your conversations, remembers things about you, and runs a model to answer | Python, FastAPI, SQLite |
 | Mac app | Chat, calendar, focus timer, coding time and project plans in one window | Swift, SwiftUI |
 | Browser client | Chat from any device that can reach the server | Plain JavaScript |
 | VS Code extension | Tells the installed Mac app which project you're coding on, never the contents | Plain JavaScript |
@@ -106,7 +106,7 @@ The app that opens is called BT Dev. It connects to the development server by it
 ## What works today
 
 - Text chat through Claude or ChatGPT, chosen for each conversation. If one fails before it does anything, the server passes the message to the other, once you've [signed in to both](docs/SERVER.md#sign-in-to-codex).
-- Conversations, memories and attached files that survive restarts, and can be searched and deleted.
+- Conversations, memories and attached files that survive restarts and can be deleted. You can search conversations by title and message text. In BT Dev, a temporary chat is never saved.
 - Calendar, focus timer and coding time in the Mac app. BT can read them. In the installed app it can also change your calendar and timer, with your approval.
 - Longer jobs that run on the server while your Mac sleeps.
 - An always-on server on a Raspberry Pi, reachable only over a private network.
