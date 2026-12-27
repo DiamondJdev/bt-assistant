@@ -205,3 +205,39 @@ def test_old_database_gains_columns_and_markers(tmp_path):
         assert db.conversation_provider('s') == (None, None)
     finally:
         db.close()
+
+
+def _scans(conn, sql):
+    return [row[3] for row in conn.execute(f'EXPLAIN QUERY PLAN {sql}', ('x',) * sql.count('?')) if row[3].startswith('SCAN')]
+
+
+def _rows_without_an_index(conn):
+    """Each column that SQLite would read a whole table for, once per message, file or action it deletes."""
+    tables = [name for name, in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()]
+    keys = [(t, key[3], key[2]) for t in tables for key in conn.execute(f"PRAGMA foreign_key_list({t})").fetchall()]
+    return [(t, column) for t, column, parent in keys if parent in ('turns', 'attachments', 'actions')
+            and _scans(conn, f'SELECT 1 FROM {t} WHERE {column} = ?')]
+
+
+def test_deleting_and_a_jobs_actions_never_read_whole_tables(store):
+    assert _rows_without_an_index(store._conn) == []
+    assert _scans(store._conn, 'SELECT id, state FROM actions WHERE job_id = ?') == []
+
+
+def test_a_database_from_before_the_indexes_gets_them_and_keeps_its_rows(tmp_path):
+    path = str(tmp_path / 'old.db')
+    db = TranscriptStore(path)
+    sid = db.new_session()
+    db.add_turn(sid, 'user', 'Keep me')
+    db.close()
+    conn = sqlite3.connect(path)
+    for name, in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL").fetchall():
+        conn.execute(f'DROP INDEX {name}')
+    conn.execute('ALTER TABLE actions DROP COLUMN job_id')  # as it was before jobs
+    conn.commit()
+    conn.close()
+    for _ in range(2):  # opening an upgraded one again changes nothing
+        db = TranscriptStore(path)
+        assert _rows_without_an_index(db._conn) == [] and _scans(db._conn, 'SELECT 1 FROM actions WHERE job_id = ?') == []
+        assert [t.text for t in db.history(sid)] == ['Keep me']
+        db.close()

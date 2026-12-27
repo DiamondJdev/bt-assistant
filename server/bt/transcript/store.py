@@ -124,6 +124,18 @@ CREATE TABLE IF NOT EXISTS memory_edits (
 );
 """
 
+# Made after the columns they need have been added. All but the first are foreign keys that SQLite looks up for each
+# message, file or action it deletes.
+INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_actions_job ON actions(job_id);
+CREATE INDEX IF NOT EXISTS idx_direct_reply ON direct_turns(reply_id);
+CREATE INDEX IF NOT EXISTS idx_branches_fork ON branches(fork_turn_id);
+CREATE INDEX IF NOT EXISTS idx_jobs_turn ON jobs(turn_id);
+CREATE INDEX IF NOT EXISTS idx_jobs_result ON jobs(result_turn_id);
+CREATE INDEX IF NOT EXISTS idx_turn_attachments_file ON turn_attachments(attachment_id);
+CREATE INDEX IF NOT EXISTS idx_action_links_action ON action_links(action_id);
+"""
+
 # Data Class for a single turn in a session.
 #
 # A 'turn' is a single user or assistant message,
@@ -194,6 +206,7 @@ class TranscriptStore:
 		self._add_columns("jobs", step_log="TEXT NOT NULL DEFAULT '[]'")
 		self._migrate_providers()
 		self._migrate_branches()
+		self._conn.executescript(INDEXES)
 		changes.open_feed(self._conn)
 		self._conn.commit()
 
