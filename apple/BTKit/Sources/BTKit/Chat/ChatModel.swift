@@ -763,7 +763,7 @@ public final class ChatModel {
     private func show(_ active: DirectTurnCoordinator.Active) {
         let isOnScreen = selectedSessionID == nil && sent?.view == view
         permissions.show(active, isOnScreen: isOnScreen)
-        runningSession = active.sessionID
+        if runningSession != active.sessionID { runningSession = active.sessionID }
         // A new conversation gets its id from the ticket.
         if isOnScreen {
             selectedSessionID = active.sessionID
@@ -783,7 +783,8 @@ public final class ChatModel {
             DiagnosticsRecorder.shared.event(.firstText, turnID: diagnosticTurnID)
         }
         #endif
-        (streamingText, activity) = (active.text, active.steps)
+        streamingText = active.text
+        if activity != active.steps { activity = active.steps }
     }
 
     /// Puts a turn that a lost connection or a restart left open where it belongs, before anything else is sent.
