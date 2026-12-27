@@ -119,7 +119,7 @@ def to_fixture(tapped: list[tuple[str, dict]]) -> list[dict]:
 async def record(scenario: str) -> list[dict]:
 	from bt.approvals import APPROVALS
 	from bt.llm import sessions
-	from bt.llm.provider import Conversation, TurnFailed, TurnIO
+	from bt.llm.provider import Conversation, TurnIO
 	from bt.llm.turns import answer_turn
 	from bt.tools.registry import default_context
 	from bt.transcript.store import get_store
@@ -132,12 +132,10 @@ async def record(scenario: str) -> list[dict]:
 		APPROVALS.listen(lambda event, row: event == "request" and asyncio.get_running_loop().call_soon(
 			APPROVALS.answer, row.id, "decline", None))
 
+		# A turn that fails ends the recording, and nothing is written.
 		async def ask(prompt: str, on_delta=None) -> None:
-			try:
-				result = await answer_turn(sid, prompt, None, conv, TurnIO(), on_delta)
-				print(f"reply chars={len(result.text)} tools={list(result.tools_used)}", file=sys.stderr)
-			except TurnFailed as exc:
-				print(f"turn failed kind={exc.failure.kind}", file=sys.stderr)
+			result = await answer_turn(sid, prompt, None, conv, TurnIO(), on_delta)
+			print(f"reply chars={len(result.text)} tools={list(result.tools_used)}", file=sys.stderr)
 
 		if scenario == "resume":
 			await ask(PROMPTS["text"])
@@ -150,7 +148,12 @@ async def record(scenario: str) -> list[dict]:
 				first.set()
 
 			turn = asyncio.create_task(ask(PROMPTS["interrupt"], on_delta))
-			await first.wait()
+			started = asyncio.create_task(first.wait())
+			await asyncio.wait({turn, started}, return_when=asyncio.FIRST_COMPLETED)
+			if turn.done():
+				started.cancel()
+				await turn
+				raise RuntimeError("the turn ended too early")
 			turn.cancel()  # what the client's Stop does
 			await asyncio.gather(turn, return_exceptions=True)
 		else:
