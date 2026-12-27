@@ -10,6 +10,7 @@ Chat holds conversations with Claude or Codex. The Mac runs each turn, and the s
 - `chat-files`: attaching a file.
 - `chat-folder`: working in a folder, with a permission question.
 - `chat-temporary`: a chat that isn't saved.
+- `chat-job`: handing a message to Firefly, and the steps under its result.
 
 ## How to get to it (user POV)
 
@@ -30,6 +31,7 @@ Preconditions: `$B ui press Chat` has opened the screen.
 - **Attach a file.** `$B ui press "Attach files"`, then the file panel steps in [SKILL.md](../SKILL.md#drive). "note.txt, Ready" shows above the message box. Ask something only the file answers.
 - **Work in a folder.** Make a scratch folder. `$B ui press "Files and permissions"`, `$B ui press "Choose a folder"`, then the panel steps, ending with Choose. The button reads "Read-only · " and the folder's name. Ask for a new file. "Allow this change?" appears. Press "Allow once" and read the file on disk. Repeat with Deny and check there's no file.
 - **Temporary chat.** `$B ui press "Temporary chat"`. The heading reads "Temporary chat" with "Not saved". Send a message, press "Close and discard", and check that `turns` has no new row.
+- **Send a job.** Write "Search your memories for my seat preference, then save a memory that I prefer window seats. Answer in one sentence.", then `$B ui press "Other ways to send"` and `$B ui press "Send to Firefly" --role MenuItem`. A job uses Claude's default model, not the one picked. After "Waiting for your approval in Inbox.", press "Allow once" or Deny. The result starts with "Finished on Firefly". Press "Worked on this" over it: it lists the search, then "Saved a memory" or "You didn't allow saving a memory".
 - **Proof.** Take `$B ui shot` with a reply that has a heading, a table and a code block. No mockup covers Chat alone, so compare with `design/mac-11/flows/index.html` and `design/mac-11/system/design-system.html`.
 
 ## Gotchas
