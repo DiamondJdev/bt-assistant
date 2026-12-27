@@ -17,7 +17,7 @@ body:
     id: why
     attributes:
       label: Why
-      description: What is awkward or missing today.
+      description: What is awkward or missing today. Prove to us that this should exist. 
   - type: dropdown
     id: where
     attributes:
