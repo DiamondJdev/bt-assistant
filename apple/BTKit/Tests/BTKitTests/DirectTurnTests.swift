@@ -439,7 +439,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
             "cancel": .cancel(turnID: "turn-2"), "status of a request": .requestStatus(requestID: "req-1"),
             "status of a conversation": .sessionStatus(sessionID: "session-1"),
             "first sync": .sync(epoch: "", after: 0), "status of a command": .commandStatus(requestID: "cmd-1"),
-            "library": .library(turnID: "turn-3", tool: "memory_read", args: ["name": "nothing"]),
+            "library": .library(turnID: "turn-3", tool: "memory_search", args: ["query": "zebra"]),
             "command": .command(requestID: "cmd-1", name: "example", args: ["note": "Hi"]),
         ]
         var checked = 0
@@ -456,7 +456,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
                 guard case .ticket(let ticket) = reply else { Issue.record("not a ticket"); break }
                 #expect(ticket.branchID == "branch-2" && ticket.revision == 1 && ticket.resumeRef == nil)
             case "read": #expect(reply == .read("[message 1] Pilot: Hello again\n(This is the start of the conversation.)"))
-            case "library": #expect(reply == .read("There is no memory named nothing."))
+            case "library": #expect(reply == .read("No stored memory matches zebra."))
             case "status of a request", "status of a conversation", "status of a branch": if case .status = reply {} else { Issue.record("not a status") }
             case "first sync":
                 guard case .changes(let page) = reply else { Issue.record("not changes"); break }

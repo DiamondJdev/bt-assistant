@@ -96,8 +96,8 @@
     },
     {
       "name": "library",
-      "send": {"v": 2, "type": "library", "turn_id": "turn-3", "tool": "memory_read", "args": {"name": "nothing"}},
-      "receive": {"v": 2, "type": "read", "turn_id": "turn-3", "text": "There is no memory named nothing."}
+      "send": {"v": 2, "type": "library", "turn_id": "turn-3", "tool": "memory_search", "args": {"query": "zebra"}},
+      "receive": {"v": 2, "type": "read", "turn_id": "turn-3", "text": "No stored memory matches zebra."}
     },
     {
       "name": "status of a branch",
