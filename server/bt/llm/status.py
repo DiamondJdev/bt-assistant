@@ -180,6 +180,7 @@ class StatusBoard:
 		self._accounts: dict[str, int | None] = {}  # the last one a check saw
 		# Providers that refused their sign-in. Their CLI can still say signed in.
 		self.rejected: set[str] = set()
+		self.sign_ins = 0  # Codex sign-ins so far, for every provider object: a job has one of its own
 		# Goes up when a provider's cached status is dropped, so a check already running isn't kept.
 		self._drops: Counter[str] = Counter()
 		self._lock = asyncio.Lock()

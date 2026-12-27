@@ -856,7 +856,7 @@ def test_a_jobs_session_gets_exactly_its_own_tools_and_never_asks_live():
 		turns.LIVE.pop('job-1')
 
 	async def codex():
-		provider = type('P', (), {'model': 'm', 'server': None, 'sign_ins': 0})()
+		provider = type('P', (), {'model': 'm', 'server': None})()
 		session = CodexSession(provider, 't', conv)
 		session._in_turn = True
 		asked = await session.on_request('item/commandExecution/requestApproval', {'command': 'cat bt.sqlite3'})

@@ -239,6 +239,30 @@ async def test_a_turn_older_than_the_sign_in_does_not_reject_it(monkeypatch, tmp
 	await server.close()
 
 
+@sync
+async def test_a_job_older_than_the_sign_in_does_not_reject_it(monkeypatch, tmp_path):
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'thread/start'},
+		{'id': '@', 'result': {'thread': {'id': THREAD}}},
+		{'replay': 'expect', 'method': 'turn/start'},
+		{'id': '@', 'result': {'turn': {'id': TURN, 'status': 'inProgress'}}},
+		{'replay': 'expect', 'method': 'go'},
+		{'method': 'turn/completed', 'params': {'threadId': THREAD, 'turn': {
+			'id': TURN, 'status': 'failed', 'error': {'message': 'x', 'codexErrorInfo': 'unauthorized'}}}},
+	])
+	shared = CodexProvider(AppServer(fake_argv))  # the owner signs in here; a job has a provider of its own
+	server, _, session = await opened(None)
+	await session.start_turn(turn(), TurnIO())
+	shared._signed_in({'success': True})
+	asked = asyncio.create_task(server.request('go', None, 1))
+	async for event in session.events():
+		if isinstance(event, TurnEnd):
+			break
+	assert event.failure.kind == 'auth' and 'codex' not in STATUS.rejected
+	asked.cancel()
+	await server.close()
+
+
 @pytest.mark.parametrize('rejected_first', [True, False])
 @sync
 async def test_only_a_turn_started_after_the_rejection_clears_it(monkeypatch, tmp_path, rejected_first):

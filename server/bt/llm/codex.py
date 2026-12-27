@@ -151,7 +151,7 @@ class CodexSession:
 		desync = self._in_turn
 		self.dead = self.dead or desync
 		self._begin_turn_state()
-		self._sign_in = self._provider.sign_ins
+		self._sign_in = STATUS.sign_ins
 		self._was_rejected = "codex" in STATUS.rejected
 		self.io = io
 		self._in_turn = True
@@ -405,7 +405,7 @@ class CodexSession:
 				STATUS.mark_limited("codex", reset_at)
 		elif failure.kind == "auth":
 			# A turn from before the latest sign-in says nothing about it.
-			if self._sign_in == self._provider.sign_ins:
+			if self._sign_in == STATUS.sign_ins:
 				STATUS.mark_rejected("codex")
 			else:
 				STATUS.invalidate("codex")
@@ -441,7 +441,6 @@ class CodexProvider:
 		self.files_server = files_server
 		self.controls = Controls()  # the app-server doesn't list what it supports
 		self.observed = Observed(self._read_limits)
-		self.sign_ins = 0
 		for server in {app_server, files_server}:  # a job has one for both
 			server.on_global("account/rateLimits/updated", self._merge_limits)
 		# A sign-in or sign-out changes what the status check would say.
@@ -461,7 +460,7 @@ class CodexProvider:
 	# The new sign-in may be another account, so the old one's limits no longer apply.
 	def _signed_in(self, params: dict) -> None:
 		if params.get("success") is True:
-			self.sign_ins += 1
+			STATUS.sign_ins += 1
 			self.observed.clear()
 			STATUS.clear_limited("codex")
 			STATUS.clear_rejected("codex")
