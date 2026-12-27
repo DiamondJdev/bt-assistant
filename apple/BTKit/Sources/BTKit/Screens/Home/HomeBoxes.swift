@@ -17,6 +17,7 @@ struct HomeBriefing: View {
     }
 
     var body: some View {
+        let cells = cells  // counting the projects goes through all of their activity
         let none = "BT doesn't write one yet."
         let known = cells.compactMap { cell in cell.count.map { "\($0) \(cell.name)" } }
         HomeBox(number: nil, unit: "min read", title: "Morning briefing", spoken: ([none] + known).joined(separator: ", ")) {
@@ -24,15 +25,14 @@ struct HomeBriefing: View {
                 Text(none).home(13).foregroundStyle(.mac11(.muted))
                 Spacer(minLength: 8)
                 HomeLine()
-                HStack(spacing: 0) { ForEach(cells, id: \.name) { cell($0) } }
+                HStack(spacing: 0) { ForEach(cells, id: \.name) { cell($0, isFirst: $0.name == cells[0].name) } }
             }
             .padding(.top, 4)
         }
     }
 
-    private func cell(_ cell: Cell) -> some View {
-        let isFirst = cell.name == cells[0].name
-        return VStack(alignment: .leading, spacing: 6) {
+    private func cell(_ cell: Cell, isFirst: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             Image(nsImage: cell.icon).homeIcon(18).foregroundStyle(.mac11(.muted))
             Text(cell.count.map(String.init) ?? "–").home(30, 700, width: 80, line: 1).foregroundStyle(.mac11(cell.count == nil ? .muted : .ink))
             Text(cell.name).home(12).foregroundStyle(.mac11(.muted)).lineLimit(1).minimumScaleFactor(0.7)
