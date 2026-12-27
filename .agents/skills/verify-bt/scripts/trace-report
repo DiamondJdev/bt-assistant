@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 TABLES = ("time-profile", "potential-hangs", "hitches", "swiftui-updates", "OSSignpostIntervals")
 TOP = 15
+# Samples come every 1 to 5 ms. App Launch also gives a thread that waited one sample as long as its wait.
+LONGEST_SAMPLE_MS = 20
 OURS = ("BT Dev", "BT Verify")  # a debug build keeps its code in "BT Dev.debug.dylib"
 # Wrappers the compiler writes, which repeat the function they wrap.
 NOISE = ("compiler-generated", "@__swiftmacro", "__debug_main", "static BTMacApp.$main")
@@ -55,9 +57,9 @@ def table(title, counter, unit):
 def cpu(xml):
     own, inclusive, threads = Counter(), Counter(), Counter()
     for row, resolve in rows(xml):
-        if shown(row.get("thread-state")) not in ("", "Running"):
-            continue  # App Launch samples waiting threads too
         weight = number(row.get("weight")) / 1e6
+        if weight > LONGEST_SAMPLE_MS:
+            continue
         thread = shown(row.get("thread"))
         threads["main thread" if thread.startswith("Main Thread") else "other threads"] += weight
         stack = row.get("stack")
