@@ -1,7 +1,7 @@
 <!-- bt-project: bt -->
 # Roadmap
 
-Updated 2026-12-25. This is the one list of BT's open work. The [glossary](GLOSSARY.md#planning-documents) explains labels such as R7, T3 and Triage 3. "Mac 11" is the redesign of the Mac app, and "Firefly" is the server BT runs on. Work from top to bottom. The linked docs hold the details, tests and design for each item. [issues.md](issues.md) is an unordered list of issues, so the order of its items is set here.
+Updated 2026-12-25. This is the one list of BT's open work. The [glossary](GLOSSARY.md#planning-documents) explains labels such as R7, T3 and Triage 3. "Mac 11" is the redesign of the Mac app, and "Firefly" is the server BT runs on. Work from top to bottom. The linked docs hold the details, tests and design for each item. Bugs and requests are tracked in [GitHub Issues](https://github.com/DiamondJdev/bt-assistant/issues). This file sets their order and links to them by number.
 
 **Now:** the first open item in [Mac 11 phase 2](#2-mac-11-phase-2-chat-and-durable-work). The quick leftovers are done.
 
@@ -43,14 +43,14 @@ The [phase 2 plan](superpowers/plans/2026-12-22-mac-11-phase-2.md) covers all of
 
 ### Chat fixes from the UI review
 
-- [x] Delete chats, with a right-click action and a trash icon on hover. [Chat 8](issues.md#chat)
-- [x] Let models propose deleting a skill. [Chat 14](issues.md#chat)
+- [x] Delete chats, with a right-click action and a trash icon on hover.
+- [x] Let models propose deleting a skill.
 
 ### Settings and Home from the UI review
 
-- [x] Restyle Settings to match Mac 11, with the new usage cards, a refresh icon, the same detail for Claude and Codex, and the real logos. [Settings 1 to 3 and Chat 1](issues.md#settings)
-- [x] Match Home to its mockups. [Home 1](issues.md#home)
-- [x] Review Home a second time (owner). [Home 2](issues.md#home)
+- [x] Restyle Settings to match Mac 11, with the new usage cards, a refresh icon, the same detail for Claude and Codex, and the real logos.
+- [x] Match Home to its mockups.
+- [x] Review Home a second time (owner).
 
 ### Chat behavior from the T3 Code list
 
@@ -63,11 +63,11 @@ The [phase 2 plan](superpowers/plans/2026-12-22-mac-11-phase-2.md) covers all of
 
 The design, scheduler and conversation screen come first. The Gmail and Calendar checks need their sources, so they are in phases 4 and 5.
 
-- [ ] Write a short design for the proactive Inbox and get it approved (owner). It should feel like an informal text conversation, with BT managing context and threads. [Inbox 1](issues.md#inbox)
+- [ ] Write a short design for the proactive Inbox and get it approved (owner). It should feel like an informal text conversation, with BT managing context and threads. [#129](https://github.com/DiamondJdev/bt-assistant/issues/129)
 - [ ] Build the scheduler, then run a daily and an hourly schedule on Firefly for a week. This is phase 5 work built early, because Inbox and the briefing both need it. [T3 step 6](superpowers/plans/2026-12-24-t3-code-adoption.md#6-scheduler)
-- [ ] Build the approved Inbox design, up to the sources available by then. [Inbox 1](issues.md#inbox)
+- [ ] Build the approved Inbox design, up to the sources available by then. [#129](https://github.com/DiamondJdev/bt-assistant/issues/129)
 - [ ] Check the four grouped-approval boxes against the code, then tick them or list what's missing. Storage, partial approval, receipts and crash recovery are built and their server tests pass, but only skill drafts and single tool calls create pitches so far. [Phase 2, task 3](superpowers/plans/2026-12-22-mac-11-phase-2.md#task-3-inbox-and-grouped-approvals)
-- [ ] Let the owner settle an action marked "Outcome unknown". Today it counts as waiting forever. [Placeholders](PLACEHOLDERS.md#mac-11-inbox)
+- [ ] Let the owner settle an action marked "Outcome unknown". Today it counts as waiting forever. [#130](https://github.com/DiamondJdev/bt-assistant/issues/130)
 - [ ] Show permission requests from chat turns that run on the server in Inbox too. [Placeholders](PLACEHOLDERS.md#mac-11-inbox)
 - [ ] Add documents, Undo and starting a new topic from Inbox. [Placeholders](PLACEHOLDERS.md#mac-11-inbox)
 
@@ -165,7 +165,7 @@ Nothing here is scheduled, so these have no checkboxes.
 - [x] Triage 1: project notes in the vault have an `id` and the agreed frontmatter, and active and paused projects have a roadmap. Done 2026-12-20.
 - [x] Triage 2: Syncthing keeps the Obsidian vault in sync between the Mac and the Pi (PR #40). Done 2026-12-20 ([plan](superpowers/plans/2026-12-18-triage-2-syncthing.md)).
 - [x] Mac 11 phase 1, apart from the open checks above: local turns with both providers and safe reconnection, in the installed BT Dev and against an isolated Pi pod ([evidence](research/mac-11/phase-1-evidence.md)).
-- [x] Mac 11 phase 2, so far: 19 of the 20 [UI review](issues.md) items, and T3 steps 1 to 5 except the leftovers above.
+- [x] Mac 11 phase 2, so far: 19 of the 20 items, and T3 steps 1 to 5 except the leftovers above.
 
 ## Decisions
 

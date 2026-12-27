@@ -6,7 +6,7 @@
 
 T3 Code is TypeScript and BT is Python and Swift, so BT takes the ideas and writes its own code. If a file is ever copied, keep T3's MIT notice with it. BT leaves out T3's event-sourced store, cloud relay and git checkpoints, which solve problems a single-user assistant doesn't have.
 
-**References:** [Roadmap](../../ROADMAP.md), [Phase 2 plan](2026-12-22-mac-11-phase-2.md), [architecture](../specs/2026-12-20-mac-11-architecture.md), [R3 monitoring](../../research/mac-11/r3-monitoring.md) and the [owner's review](../../issues.md).
+**References:** [Roadmap](../../ROADMAP.md), [Phase 2 plan](2026-12-22-mac-11-phase-2.md), [architecture](../specs/2026-12-20-mac-11-architecture.md) and [R3 monitoring](../../research/mac-11/r3-monitoring.md)
 
 ## Order
 

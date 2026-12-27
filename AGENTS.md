@@ -52,6 +52,14 @@ Paths below are relative to `server/`.
 | `bt/client/`, `bt/devui/` | Browser client and developer dashboard |
 | `bt/personality/` | Personality text in `SOUL.md`; system prompt loading and the voice and text output rules in `system_prompt.py` |
 
+## Known issues
+
+Bugs and requests live in GitHub Issues. `docs/ROADMAP.md` only sets their order.
+
+- Search the open issues before filing. File a problem you find and don't fix, labeled `bug` or `enhancement` plus `mac`, `server`, `web` or `vscode`. Say whether you reproduced it.
+- A pull request that fixes an issue says `Fixes #n`, so merging closes it.
+- The repo is public. Never put a security gap or personal data in an issue; tell the owner directly.
+
 ## Before a pull request
 
 The `verify-bt` skill (`.agents/skills/verify-bt/SKILL.md`) runs an isolated copy of BT Dev and its server that an agent can click through, screenshot, debug and profile. Use it for the checks below. When you change a screen's wording or flow, update its page in the skill's `features/` too.
