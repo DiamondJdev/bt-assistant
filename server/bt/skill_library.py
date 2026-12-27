@@ -12,6 +12,7 @@ import re
 import shutil
 import stat
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
@@ -152,6 +153,14 @@ def _load(folder: Path, imported: bool) -> Skill:
 	return Skill(folder.name, description, surfaces, body, folder, imported, os.path.lexists(folder / "scripts"))
 
 
+# The skills whose name or description shares the most words with a request.
+def fitting(text: str, skills: Iterable[Skill]) -> tuple[Skill, ...]:
+	words = set(content_words(text))
+	scored = [(len(words.intersection(content_words(f"{s.name} {s.description}"))), s) for s in skills]
+	best = sorted((row for row in scored if row[0]), key=lambda row: -row[0])
+	return tuple(skill for _, skill in best[:FITTING_LIMIT])
+
+
 class SkillLibrary:
 	def __init__(self, root: str | Path) -> None:
 		self.root = Path(root).resolve()
@@ -190,15 +199,6 @@ class SkillLibrary:
 	# Looked up among the skills found, so a name is never made into a path.
 	def get(self, name: str) -> Skill | None:
 		return next((s for s in self.scan().skills if s.name == name), None)
-
-	# The skills whose name or description shares the most words with a request.
-	def fitting(self, text: str, surface: str) -> tuple[Skill, ...]:
-		words = set(content_words(text))
-		if not words:
-			return ()
-		scored = [(len(words.intersection(content_words(f"{s.name} {s.description}"))), s) for s in self.scan().skills if surface in s.surfaces]
-		best = sorted((row for row in scored if row[0]), key=lambda row: -row[0])
-		return tuple(skill for _, skill in best[:FITTING_LIMIT])
 
 	def read_file(self, skill: Skill, file: str) -> str:
 		"""A supporting text file inside the skill's own folder. Raises SkillError if BT won't open it."""

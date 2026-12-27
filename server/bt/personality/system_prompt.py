@@ -14,7 +14,7 @@ from pathlib import Path
 
 from bt.config import CONFIG
 from bt.library import get_memory, recall
-from bt.skill_library import get_skills
+from bt.skill_library import fitting, get_skills
 
 log = logging.getLogger("bt.personality")
 
@@ -163,10 +163,10 @@ def _recall_lines(user_text: str) -> list[str]:
 
 # Matching is by word, so when nothing matches the model gets the names to judge for itself.
 def _skill_lines(user_text: str, surface: str) -> list[str]:
-	fitting = get_skills().fitting(user_text, surface)
-	if fitting:
-		return ["Skills that may fit this request, for load_skill. " + " ".join(s.line for s in fitting)]
-	names = [s.name for s in get_skills().scan().skills if surface in s.surfaces]
+	shown = [s for s in get_skills().scan().skills if surface in s.surfaces]
+	if found := fitting(user_text, shown):
+		return ["Skills that may fit this request, for load_skill. " + " ".join(s.line for s in found)]
+	names = [s.name for s in shown]
 	more = " and more" if len(names) > SKILL_NAMES else ""
 	return [f"Skills, for load_skill: {', '.join(names[:SKILL_NAMES])}{more}."] if names else []
 

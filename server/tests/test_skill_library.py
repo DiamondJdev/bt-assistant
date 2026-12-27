@@ -260,6 +260,13 @@ def test_a_turn_that_matches_no_skill_still_gets_their_names(root, skills):
 	assert 'lab-report' in note and 'network-triage' in note and 'Formats' not in note
 
 
+def test_a_turn_reads_the_skills_once(root, skills, monkeypatch):
+	_add(root, 'lab-report')
+	scans, scan = [], skills.scan
+	monkeypatch.setattr(skills, 'scan', lambda: scans.append(1) or scan())
+	assert 'lab-report' in system_prompt.turn_note('my wifi is down') and len(scans) == 1
+
+
 def test_a_turn_without_tools_names_no_skills(root, skills, monkeypatch):
 	_add(root, 'lab-report')
 	monkeypatch.setattr(system_prompt, 'CONFIG', replace(system_prompt.CONFIG, tools_enabled=False))
