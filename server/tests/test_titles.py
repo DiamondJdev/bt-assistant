@@ -16,7 +16,7 @@ from bt.titler import Titler
 from bt.transcript import changes, jobs
 from bt.transcript.commands import Commands
 from bt.transcript.direct import DirectError, DirectTurns
-from bt.transcript.store import TranscriptStore
+from bt.transcript.store import TranscriptStore, Turn
 from fakes.codex_replay import FAKE_CODEX, sent, use_fixture
 from fakes.job_rig import MAC, fails, reply, sync
 from fakes.provider import FakeProvider
@@ -120,6 +120,23 @@ async def test_a_failed_first_turn_waits_for_a_reply(path):
 		assert (chats.label(sid), chats.runs) == ('Hi', 0)
 		await chats.say(sid, 'Again')
 		assert (chats.label(sid), chats.runs) == ('Named by BT', 1)
+
+
+@sync
+async def test_a_reply_on_another_version_of_the_chat_names_it(path):
+	async with Chats(path) as chats:
+		first = chats.begin('', 'Asked first')
+		DirectTurns(chats.store).finish(first.turn_id, first.revision, 'failed', '', None)
+		sid = first.session_id
+		with chats.store.transaction() as conn:
+			conn.execute("INSERT INTO branches (session_id, branch_id, created_at) VALUES (?, 'other', 1)", (sid,))
+			conn.execute("UPDATE sessions SET active_branch = 'other' WHERE id = ?", (sid,))
+		with chats.store.transaction():
+			chats.store.insert_turn(Turn('late', sid, 9e9, 'bt', 'Its answer.', compute='claude'))
+		await chats.quiet()
+		assert chats.label(sid) == 'Named by BT'
+		[turn] = chats.providers['claude'].turns
+		assert 'Asked first' in turn.text and 'Its answer.' in turn.text
 
 
 async def _never_ends(turn, io):
@@ -244,6 +261,8 @@ async def test_a_long_message_is_cut_at_both_ends(path):
 @pytest.mark.parametrize('said, title', [
 	('Haiku about rain', 'Haiku about rain'),
 	(' "Haiku  about\nrain." ', 'Haiku about rain'),
+	('Meaning of "saudade"', 'Meaning of "saudade"'),
+	('Washington D.C.', 'Washington D.C.'),
 	('x' * 200, 'x' * 80),
 	('', ''),
 ])

@@ -101,7 +101,7 @@ After a new chat's first reply, the server asks the provider that wrote it for a
 - **Only new chats get one.** A chat that began before the server last started keeps its first words. That includes a chat still waiting for its first reply when the server restarts.
 - **`BT_LOCAL=1` turns titles off**, and temporary chats never reach the server.
 
-An app renames a chat with the `rename_conversation` command, and hears about every title through the change feed, as `chat`. The `title run` line in the server's log has the provider, the outcome and the time, never the title.
+An app renames a chat with the `rename_conversation` command, and hears about both kinds of title through the change feed, as `chat`. A copy of a chat gets its title when it is made, so that one comes with the chat list instead. The `title run` line in the server's log has the provider, the outcome and the time, never the title.
 
 ### Sign in to Codex
 
