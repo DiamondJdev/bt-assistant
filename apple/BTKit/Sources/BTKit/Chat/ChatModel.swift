@@ -543,7 +543,8 @@ public final class ChatModel {
             streamingText = nil
             // The server stopped waiting; a late answer would go nowhere.
             clearApprovals()
-            await loadSessions()
+            // Beside this loop, which has to read the next reply.
+            Task { await loadSessions() }
         case .error(let message, let turnID, let metrics, let resetAt, let failures):
             // A fallback that then failed too did not answer.
             notice = nil

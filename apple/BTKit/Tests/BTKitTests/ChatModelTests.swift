@@ -113,6 +113,20 @@ struct ChatModelTests {
         #expect(model.memories.isEmpty)
     }
 
+    @Test func theNextReplyDoesNotWaitForTheListToReload() async throws {
+        let model = makeModel()
+        try await waitUntil { !model.memories.isEmpty }
+        let socket = await sendHi(model)
+        let gate = Gate()
+        api.beforeMemories = { await gate.wait() }
+        socket.push(.done(text: "Hello!", compute: "claude", toolsUsed: []))
+        try await waitUntil { gate.isWaiting }
+        _ = await sendHi(model)
+        socket.push(.delta("Hel"))
+        try await waitUntil { model.streamingText == "Hel" }
+        gate.open()
+    }
+
     @Test func aSlowRequestListDoesNotUndoNewerSocketFrames() async throws {
         api.pendingRequests = [Self.request]
         api.requestsDelay = .milliseconds(300)
