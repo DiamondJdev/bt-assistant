@@ -53,7 +53,7 @@ async def environment_report(ctx: ToolContext) -> str:
 		log.warning("could not read disk usage")
 
 	if not CONFIG.local:
-		parts.append("BT runs on Claude.")
+		parts.append("BT runs on the owner's Claude and ChatGPT subscriptions.")
 		return " ".join(parts)
 	reachable = await _ollama_reachable()
 	parts.append(

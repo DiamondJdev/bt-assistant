@@ -279,7 +279,7 @@ class JobRunner:
 		text = "\n\n".join([FRAME, job.instruction, *([BEFORE, job.answer] if job.answer else [])])
 		note = "\n\n".join(filter(None, [turn_note(job.instruction), actions_note(known)]))
 		offered = json.dumps([[t.name, t.description, t.input_schema] for t in tools])
-		prompt = render_system_prompt(surface="text")
+		prompt = render_system_prompt(surface="text", provider=key)
 
 		def room_for(files: tuple[File, ...]) -> Budget:
 			return budget(None, prompt, offered, message_text(TurnInput(text, note, [], files=files)))

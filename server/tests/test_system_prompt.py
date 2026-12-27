@@ -77,3 +77,5 @@ def test_prompt_names_the_active_model(monkeypatch):
     assert 'Your model is qwen3:8b via Ollama.' in system_prompt.render_system_prompt()
     monkeypatch.setattr(system_prompt, 'CONFIG', replace(cfg, local=False))
     assert "You run on Claude through the owner's subscription." in system_prompt.render_system_prompt()
+    codex = system_prompt.render_system_prompt(provider='codex')
+    assert "You run on Codex through the owner's ChatGPT subscription." in codex and 'Claude' not in codex

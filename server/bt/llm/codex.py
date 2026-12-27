@@ -525,7 +525,7 @@ class CodexProvider:
 			"sandbox": sandbox,
 			"approvalPolicy": policy,
 			"approvalsReviewer": reviewer,
-			"baseInstructions": render_system_prompt(surface="text"),
+			"baseInstructions": render_system_prompt(surface="text", provider="codex"),
 			"config": files_config(config) if conv.files else config,
 		}
 		if model := conv.model or cfg.codex_model:

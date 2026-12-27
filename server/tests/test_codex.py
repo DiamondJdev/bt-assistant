@@ -75,7 +75,7 @@ async def test_thread_start_params(monkeypatch, tmp_path):
 	params = sent(log, 'thread/start')[0]['params']
 	assert params['sandbox'] == 'read-only'
 	assert params['approvalPolicy'] == 'untrusted'
-	assert params['baseInstructions'] == render_system_prompt(surface='text')
+	assert params['baseInstructions'] == render_system_prompt(surface='text', provider='codex')
 	assert params['cwd'] == config.get_config().codex_cwd
 	bt = params['config']['mcp_servers']['bt']
 	assert bt['http_headers']['Authorization'] == 'Bearer ' + TOKENS.issue('s1')
