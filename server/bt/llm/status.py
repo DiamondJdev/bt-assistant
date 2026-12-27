@@ -8,7 +8,7 @@ import json
 import logging
 import os
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal
@@ -183,7 +183,7 @@ class StatusBoard:
 		self.sign_ins = 0  # Codex sign-ins so far, for every provider object: a job has one of its own
 		# Goes up when a provider's cached status is dropped, so a check already running isn't kept.
 		self._drops: Counter[str] = Counter()
-		self._lock = asyncio.Lock()
+		self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)  # a check can take many seconds
 		self._listeners: list[Listener] = []
 		self._shown: dict[str, dict[str, Any]] = {}
 		self._timers: dict[str, asyncio.TimerHandle] = {}
@@ -240,7 +240,7 @@ class StatusBoard:
 		return status
 
 	async def _get(self, key: str) -> ProviderStatus:
-		async with self._lock:
+		async with self._locks[key]:
 			now = time.time()
 			hit = self._cache.get(key)
 			ttl = ERROR_SECS if hit and hit[1].status == "error" else CACHE_SECS
@@ -328,11 +328,13 @@ class StatusBoard:
 	async def shown(self) -> list[ProviderStatus]:
 		if get_config().local:
 			return [await self.get("ollama")]
-		return [await self.get("claude"), await self.get("codex")]
+		return await self._each("claude", "codex")
 
 	async def all(self) -> list[ProviderStatus]:
-		keys = ["claude", "codex"] + (["ollama"] if get_config().local else [])
-		return [await self.get(key) for key in keys]
+		return await self._each("claude", "codex", *(["ollama"] if get_config().local else []))
+
+	async def _each(self, *keys: str) -> list[ProviderStatus]:
+		return list(await asyncio.gather(*(self.get(key) for key in keys)))
 
 
 def _owner(key: str, account: int | None) -> str | tuple[str, int]:

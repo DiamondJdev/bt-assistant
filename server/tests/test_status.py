@@ -433,6 +433,34 @@ async def test_listener_hears_a_change_once(monkeypatch):
 	assert heard == [[_ready('claude')]]
 
 
+@pytest.mark.parametrize('ask', ['shown', 'all'])
+@sync
+async def test_a_slow_check_does_not_hold_up_the_other_provider(monkeypatch, ask):
+	board, claude_done = StatusBoard(), asyncio.Event()
+
+	async def check(key):
+		if key == 'codex':
+			await claude_done.wait()  # or this would never end
+		return _ready(key)
+
+	monkeypatch.setattr(board, '_check', check)
+	slow = asyncio.create_task(board.get('codex'))
+	await asyncio.sleep(0)
+	assert (await asyncio.wait_for(board.get('claude'), 1)).status == 'ready'
+	claude_done.set()
+	await slow
+
+	both = asyncio.Barrier(2)
+
+	async def together(key):
+		await both.wait()
+		return _ready(key)
+
+	board._cache.clear()
+	monkeypatch.setattr(board, '_check', together)
+	assert [s.key for s in await asyncio.wait_for(getattr(board, ask)(), 1)] == ['claude', 'codex']
+
+
 @sync
 async def test_a_check_overtaken_by_invalidate_is_not_kept(monkeypatch):
 	board = StatusBoard()
