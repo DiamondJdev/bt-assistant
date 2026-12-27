@@ -1,6 +1,6 @@
 # Chat permission modes
 
-Date: 2026-12-24. Status: approved 2026-12-24. Covers Chat 7 in [issues.md](../../issues.md).
+Date: 2026-12-24. Status: approved 2026-12-24.
 
 The owner wants the permission modes that Claude Code and Codex have, in the row under Chat's message box. Today no Mac turn can read a file or run a command, so a mode would have nothing to control. This design gives Chat that access, working from a folder the owner picks.
 
