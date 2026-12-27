@@ -184,7 +184,10 @@ async def sessions(q: Annotated[str, Query(max_length=200)] = "", limit: Limit =
 
 @app.get("/memories")
 async def memories() -> list[dict[str, str]]:
-	index = await asyncio.to_thread(get_memory().index)
+	try:
+		index = await asyncio.to_thread(get_memory().index)
+	except OSError as exc:
+		raise HTTPException(503, "BT can't read its memory folder.") from exc
 	return [{"name": m.name, "description": m.description, "type": m.type, "updated": m.updated} for m in index]
 
 
