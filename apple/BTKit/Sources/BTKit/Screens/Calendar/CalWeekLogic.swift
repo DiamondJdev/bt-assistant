@@ -90,6 +90,12 @@ extension CalWeekLayout {
             + " – " + time(event.end, calendar: calendar) + " " + endPeriod
     }
 
+    /// What VoiceOver says for a block, which doesn't have its column's date.
+    static func spoken(_ event: CalendarEvent, calendar: Calendar) -> String {
+        [event.title, CalFormat.string(event.start, "EEEE, MMM d", calendar), range(event, calendar: calendar), event.location ?? "No location"]
+            .joined(separator: ", ")
+    }
+
     static func time(_ date: Date, calendar: Calendar) -> String {
         let hour = (calendar.component(.hour, from: date) + 11) % 12 + 1
         let minute = calendar.component(.minute, from: date)

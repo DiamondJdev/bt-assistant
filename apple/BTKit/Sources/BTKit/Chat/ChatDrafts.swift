@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// The message being written: its files, whether it can go, and the copy of it on disk.
 extension ChatModel {
@@ -83,6 +83,11 @@ extension ChatModel {
         }
         // Not into an edit made since: it goes under that, with the draft.
         let back = ChatDraft(text: text, files: files)
+        if !isShown, let chats = draftBeforeVisit {
+            // The box is Inbox's, and closing it puts this one back.
+            draftBeforeVisit = back.joined(with: chats)
+            return saveDraft()
+        }
         if editing == nil { currentDraft = back.joined(with: currentDraft) } else { draftBeforeEdit = back.joined(with: draftBeforeEdit) }
     }
 
@@ -92,6 +97,7 @@ extension ChatModel {
         let new = Dictionary(uniqueKeysWithValues: zip(missing.map(\.id), files.renew(missing)))
         draftFiles = draftFiles.map { new[$0.id] ?? $0 }
         draftBeforeEdit.files = draftBeforeEdit.files.map { new[$0.id] ?? $0 }
+        if let chats = draftBeforeVisit { draftBeforeVisit?.files = chats.files.map { new[$0.id] ?? $0 } }
         uploadDraftFiles()
     }
 
@@ -122,6 +128,14 @@ extension ChatModel {
         savingDraft = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             if !Task.isCancelled { self?.saveDraft() }
+        }
+    }
+
+    /// Quitting can come before that moment is over.
+    func saveDraftOnQuit() {
+        // Without a queue it runs before the notification returns, which is the last chance.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveDraft() }
         }
     }
 

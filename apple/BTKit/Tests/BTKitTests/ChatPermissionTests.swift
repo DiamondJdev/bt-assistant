@@ -41,6 +41,19 @@ import Testing
         return (chat, sending)
     }
 
+    /// Inbox, Home and both composers read these, and a reply can come in hundreds of pieces.
+    @Test func aPieceOfTheReplyChangesOnlyTheText() async throws {
+        let (chat, sending) = try await waiting([Self.ask("a")])
+        var redraws = 0
+        withObservationTracking { _ = (chat.permissions.waiting, chat.runningSession, chat.activity) } onChange: { MainActor.assumeIsolated { redraws += 1 } }
+        provider.say("Hel")
+        try await eventually { chat.streamingText == "Hel" }
+        #expect(redraws == 0 && chat.asks.count == 1)
+        await chat.stop()
+        await sending.value
+        #expect(redraws == 1 && chat.asks.isEmpty)
+    }
+
     // MARK: The folder
 
     @Test func aChatStartsWithoutAFolder() async throws {

@@ -117,6 +117,8 @@ public final class DirectTurnCoordinator {
     private let store: PendingTurnStore
     private let channel: DirectChannel
     private let backoff: [Duration]
+    /// A connection that lasted this long was a good one, so the next is made at once.
+    private static let steady = Duration.seconds(30)
     /// What Firefly shares with every app: conversations' lengths, approval requests and so on.
     let changes: ChangeFeed
     /// Chats deleted here that Firefly may not have deleted yet.
@@ -190,28 +192,41 @@ public final class DirectTurnCoordinator {
         connecting = nil
         channel.close()
         guard server != nil else { return }
+        stayConnected()
+    }
+
+    private func stayConnected() {
         keepingConnected = Task { [weak self] in await self?.keepConnected() }
     }
 
     private func keepConnected() async {
         var failures = 0
         while !Task.isCancelled {
+            var connected: ContinuousClock.Instant?
             do {
                 try await reconnect()
-                failures = 0
+                connected = .now
             } catch Failure.blocked where channel.isReady {
-                failures = 0  // only the leftover turn is stuck
+                connected = .now  // only the leftover turn is stuck
             } catch Failure.refused {
-                return  // It speaks another version, and asking again won't change that. A send still tries.
-            } catch {
+                // It speaks another version, and asking again won't change that. A send still tries, and starts this again.
+                guard !Task.isCancelled else { return }
+                keepingConnected = nil
                 onConnection?(false)
-                try? await Task.sleep(for: backoff[min(failures, backoff.count - 1)])
-                failures += 1
+                return
+            } catch {}
+            if connected != nil {
+                await channel.untilClosed()
+                guard !Task.isCancelled else { return }
+            }
+            onConnection?(false)
+            // One that ends right after it's made is a failure too, or a server that drops each one is asked without a pause.
+            if let connected, .now - connected >= Self.steady {
+                failures = 0
                 continue
             }
-            await channel.untilClosed()
-            guard !Task.isCancelled else { return }
-            onConnection?(false)
+            try? await Task.sleep(for: backoff[min(failures, backoff.count - 1)])
+            failures += 1
         }
     }
 
@@ -248,6 +263,7 @@ public final class DirectTurnCoordinator {
         }
         guard self.server == server else { throw Failure.offline }
         onConnection?(true)
+        if keepingConnected == nil { stayConnected() }  // the server was updated since it was refused
     }
 
     /// Saves Firefly's list where the runtime looks for it (`bt/llm/claude_models.py`), so it lasts while Firefly is away.

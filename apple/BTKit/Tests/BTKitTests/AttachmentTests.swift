@@ -500,7 +500,7 @@ private struct UploadsAPI: AttachmentAPI {
         ]]
         chat.draft = "Hi"
         await chat.send()
-        let steps = try #require(chat.pastActivity[chat.turns.last?.id ?? ""])
+        let steps = try #require(chat.pastActivity[chat.turns.last?.id ?? ""]?.steps)
         #expect(steps.count == 3 && steps[0] == .reasoning(item: "a", text: "Check the week") && steps[2] == .declined("command"))
         #expect(ChatText.step(steps[2]).contains("a shell command"))
         #expect([ActivityStep.tool(id: "c", name: "x", worked: nil)].settling("c", worked: false) == [.tool(id: "c", name: "x", worked: false)])

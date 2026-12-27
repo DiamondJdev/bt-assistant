@@ -58,7 +58,7 @@ public final class AppStore {
     public let inbox: InboxModel?
     /// EventKit. Without one, `events` are sample data kept in memory.
     public let calendarSource: (any CalendarSource)?
-    /// The last calendar write that failed, until the next successful reload.
+    /// The last calendar write that failed, until one works or Calendar changes.
     public private(set) var calendarError: String?
     public private(set) var calendarSyncedAt: Date?
     /// False until events were read with access on. EventKit returns none, not an error, while it's off.
@@ -235,6 +235,9 @@ public final class AppStore {
     /// "End session" in focus mode, "Start session N" from a break.
     public func endOrStartNext() {
         if let pomodoro {
+            // Skipping a work phase nobody started would count it and start its break.
+            let state = pomodoro.state
+            if state.phase == .work, !state.isRunning, !state.isPaused { return }
             pomodoro.skip()
             pomodoro.start()
             syncFocus()
@@ -296,6 +299,7 @@ public final class AppStore {
         synced.plannedSeconds = Int(planned)
         synced.remainingSeconds = Int(remaining.rounded(.up))
         synced.isPaused = !state.isRunning
+        synced.isIdle = !active
         synced.number = state.phase == .work ? done + 1 : max(1, done)
         synced.plannedCount = max(pomodoro.durations.longBreakEvery, synced.number)
         synced.startedAt = state.startedAt ?? minute
@@ -336,8 +340,9 @@ public final class AppStore {
     /// "50/10" → 50, "2×25" → 25.
     static func sessionMinutes(_ plan: String) -> Int? {
         let parts = plan.split(whereSeparator: { $0 == "/" || $0 == "×" || $0 == "x" })
-        guard parts.count == 2 else { return nil }
-        return plan.contains("/") ? Int(parts[0]) : Int(parts[1])
+        // The plan comes from an event's URL, so it can say anything.
+        guard parts.count == 2, let minutes = Int(plan.contains("/") ? parts[0] : parts[1]), (1...24 * 60).contains(minutes) else { return nil }
+        return minutes
     }
 
     // MARK: Calendar
@@ -347,7 +352,7 @@ public final class AppStore {
     }
 
     public func events(on day: Date) -> [CalendarEvent] {
-        events.filter { calendar.isDate($0.start, inSameDayAs: day) }.sorted { $0.start < $1.start }
+        CalDates.events(on: day, in: events, calendar)
     }
 
     /// All-day events covering any part of `day`, multi-day ones on each day they span.
@@ -358,14 +363,14 @@ public final class AppStore {
 
     @discardableResult
     public func addEvent(_ event: CalendarEvent) -> CalendarEvent? {
-        guard let saved = written(event) else { return nil }
+        guard let saved = written(event, isNew: true) else { return nil }
         events.append(saved)
         return saved
     }
 
     @discardableResult
     public func updateEvent(_ event: CalendarEvent) -> CalendarEvent? {
-        guard let i = events.firstIndex(where: { $0.id == event.id }), let saved = written(event) else { return nil }
+        guard let i = events.firstIndex(where: { $0.id == event.id }), let saved = written(event, isNew: false) else { return nil }
         events[i] = saved
         if selectedEventID == event.id { selectedEventID = saved.id }
         return saved
@@ -377,6 +382,7 @@ public final class AppStore {
         if let calendarSource, !Self.localKinds.contains(events[i].kind) {
             do {
                 try calendarSource.delete(events[i])
+                calendarError = nil
             } catch {
                 return calendarWriteFailed(error)
             }
@@ -389,10 +395,12 @@ public final class AppStore {
     static let localKinds: Set<EventKind> = [.btDraft, .focusLogged]
 
     /// The event as the source stored it, or nil when the write failed.
-    private func written(_ event: CalendarEvent) -> CalendarEvent? {
+    private func written(_ event: CalendarEvent, isNew: Bool) -> CalendarEvent? {
         guard let calendarSource, !Self.localKinds.contains(event.kind) else { return event }
         do {
-            return try calendarSource.save(event)
+            let saved = try isNew ? calendarSource.save(event) : calendarSource.update(event)
+            calendarError = nil
+            return saved
         } catch {
             return calendarWriteFailed(error)
         }
@@ -423,7 +431,7 @@ public final class AppStore {
         loadedWindow = window
         calendarSyncedAt = now
         calendarWasRead = calendarSource?.hasAccess == true
-        if let id = selectedEventID, event(id) == nil { selectedEventID = nil }
+        if let id = selectedEventID, event(id) == nil, !allDayEvents.contains(where: { $0.id == id }) { selectedEventID = nil }
     }
 
     private func loggedFocusEvents(_ pomodoro: PomodoroModule, in window: DateInterval) -> [CalendarEvent] {
@@ -457,7 +465,7 @@ public final class AppStore {
     }
 
     /// Re-reads coding activity when it changed or the day rolled over. Goals, roadmaps and
-    /// tracked repos live here, so they carry over. ponytail: in memory only; lost on relaunch.
+    /// tracked repos live here, so they carry over; `SavedPlans` keeps them for the next launch.
     func reloadProjectsIfNeeded() {
         guard let codeSource else { return }
         let day = calendar.startOfDay(for: now)

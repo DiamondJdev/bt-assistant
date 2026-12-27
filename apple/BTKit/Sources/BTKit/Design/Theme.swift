@@ -4,7 +4,6 @@ import SwiftUI
 /// Sand Grid color tokens from design/HANDOFF.md.
 public extension Color {
     static let btGround = Color(hex: 0xE9DFD3)
-    static let btGroundDeep = Color(hex: 0xDCD0C2)
     static let btPaper = Color(hex: 0xF4EDE4)
     static let btInk = Color(hex: 0x2E2218)
     static let btInkOnDark = Color(hex: 0xF4EDE4)

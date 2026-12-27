@@ -219,6 +219,35 @@ import Testing
         #expect(chat.selectedSessionID == "other" && chat.draft == "half a message")
     }
 
+    /// It was on its way when the pitch was opened, and the box is Inbox's then.
+    @Test func aChatMessageThatFailsDuringAVisitGoesBackToChat() async throws {
+        let (_, direct) = try await inbox([pitch(), action("a")])
+        let chat = ChatModel(direct: direct)
+        await chat.select("other")
+        let sent = SentTurn(view: chat.view, turnID: "t")
+        chat.draft = "typed since"
+        let visit = InboxVisit(chat: chat, pitchID: "p")
+        await visit.begin()
+        chat.draft = "a reply to the pitch"
+        chat.takeBack("the failed one", [], shownAs: sent)
+        #expect(chat.draft == "a reply to the pitch")
+        await visit.end()
+        #expect(chat.draft == "the failed one\ntyped since")
+    }
+
+    @Test func aDraftSurvivesOpeningAnotherChatFromAPitch() async throws {
+        let (_, direct) = try await inbox([pitch(), action("a")])
+        let chat = ChatModel(direct: direct)
+        await chat.select("other")
+        chat.draft = "half a message"
+        let visit = InboxVisit(chat: chat, pitchID: "p")
+        await visit.begin()
+        // A notification for a third chat, clicked before the pitch's window has gone.
+        await chat.select("third")
+        await visit.end()
+        #expect(chat.selectedSessionID == "third" && chat.draft == "half a message")
+    }
+
     // MARK: Freshness
 
     @Test func cachedItemsSayHowOldTheyAre() async throws {

@@ -51,6 +51,7 @@ public struct BTHeaderContext: View {
     }
 
     private var focusLabel: String {
+        if store.focus.isIdle { return store.focus.mode == .break ? "Break not started" : "Focus not started" }
         if store.focus.mode == .break { return "On break" }
         return store.focus.isPaused ? "Focus paused" : "Focus running"
     }

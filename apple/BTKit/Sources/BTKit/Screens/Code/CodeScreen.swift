@@ -66,21 +66,8 @@ public struct CodeHeaderContext: View {
 
 /// Term week numbering for the header and the "All projects" label.
 enum CodeTermWeek {
-    // ponytail: fixed fall-term start (the week of Aug 24); read it from a term setting once one exists.
-    static let termStart = DateComponents(month: 8, day: 24)
-
-    /// 1-based week of the term containing `now`.
-    static func number(now: Date, calendar: Calendar) -> Int {
-        let year = calendar.component(.year, from: now)
-        func start(_ y: Int) -> Date {
-            var c = termStart
-            c.year = y
-            let day = calendar.date(from: c) ?? now
-            return calendar.dateInterval(of: .weekOfYear, for: day)?.start ?? day
-        }
-        let begin = start(year) <= now ? start(year) : start(year - 1)
-        return (calendar.dateComponents([.weekOfYear], from: begin, to: now).weekOfYear ?? 0) + 1
-    }
+    /// The same week Today shows.
+    static func number(now: Date, calendar: Calendar) -> Int { TodayFormat.term(now, calendar).week }
 
     /// "Week 9 · Oct 19 – 25", or "Oct 26 – Nov 1" across months.
     static func label(now: Date, calendar: Calendar) -> String {

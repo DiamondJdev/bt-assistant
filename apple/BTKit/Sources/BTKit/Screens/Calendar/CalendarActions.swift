@@ -41,27 +41,6 @@ extension AppStore {
 
     // MARK: Editing
 
-    /// Moves a block by whole minutes, keeping its length.
-    func calNudge(_ id: String, minutes: Int) {
-        guard var e = event(id) else { return }
-        e.start = e.start.addingTimeInterval(Double(minutes * 60))
-        e.end = e.end.addingTimeInterval(Double(minutes * 60))
-        updateEvent(e)
-    }
-
-    func calSetTitle(_ id: String, _ title: String) {
-        guard var e = event(id), e.title != title else { return }
-        e.title = title
-        updateEvent(e)
-    }
-
-    func calSetRunAsFocus(_ id: String, _ on: Bool) {
-        guard var e = event(id) else { return }
-        e.runAsFocus = on
-        if on, e.focusPlan == nil { e.focusPlan = "50/10" }
-        updateEvent(e)
-    }
-
     /// First free hour-long slot from the next whole hour, 8 AM–10 PM, over the coming week.
     func calNextFreeSlot(after date: Date, length: TimeInterval = 3600) -> Date? {
         let startHour = Int(CalTimeline.startHour), endHour = Int(CalTimeline.endHour)
@@ -83,61 +62,19 @@ extension AppStore {
     @discardableResult
     func calNewEvent() -> CalendarEvent {
         let opening = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: calendarDate)!
-        let searchStart = calendar.isDate(calendarDate, inSameDayAs: now) ? max(opening, now) : opening
+        let isToday = calendar.isDate(calendarDate, inSameDayAs: now)
+        let searchStart = isToday ? max(opening, now) : opening
+        let quarter: TimeInterval = 15 * 60
+        let nextQuarter = Date(timeIntervalSinceReferenceDate: (now.timeIntervalSinceReferenceDate / quarter).rounded(.up) * quarter)
         let free = calNextFreeSlot(after: searchStart)
-        let start = free.flatMap { calendar.isDate($0, inSameDayAs: calendarDate) ? $0 : nil } ?? opening
+        let start = free.flatMap { calendar.isDate($0, inSameDayAs: calendarDate) ? $0 : nil } 
+            ?? (!isToday ? opening : calendar.isDate(nextQuarter, inSameDayAs: calendarDate) ? nextQuarter : now)
         let event = CalendarEvent(
             title: "New event", start: start, end: start.addingTimeInterval(3600),
             kind: .studyPlanned, source: .bt, runAsFocus: true, focusPlan: "50/10"
         )
         calendarScreen.eventEditor = CalEventDraft(event: event, isNew: true)
         return event
-    }
-
-    // MARK: Week BT bar
-
-    /// The block under review, else the earliest BT draft in the week shown.
-    var calDraftEvent: CalendarEvent? {
-        if let before = calendarScreen.draft.before { return event(before.id) }
-        let week = calendar.dateInterval(of: .weekOfYear, for: calendarDate)
-        return events.filter { $0.kind == .btDraft && week?.contains($0.start) == true }.min { $0.start < $1.start }
-    }
-
-    func calKeepDraft() {
-        calResolveDraft(.kept) { e in
-            e.kind = .studyPlanned
-            e.runAsFocus = true
-            if e.focusPlan == nil { e.focusPlan = "2×25" }
-        }
-    }
-
-    func calMoveDraftLater() {
-        calResolveDraft(.moved) { e in
-            e.start = e.start.addingTimeInterval(3600)
-            e.end = e.end.addingTimeInterval(3600)
-        }
-    }
-
-    func calDiscardDraft() {
-        guard let e = calDraftEvent else { return }
-        calendarScreen.draft = CalDraftReview(outcome: .discarded, before: e)
-        deleteEvent(e.id)
-    }
-
-    /// Puts the draft back as it was before Keep / Move / Discard.
-    func calUndoDraft() {
-        if let before = calendarScreen.draft.before {
-            if event(before.id) != nil { updateEvent(before) } else { addEvent(before) }
-        }
-        calendarScreen.draft = CalDraftReview()
-    }
-
-    private func calResolveDraft(_ outcome: CalDraftReview.Outcome, _ change: (inout CalendarEvent) -> Void) {
-        guard let before = calDraftEvent else { return }
-        var e = before
-        change(&e)
-        updateEvent(e)
-        calendarScreen.draft = CalDraftReview(outcome: outcome, before: before)
     }
 
     // MARK: Day

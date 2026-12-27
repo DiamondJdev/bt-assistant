@@ -100,13 +100,14 @@ struct PomodoroModuleTests {
 
     @Test func recoversPhaseThatEndedWhileClosed() throws {
         let first = makeModule()
-        first.start()
+        first.startWork(length: 1500, label: "Discrete HW")
         let endsAt = try #require(first.state.endsAt)
         clock.now = endsAt + 3600
 
         let second = makeModule()
         #expect(try sessions().count == 1)
         #expect(try sessions().first?.end == endsAt)
+        #expect(try sessions().first?.label == "Discrete HW")
         #expect(second.state.phase == .shortBreak)
 
         _ = makeModule()

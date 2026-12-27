@@ -141,10 +141,12 @@ public actor CompanionService: CodexSignInAPI, DirectRuntime {
                 Task { await read(events) }
             }
         }
+        let mine = starting
         do {
-            try await starting?.value
+            try await mine?.value
         } catch {
-            starting = nil
+            // Another caller may have cleared it already and begun a new one.
+            if starting == mine { starting = nil }
             throw error
         }
     }

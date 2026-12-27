@@ -5,6 +5,8 @@ import SwiftUI
 public struct ChatSettingsView: View {
     @AppStorage("serverAddress") private var serverAddress = ""
     @AppStorage(RuntimeProfile.remoteHubKey) private var allowRemoteHub = false
+    /// The address once typing paused. Half an address can be another server's.
+    @State private var typed: String?
     private let isDev: Bool
     /// This Mac's own sign-in. Nil in a build that only talks to the server.
     private let local: (any CodexSignInAPI)?
@@ -22,8 +24,12 @@ public struct ChatSettingsView: View {
                 Toggle("Allow a server that isn't on this Mac", isOn: $allowRemoteHub)
             }
             if let endpoints = ChatEndpoints(serverAddress: serverAddress) {
-                CodexSignInSection(title: local == nil ? "Codex" : "Codex on the server", api: URLSessionChatAPI(endpoints: endpoints))
-                    .id(serverAddress)
+                let title = local == nil ? "Codex" : "Codex on the server"
+                if typed == serverAddress {
+                    CodexSignInSection(title: title, api: URLSessionChatAPI(endpoints: endpoints)).id(serverAddress)
+                } else {
+                    Section(title) { Text("Checking Codex…").font(.inter(13)).foregroundStyle(Color.btMuted) }
+                }
             } else {
                 Text(isDev && !allowRemoteHub
                     ? "BT Dev only connects to this Mac. Use an address like http://127.0.0.1:8081, or allow other servers above."
@@ -37,6 +43,11 @@ public struct ChatSettingsView: View {
         }
         .padding()
         .frame(width: 420)
+        .task(id: serverAddress) {
+            // As long as `BTServerAddressSync` waits. The saved address needs no wait.
+            if typed != nil { guard (try? await Task.sleep(for: .milliseconds(700))) != nil else { return } }
+            typed = serverAddress
+        }
     }
 }
 

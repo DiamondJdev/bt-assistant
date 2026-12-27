@@ -32,6 +32,17 @@ import Testing
         (FileManager.default.enumerator(atPath: folder.path)?.allObjects as? [String] ?? []).filter { !$0.hasSuffix("direct") && $0 != "BT Dev" }
     }
 
+    @Test func closingItForgetsItsParsedText() async throws {
+        _ = MarkdownCache.text("a secret", style: "plain") { AttributedString("a secret") }
+        try await opened().0.close()
+        var isParsedAgain = false
+        _ = MarkdownCache.text("a secret", style: "plain") {
+            isParsedAgain = true
+            return AttributedString("a secret")
+        }
+        #expect(isParsedAgain)
+    }
+
     @Test func itRunsWithoutAServerAndSavesNothing() async throws {
         let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
         let (temporary, chat) = try await opened(defaults: defaults)

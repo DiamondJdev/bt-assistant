@@ -18,7 +18,7 @@ struct NowPlayingCell: View {
                 Text(live == nil ? "Sample" : "Apple Music")
             }
             .monoLabel()
-            artwork
+            Artwork(data: live?.artwork)
             VStack(alignment: .leading, spacing: 4) {
                 Text(live?.title ?? "[Track \(state.track + 1) title]")
                     .interStyle(20, .medium, tracking: -0.015)
@@ -40,21 +40,6 @@ struct NowPlayingCell: View {
                 state.advance(playing: isPlaying)
             }
         }
-    }
-
-    @ViewBuilder private var artwork: some View {
-        ZStack {
-            Color.btInk
-            if let data = live?.artwork, let image = NSImage(data: data) {
-                Image(nsImage: image).resizable().scaledToFill()
-            } else {
-                ConcentricArt().frame(width: 180, height: 180)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 180)
-        .clipped()
-        .accessibilityHidden(true)
     }
 
     private var progressBar: some View {
@@ -115,6 +100,26 @@ struct NowPlayingCell: View {
     private func skip(_ offset: Int) {
         if live != nil { offset > 0 ? store.nowPlaying?.next() : store.nowPlaying?.previous() }
         state.skip(by: offset)
+    }
+}
+
+/// Apart from the cell, which draws again each second while music plays, so the picture is decoded once.
+private struct Artwork: View {
+    let data: Data?
+
+    var body: some View {
+        ZStack {
+            Color.btInk
+            if let data, let image = NSImage(data: data) {
+                Image(nsImage: image).resizable().scaledToFill()
+            } else {
+                ConcentricArt().frame(width: 180, height: 180)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 180)
+        .clipped()
+        .accessibilityHidden(true)
     }
 }
 

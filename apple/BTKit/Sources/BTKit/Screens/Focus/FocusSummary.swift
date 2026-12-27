@@ -33,6 +33,7 @@ struct FocusSummary {
     }
 
     var isBreak: Bool { session.mode == .break }
+    private var isPaused: Bool { session.isPaused && !session.isIdle }
 
     // MARK: Hard stop
 
@@ -60,7 +61,7 @@ struct FocusSummary {
     // MARK: Ring
 
     var sessionLabel: String {
-        isBreak ? "Break · \(ActiveFocusSession.breakLength / 60) min" : "Session \(session.number) of \(session.plannedCount)"
+        isBreak ? "Break · \(session.plannedSeconds / 60) min" : "Session \(session.number) of \(session.plannedCount)"
     }
 
     var taskLabel: String { isBreak ? "Stand up, water, no phone" : session.taskTitle }
@@ -72,23 +73,28 @@ struct FocusSummary {
             : "Break at \(time(now.addingTimeInterval(Double(session.remainingSeconds))))"
     }
 
+    /// EventKit events have the class kind unless they're BT's or work, so the kind alone doesn't tell.
+    private var isNextClass: Bool { next.map { CalWeekKind.classify($0) == .classSession } ?? false }
+
     /// "Class at 1:30"
     var nextEventLabel: String {
         guard let next else { return noEventLabel }
-        let name = next.kind == .classSession ? "Class" : (nextShortTitle ?? next.title)
+        let name = isNextClass ? "Class" : (nextShortTitle ?? next.title)
         return "\(name) at \(time(next.start))"
     }
 
     var ofLabel: String {
         if session.remainingSeconds == 0 { return isBreak ? "Break over" : "Session complete" }
         let total = "of \(ActiveFocusSession.clock(session.plannedSeconds))"
-        return session.isPaused ? "Paused · \(total)" : total
+        return isPaused ? "Paused · \(total)" : total
     }
 
     /// `ofLabel` turns accentText when paused or finished.
-    var ofIsAlert: Bool { session.isPaused || session.remainingSeconds == 0 }
+    var ofIsAlert: Bool { isPaused || session.remainingSeconds == 0 }
 
-    var pauseLabel: String { session.isPaused ? "Resume" : "Pause" }
+    var pauseLabel: String { session.isIdle ? "Start" : session.isPaused ? "Resume" : "Pause" }
+    /// A break that waits can be skipped, but a session that waits can't be ended.
+    var canEnd: Bool { isBreak || !session.isIdle }
     var endLabel: String { isBreak ? "Start session \(session.number + 1)" : "End session" }
 
     // MARK: Goals and totals
@@ -114,7 +120,7 @@ struct FocusSummary {
         switch (isBreak, leave) {
         case let (false, leave?): return ("At the break I’ll fade the music and", "remind you to leave by \(leave).")
         case (false, nil): return ("At the break I’ll fade the music.", "Nothing else is on today.")
-        case let (true, leave?): return ("Music is paused for your break.", "Leave for class by \(leave).")
+        case let (true, leave?): return ("Music is paused for your break.", "Leave \(isNextClass ? "for class " : "")by \(leave).")
         case (true, nil): return ("Music is paused for your break.", "Stand up and stretch.")
         }
     }

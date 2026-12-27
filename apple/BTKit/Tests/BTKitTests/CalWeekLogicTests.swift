@@ -52,6 +52,11 @@ struct CalWeekLogicTests {
         #expect(CalWeekLayout.range(event(start: date(28, 11), end: date(28, 12, 30)), calendar: calendar) == "11 AM – 12:30 PM")
     }
 
+    @Test func aBlockSaysItsDayAloud() {
+        #expect(CalWeekLayout.spoken(event("Lab", start: date(27, 11), end: date(27, 12, 30)), calendar: calendar)
+            == "Lab, Tuesday, Oct 27, 11 AM – 12:30 PM, No location")
+    }
+
     @Test func weeklyViewShowsPointEventsAndDeadlinesWithoutInventingDuration() {
         let assignment = event("Assignment", start: date(28, 23, 59), end: date(28, 23, 59))
         var deadline = event("Deadline", start: date(28), end: date(28))

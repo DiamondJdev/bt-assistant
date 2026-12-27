@@ -151,21 +151,24 @@ extension ChatModel: PicksModel {
         guard let direct else { return }
         providerLoads += 1
         let load = providerLoads
-        var overtaken = false
-        for provider in Self.directProviders {
-            let report = await direct.report(on: provider, refresh: refresh)
-            // An answer to an older question must not replace a newer one, or bring back what a sign-out dropped.
-            guard load > shownLoads[provider, default: 0] else {
-                overtaken = true
-                continue
-            }
-            shownLoads[provider] = load
-            runtimes[provider] = report
+        // Together, so a CLI that answers late doesn't hold up the other one's models.
+        let asking = Self.directProviders.map { provider in
+            Task { await show(direct.report(on: provider, refresh: refresh), of: provider, from: load) }
         }
+        var overtaken = false
+        for answer in asking where await !answer.value { overtaken = true }
         let found = Self.directProviders.compactMap { runtimes[$0]?.value?.status }
         if !found.isEmpty { providers = found }
         // The load that overtook a refresh may show what was known before it. The runtime has the new answer now.
         if refresh, overtaken { await loadLocalProviders() }
+    }
+
+    /// False when a newer load has answered: this one must not replace it, or bring back what a sign-out dropped.
+    private func show(_ report: SourceState<RuntimeReport>, of provider: String, from load: Int) -> Bool {
+        guard load > shownLoads[provider, default: 0] else { return false }
+        shownLoads[provider] = load
+        runtimes[provider] = report
+        return true
     }
 
     /// Who answers the next message. The conversation's own provider wins over the owner's usual one.

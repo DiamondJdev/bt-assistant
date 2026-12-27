@@ -30,7 +30,13 @@ public protocol CalendarSource: AnyObject {
     func events(in interval: DateInterval) -> [CalendarEvent]
     /// Returns the event as stored; EventKit can give an edited occurrence a new id.
     func save(_ event: CalendarEvent) throws -> CalendarEvent
+    /// The same for an event that is there already. Throws if it isn't any more, where `save` would make a new one.
+    func update(_ event: CalendarEvent) throws -> CalendarEvent
     func delete(_ event: CalendarEvent) throws
+}
+
+extension CalendarSource {
+    public func update(_ event: CalendarEvent) throws -> CalendarEvent { try save(event) }
 }
 
 /// Editor coding sessions, one project per editor project name. Roadmaps and goals stay in `AppStore`.

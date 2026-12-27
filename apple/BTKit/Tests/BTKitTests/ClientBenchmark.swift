@@ -46,7 +46,6 @@ import Testing
             try #expect(app.isAtBottom, "it left its newest message")
             // Fast for reading: 120 points a frame is 7,200 a second. The messages come into view for the first time.
             try await record("scroll up in it, per frame", per: 60) { try await app.scroll(by: -120, frames: 60) }
-            try await record("jump through it, ten messages a step", per: 20) { try await app.jumpThrough(steps: 20) }
             try await record("type in it, per letter", per: 20) {
                 for letter in "Twenty letters typed" {
                     app.chat.draft.append(letter)
@@ -89,6 +88,19 @@ import Testing
                 }
             }
             if round == Self.rounds { try app.draw("home") }
+
+            // Last, because it leaves every message drawn.
+            app.router.select(.chat)
+            app.chat.startNewConversation()
+            try await app.settle()
+            await app.chat.select(Self.session)
+            try await app.settle()
+            try await Task.sleep(for: .milliseconds(250))
+            try await app.settle()
+            var screens = 0
+            try await record("scroll up through all of it, in total") { screens = try await app.scrollToTheFirstMessage() }
+            #expect(screens > Self.turns / 10, "it stopped before the first message")
+            if round == Self.rounds { print("BENCH scrolled \(screens) screens") }
         }
 
         #expect(app.chat.errorMessage == nil)
@@ -104,23 +116,27 @@ import Testing
 
 /// The Mac 11 window over fakes, off the edge of the screen.
 @MainActor
-private final class BenchmarkApp {
+final class BenchmarkApp {
     private static let deltas = 60
+
+    private var replies = 0
 
     let setup = DirectSetup()
     let chat: ChatModel
     let store: AppStore
     let router: Mac11Router
-    private let window: NSWindow
+    let window: NSWindow
     private let host: NSView
-    private let container: ModelContainer
+    /// Kept until the tests end: closing a window wakes its clock for one last tick, which still reads the focus log.
+    private static var containers: [ModelContainer] = []
 
     init(turns: Int, session: String) async throws {
         let hub = setup.hub
         for index in 0..<60 { hub.history["s-\(index)-short"] = [("user", "Hi"), ("bt", "Hello")] }
         hub.history[session] = (0..<turns).map { $0.isMultiple(of: 2) ? ("user", Self.question($0)) : ("bt", Self.reply($0)) }
         chat = ChatModel(direct: try setup.coordinator(), defaults: UserDefaults(suiteName: UUID().uuidString)!, makeAPI: { _ in HubAPI(hub: hub) })
-        container = try ModelContainer(for: FocusSession.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try ModelContainer(for: FocusSession.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        Self.containers.append(container)
         let clock = TestClock(Date(timeIntervalSince1970: 1_798_000_000))
         let pomodoro = PomodoroModule(
             modelContext: container.mainContext, defaults: UserDefaults(suiteName: UUID().uuidString)!, notifier: FakeNotifier(),
@@ -160,7 +176,9 @@ private final class BenchmarkApp {
         let sending = Task { await chat.send("And then?") }
         try await eventually { [setup] in setup.provider.starts == before + 1 }
         try await settle()
-        let text = Self.reply(1) + "\n\n" + Self.reply(3) + "\n\n" + Self.reply(5)
+        // New text each time, so nothing parsed for an earlier reply helps.
+        replies += 1
+        let text = "Reply \(replies). " + Self.reply(1) + "\n\n\(replies) " + Self.reply(3) + "\n\n\(replies) " + Self.reply(5)
         let size = text.count / Self.deltas + 1
         let pieces = stride(from: 0, to: text.count, by: size).map { String(text.dropFirst($0).prefix(size)) }
         try await record(name, pieces.count) {
@@ -186,6 +204,10 @@ private final class BenchmarkApp {
         }
     }
 
+    var height: Double { get throws { try #require(thread.documentView).frame.height } }
+
+    var offset: Double { get throws { try thread.contentView.bounds.minY } }
+
     func scroll(by points: Double, frames: Int) async throws {
         let thread = try thread
         // From the end, because older messages may be added above.
@@ -199,15 +221,25 @@ private final class BenchmarkApp {
         #expect(abs(distance() - start + points * Double(frames)) < 2, "it jumped or stopped")
     }
 
-    /// From the top of the thread to the bottom.
-    func jumpThrough(steps: Int) async throws {
+    /// A screen at a time, until nothing older is drawn. Returns how many screens that took.
+    func scrollToTheFirstMessage() async throws -> Int {
         let thread = try thread
-        for step in 0...steps {
-            let height = (thread.documentView?.frame.height ?? 0) - thread.contentSize.height
-            thread.contentView.scroll(to: NSPoint(x: 0, y: height * Double(step) / Double(steps)))
+        var (screens, atTop) = (0, 0)
+        while atTop < 3 {
+            atTop = thread.contentView.bounds.minY < 1 ? atTop + 1 : 0
+            if atTop == 0 { screens += 1 }
+            thread.contentView.scroll(to: NSPoint(x: 0, y: max(0, thread.contentView.bounds.minY - thread.contentSize.height)))
             thread.reflectScrolledClipView(thread.contentView)
             try await settle()
         }
+        return screens
+    }
+
+    func scrollToTheEnd() async throws {
+        let thread = try thread
+        thread.contentView.scroll(to: NSPoint(x: 0, y: (thread.documentView?.frame.height ?? 0) - thread.contentSize.height))
+        thread.reflectScrolledClipView(thread.contentView)
+        try await settle()
     }
 
     private func scrollViews(in view: NSView) -> [NSScrollView] {

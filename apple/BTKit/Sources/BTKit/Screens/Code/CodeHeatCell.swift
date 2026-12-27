@@ -12,11 +12,12 @@ struct CodeHeatCell: View {
 
     var body: some View {
         let heat = week.heat
+        let best = week.bestWindow  // reads all of the project's activity a hundred times
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 CodeNoteLabel(number: "1", text: "When you work on it")
                 Spacer()
-                Text(week.bestWindow).monoLabel()
+                Text(best).monoLabel()
             }
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -33,7 +34,7 @@ struct CodeHeatCell: View {
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Heat grid of \(project.name) activity by hour. \(week.bestWindow)")
+                .accessibilityLabel("Heat grid of \(project.name) activity by hour. \(best)")
             }
             HStack(spacing: 8) {
                 Color.clear.frame(width: Self.labelWidth, height: 1)

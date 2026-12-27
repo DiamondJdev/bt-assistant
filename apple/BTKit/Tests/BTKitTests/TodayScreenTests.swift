@@ -28,6 +28,17 @@ struct TodayScreenTests {
         #expect(TodayFormat.shortTitle("MATH 26103 · Discrete Math") == "Discrete Math")
     }
 
+    /// A term lasts until the next one starts, and Code counts the same weeks.
+    @Test(arguments: [
+        (2027, 1, 1, "Fall · Week 19"), (2027, 1, 11, "Spring · Week 1"), (2027, 2, 3, "Spring · Week 4"),
+        (2026, 8, 10, "Summer · Week 11"), (2026, 8, 24, "Fall · Week 1"),
+    ])
+    func termWeeks(year: Int, month: Int, day: Int, label: String) {
+        let date = Calendar.bt.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
+        #expect(TodayFormat.termLabel(date, .bt) == label)
+        #expect(label.hasSuffix("Week \(CodeTermWeek.number(now: date, calendar: .bt))"))
+    }
+
     @Test func agendaStartsWithNowAndSkipsPastEvents() {
         let rows = makeStore().todayAgenda
         #expect(rows.first?.time == "NOW")
@@ -65,6 +76,13 @@ struct TodayScreenTests {
         #expect(slot.start >= store.now)
         let busy = store.events(on: store.now).filter { $0.kind != .deadline && $0.kind != .focusLogged }
         #expect(!busy.contains { $0.start < slot.end && slot.start < $0.end })
+    }
+
+    @Test func aFreeAfternoonBeforeALateEventIsNotFull() throws {
+        let store = makeStore()
+        store.events = [CalendarEvent(title: "Show", start: at(21, 30), end: at(22, 30), kind: .work, source: .google)]
+        #expect(try #require(store.todayBookingSlot).start == at(12, 50))
+        #expect(store.todayProposal.map(\.text).joined() == "You have 524 minutes before Show. There’s room for session 3 at 12:50.")
     }
 
     @Test func noSlotLateAtNight() {

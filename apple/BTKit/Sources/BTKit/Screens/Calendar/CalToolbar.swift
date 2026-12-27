@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shared toolbar: title, meta, prev/Today/next, Day/Week/Month, "+ New event".
+/// Day and Month's toolbar (Week has its own): title, meta, prev/Today/next, Day/Week/Month, "+ New event".
 struct CalToolbar: View {
     @Bindable var store: AppStore
 
@@ -49,36 +49,15 @@ struct CalToolbar: View {
     private var cal: Calendar { store.calendar }
 
     private var title: String {
-        switch store.calendarMode {
-        case .week:
-            let days = CalDates.weekDays(store.calendarDate, cal)
-            return CalFormat.span(days[0], days[6], cal)
-        case .day:
-            return CalFormat.string(store.calendarDate, "EEEE d", cal)
-        case .month:
-            let sameYear = cal.isDate(store.calendarDate, equalTo: store.minute, toGranularity: .year)
-            return CalFormat.string(store.calendarDate, sameYear ? "MMMM" : "MMMM yyyy", cal)
-        }
+        if store.calendarMode == .day { return CalFormat.string(store.calendarDate, "EEEE d", cal) }
+        let sameYear = cal.isDate(store.calendarDate, equalTo: store.minute, toGranularity: .year)
+        return CalFormat.string(store.calendarDate, sameYear ? "MMMM" : "MMMM yyyy", cal)
     }
 
     private var meta: String {
-        switch store.calendarMode {
-        case .week:
-            let days = CalDates.weekDays(store.calendarDate, cal)
-            let end = cal.date(byAdding: .day, value: 7, to: days[0])!
-            let week = store.events.filter { $0.start >= days[0] && $0.start < end && $0.kind != .deadline && $0.kind != .focusLogged }
-            let n = cal.component(.weekOfYear, from: days[0])
-            guard !week.isEmpty else { return "Week \(n) · nothing booked" }
-            let booked = week.filter { $0.kind != .work }.reduce(0) { $0 + $1.duration } / 3600
-            let study = week.filter { $0.kind != .work && $0.kind != .classSession }.reduce(0) { $0 + $1.duration } / 3600
-            return "Week \(n) · \(Int(booked.rounded()))h booked · \(Int(study.rounded()))h study"
-        case .day:
-            let day = store.calendarScreen.planningEvents(store.events(on: store.calendarDate))
-            let due = day.filter { $0.kind == .deadline }.count
-            return CalFormat.string(store.calendarDate, "MMMM", cal) + " · \(day.count - due) events · \(due) due"
-        case .month:
-            return ""
-        }
+        let day = store.calendarScreen.planningEvents(store.events(on: store.calendarDate))
+        let due = day.filter { $0.kind == .deadline }.count
+        return CalFormat.string(store.calendarDate, "MMMM", cal) + " · \(day.count - due) events · \(due) due"
     }
 
     private func roundButton(_ glyph: String, label: String, action: @escaping () -> Void) -> some View {

@@ -14,7 +14,7 @@ The Sand Grid screens read everything from `AppStore` (`apple/BTKit/Sources/BTKi
 
 Tests and previews build `AppStore` without sources, so `SampleData` stays as their fixture.
 
-BT Dev sets `liveDataOnly`, so it starts without `SampleData` and hides the sample music, BT note, look-ahead drafts, "Plan with BT" and the ledger. Fixed goals and labels, such as the 2-hour focus goal and the "UARK classes" layer, still show.
+BT Dev sets `liveDataOnly`, so it starts without `SampleData` and hides the sample music, BT note, look-ahead drafts, "Plan with BT" and the ledger. Fixed goals, such as the 2-hour focus goal, still show.
 
 ## How the real sources behave
 
@@ -70,23 +70,21 @@ Each item below says what still runs on fixed data and what has to change to mak
 
 - To-dos come from `SampleData.todos` (`Screens/BT/BTSampleData.swift`). To make them real, the server needs a to-do store with a list endpoint (like `GET /memories`) and a tool that adds to it. Then `AppStore.todos` loads from `ChatModel` the way `shownMemories` does.
 - The greeting uses the fixed name in `TodayFormat.ownerName`. Read the name from Settings, or from the macOS account with `NSFullUserName()`.
-- The term label uses fixed start dates (Jan 12, Jun 1, Aug 24) in `TodayModel.termLabel`. Add a term start setting and read it here and in `CodeTermWeek`.
+- The term label uses fixed start dates (Jan 12, Jun 1, Aug 24) in `TodayFormat.term`, which Code uses too. Add a term start setting and read it there.
 - The Code time cell measures against a fixed 4h goal (`CodeTimeSummary.goalSeconds`, shown as "Goal 4h"). Keep it in `SavedPlans`, or derive it from the projects' weekly goals.
 - BT's booking sentence and its "Book" slot come from a local rule (`todayProposal` and `todayBookingSlot` in `TodayModel.swift`), not from the server.
 
 ### Focus
 
 - The daily goal is a fixed two hours in `AppStore.focusGoalSeconds`. Add it to `SavedPlans` with a control on Focus to change it.
-- The break label reads `ActiveFocusSession.breakLength` (5 min), not the Pomodoro durations. `syncFocus` should copy the real break length into the session.
 - Now Playing shows a sample track labeled "Sample" when Apple Music isn't available. Spotify or other players need their own `NowPlayingSource`.
 - Nothing on Focus changes the Pomodoro lengths or opens Music. `PomodoroModule.durations` and `NowPlayingSource.openMusic()` still work and need controls.
 - The BT note (`FocusSummary.btNote`) is fixed copy. It says BT will fade the music at the break, but the app stops the player instead. "Leave by" is always 10 minutes before the next event (`FocusSummary.leadMinutes`), whatever the location.
 
 ### Calendar
 
-- The Week sidebar's calendar list (`CalWeekLayer`) is a fixed set of kinds with sample names such as "UARK classes". To list real calendars, read `CalendarStore.writableCalendars()`, keep each event's calendar name on `CalendarEvent`, and filter by calendar instead of by kind.
+- Calendar has no list of the owner's calendars to show or hide. To add one, read `CalendarStore.writableCalendars()`, keep each event's calendar name on `CalendarEvent`, and filter by calendar instead of by kind.
 - Kinds for events BT didn't create are guessed from the calendar title. With the real calendar list, the owner could pick a kind per calendar and `SavedPlans` could keep that choice.
-- The Week BT bar's sentences are fixed copy about CHEM SI and the lab report (`CalWeekBTBar.sentence`). They should describe the draft from its own fields, or come from the server with the draft.
 - Month "looking ahead" drafts come from a local rule (`CalMonthMath.lookAheadDrafts`), and the "I can draft 4 more" line is fixed copy. BT should propose these through a server tool that returns blocks, which the app adds as `btDraft` events.
 - The Day composer's prompt and its draft come from a local parser (`CalDayDraft`). Send the prompt to BT instead and show the block it proposes.
 - Repeat rules can't be set or changed in the app. `recurrenceOption` and `recurrenceRules` (`Calendar/Recurrence.swift`) convert them for EventKit and need a control in the event popover.
@@ -96,7 +94,7 @@ Each item below says what still runs on fixed data and what has to change to mak
 
 - Roadmap target dates are not editable, and progress is entered by the owner or through approved BT updates, not inferred from commits or GitHub issues. Existing dates are kept when a roadmap is edited.
 - There are no commit counts, because heartbeats carry only a project name. Have the VS Code extension send the workspace path, store it on the project, and run `git log --since` there.
-- The fall term start for week numbers is fixed in `CodeTermWeek.termStart`; see the term setting under Today.
+- Week numbers use the fixed term starts; see the term setting under Today.
 - The "BT suggests" rows come from local rules in `CodeSuggestions` (book a block, set a weekly goal, make the next task a Focus goal). The 3h default weekly goal and the 10 AM weekend block are fixed there.
 
 ### BT

@@ -59,11 +59,14 @@ final class CodingInbox {
         return inserted
     }
 
-    /// Watches the directory for new files. Appends to an existing file don't
-    /// fire, but ingest removes every file, so each append creates a new one.
+    /// Reads what is there and watches the directory for new files. Appends to an existing file
+    /// don't fire, but ingest removes every file, so each append creates a new one. The watch comes
+    /// first, or a file made during that first read would fire nothing, and neither would its appends.
     func startWatching() {
-        ingest()
+        defer { ingest() }
         guard source == nil else { return }
+        // `ingest` says why, if this fails.
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let descriptor = open(directory.path, O_EVTONLY)
         guard descriptor >= 0 else {
             Self.logger.error("Could not watch inbox \(self.directory.path)")

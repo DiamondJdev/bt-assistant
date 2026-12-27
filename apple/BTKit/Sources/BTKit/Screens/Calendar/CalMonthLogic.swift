@@ -59,6 +59,17 @@ enum CalMonthMath {
         return (week.filter { $0.kind == .deadline }.count, week.filter { $0.kind == .studyPlanned }.count)
     }
 
+    /// The first deadline of a day, and how many more there are. Nil without any.
+    static func dueTitle(_ dues: [CalendarEvent]) -> String? {
+        dues.first.map { dues.count == 1 ? $0.title : "\($0.title) +\(dues.count - 1)" }
+    }
+
+    /// What VoiceOver says for a day of the grid.
+    static func cellLabel(_ day: Date, dues: [CalendarEvent], allDay: [CalendarEvent], itemCount: Int, cal: Calendar) -> String {
+        ([CalFormat.string(day, "EEEE MMMM d", cal)] + dues.map { "\($0.title) due" } + allDay.map { "\($0.title) all day" }
+            + ["\(itemCount) items"]).joined(separator: ", ")
+    }
+
     /// Short label for a month cell or swatch row.
     static func itemTitle(_ e: CalendarEvent) -> String {
         switch e.kind {
