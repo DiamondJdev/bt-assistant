@@ -122,6 +122,22 @@ import Testing
         #expect(provider.starts == 0)
     }
 
+    @Test func aSlowListDoesNotHideWhatHappenedToAMessage() async throws {
+        let chat = try await connected()
+        hub.dropRequest = "begin"
+        hub.isUp = false
+        chat.draft = "Hi"
+        await chat.send()
+        let gate = Gate()
+        hub.onSessions = { await gate.wait() }
+        hub.isUp = true
+        try await eventually { gate.isWaiting && chat.errorMessage?.contains("back in the box") == true }
+        gate.open()
+        try await eventually { chat.hasLoadedSessions && chat.isReachable == true }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(chat.draft == "Hi" && chat.errorMessage?.contains("back in the box") == true)
+    }
+
     /// The draft is saved a moment after the last keystroke, and quitting can come first.
     @Test func quittingSavesTheLastWords() async throws {
         let chat = try await connected()

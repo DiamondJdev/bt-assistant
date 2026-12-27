@@ -223,6 +223,7 @@ public final class ChatModel {
         let seen = requestFrames
         lastAsk += 1
         let ask = lastAsk
+        let before = errorMessage
         do {
             let api = makeAPI(asked)
             let limit = chatLimit
@@ -233,11 +234,14 @@ public final class ChatModel {
             hasLoadedSessions = true
             // A turn on this Mac needs the open connection, so an answer over HTTP isn't enough there.
             isReachable = direct?.isConnected ?? true
-            errorMessage = nil
-            // A server older than /memories answers 404; keep the list empty rather than show an error.
-            let remembered = (try? await api.memories()) ?? []
-            // A cancelled load also gets nothing, and says nothing about what the server remembers.
-            if !Task.isCancelled, lands(.memories, ask, from: asked) { memories = remembered }
+            // One that came while this loaded isn't about the list, and is still news.
+            if errorMessage == before { errorMessage = nil }
+            // Any other failure says nothing about what the server remembers, so what was read before stays.
+            var remembered: [ServerMemory]?
+            do { remembered = try await api.memories() } catch let error as ChatServerError where error.status == 404 {
+                remembered = []  // a server from before /memories
+            } catch {}
+            if let remembered, !Task.isCancelled, lands(.memories, ask, from: asked) { memories = remembered }
             // An older server has no /providers; keep what the socket last said.
             if direct == nil, let statuses = try? await api.providers(), !statuses.isEmpty,
                lands(.providers, ask, from: asked) { providers = statuses }

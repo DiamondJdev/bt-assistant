@@ -102,6 +102,17 @@ struct ChatModelTests {
         #expect(model.serverRequests.isEmpty)
     }
 
+    @Test func onlyAnOlderServerHasNoMemories() async throws {
+        let model = makeModel()
+        try await waitUntil { !model.memories.isEmpty }
+        api.memoriesError = ChatServerError(status: 500, body: Data())
+        await model.loadSessions()
+        #expect(model.memories == api.memories)
+        api.memoriesError = ChatServerError(status: 404, body: Data())
+        await model.loadSessions()
+        #expect(model.memories.isEmpty)
+    }
+
     @Test func aSlowRequestListDoesNotUndoNewerSocketFrames() async throws {
         api.pendingRequests = [Self.request]
         api.requestsDelay = .milliseconds(300)
@@ -856,7 +867,7 @@ private final class FakeChatSocket: ChatSocket, @unchecked Sendable {
 
 /// Holds whatever waits on it until a test opens it.
 @MainActor
-private final class Gate {
+final class Gate {
     private(set) var isWaiting = false
     private var isOpen = false
     func open() { isOpen = true }
