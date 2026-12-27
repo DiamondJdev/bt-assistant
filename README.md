@@ -8,7 +8,7 @@ The project is built for its owner and used by them every day. Anyone can read o
 
 ## The parts
 
-BT has a server and three things that talk to it.
+BT has a server, two apps that talk to it, and a VS Code extension that reports to the Mac app.
 
 ```mermaid
 flowchart LR
@@ -32,7 +32,7 @@ flowchart LR
 | Server | Stores every conversation, remembers things about you, and runs a model to answer | Python, FastAPI, SQLite |
 | Mac app | Chat, calendar, focus timer, coding time and project plans in one window | Swift, SwiftUI |
 | Browser client | Chat from any device that can reach the server | Plain JavaScript |
-| VS Code extension | Tells the Mac app which project you're coding on, never the contents | Plain JavaScript |
+| VS Code extension | Tells the installed Mac app which project you're coding on, never the contents | Plain JavaScript |
 
 [How BT works](docs/DESIGN.md) follows one message through these parts and explains the main decisions.
 
@@ -73,7 +73,13 @@ BT refuses to start while `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `OPENAI
 
 ### Run the Mac app
 
-You need macOS 14 or later on Apple silicon, the full Xcode with Swift 6, and Python 3.12 or later as `python3`. From the repository root:
+You need:
+
+- macOS 14 or later on Apple silicon, and the full Xcode with Swift 6
+- `git`, and Python 3.12 or later as `python3`
+- steps 1 and 2 of [Try it](#try-it), because the app runs your signed-in `claude` too
+
+Run these from the repository root, so `cd ..` first if you're still in `server/`:
 
 1. In one terminal, start the development server. It uses port 8081 and its own data, apart from the server above:
 
@@ -93,15 +99,15 @@ You need macOS 14 or later on Apple silicon, the full Xcode with Swift 6, and Py
    make run
    ```
 
-The app that opens is called BT Dev. It connects to the development server by itself. macOS asks for access to your calendar, and BT Dev only reads it.
+The app that opens is called BT Dev. It connects to the development server by itself. To show your calendar, open **Settings › Services** in the app and choose **Allow access…**. BT Dev only reads it.
 
 [Development](docs/DEVELOPMENT.md) covers the build modes, tests and troubleshooting.
 
 ## What works today
 
-- Text chat through Claude or ChatGPT, chosen for each conversation. If one fails before it says anything, the server can pass the message to the other.
+- Text chat through Claude or ChatGPT, chosen for each conversation. If one fails before it does anything, the server passes the message to the other, once you've [signed in to both](docs/SERVER.md#sign-in-to-codex).
 - Conversations, memories and attached files that survive restarts, and can be searched and deleted.
-- Calendar, focus timer and coding time in the Mac app, which BT can read and, with your approval, change.
+- Calendar, focus timer and coding time in the Mac app. BT can read them. In the installed app it can also change your calendar and timer, with your approval.
 - Longer jobs that run on the server while your Mac sleeps.
 - An always-on server on a Raspberry Pi, reachable only over a private network.
 

@@ -8,13 +8,13 @@ There are two ways to answer a message. Which one runs depends on the app you us
 
 ### Through the server
 
-The browser client and the installed Mac app work this way:
+The browser client and the installed BT app work this way:
 
-1. The app sends your text to the server over a WebSocket, `/chat/ws`. The Mac app adds a short summary of your calendar, focus timer and coding time.
+1. The app sends your text to the server over a WebSocket, `/chat/ws`. The installed BT also adds a short summary of your calendar, focus timer and coding time.
 2. The server stores your message in its database. It then writes a *turn note*: the time, any saved memories that match your words, and the app's summary.
 3. The server picks the provider this conversation uses, Claude or Codex, and passes it the message and the note. It keeps one live session open for each conversation, so the provider remembers what came before.
 4. The reply arrives in pieces, and the server forwards each one to the app.
-5. If the model wants to use a tool, the server runs it, or asks the Mac app to run it when it needs something on your Mac. A tool that changes something waits for your approval first.
+5. If the model wants to use a tool, the server runs it, or asks the installed BT to run it when it needs something on your Mac. A tool that changes something waits for your approval first.
 6. When the reply is finished, the server stores it with the name of the provider that wrote it.
 
 The code for one turn is in `server/bt/llm/turns.py`.
@@ -54,7 +54,7 @@ Running on the Mac lets a chat work with files in a folder you pick, which a ser
 
 **Ask before changing things.** A model can read your calendar at any time, but it can't change it without a yes from you. Approvals are stored, so a restart doesn't lose them. After a crash BT checks whether an action already happened, and never runs it again on a guess.
 
-**One provider can stand in for the other.** A usage limit on one plan shouldn't stop a chat. On the server, BT passes the message to the other provider if the first one failed before it wrote anything. BT Dev asks you before it does that.
+**One provider can stand in for the other.** A usage limit on one plan shouldn't stop a chat. On the server, BT passes the message to the other provider if the first one failed before it wrote anything or used a tool. BT Dev never does that by itself. After a usage limit it offers you the other provider.
 
 **SQLite.** It is one file, needs no upkeep and is simple to back up and look inside.
 
@@ -85,7 +85,7 @@ scripts/            what `make` runs
 docs/  design/      these documents, and the mockups for the new Mac window
 ```
 
-[AGENTS.md](../AGENTS.md#module-overview) describes each server module in more detail.
+The [module table](../AGENTS.md#module-overview) goes file by file. It sits in the guide for coding agents, and is just as useful to people.
 
 ## Not decided yet
 

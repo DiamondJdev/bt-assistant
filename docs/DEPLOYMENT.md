@@ -62,7 +62,7 @@ Firefly has its own repository, in `~/Documents/firefly` on the owner's Mac. Its
      ssh -t firefly-pi sudo k3s kubectl exec -it deploy/bt -- claude auth login
      ```
 
-   - **Codex:** in the Mac app's settings, set the server address, then sign in under Codex.
+   - **Codex:** in the installed BT's settings, set the server address, then sign in under Codex. BT Dev works too, once you turn on "Allow a server that isn't on this Mac".
 
 5. Run one real turn through each provider:
 

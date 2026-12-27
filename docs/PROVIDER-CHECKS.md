@@ -25,7 +25,7 @@ BT drives the Codex CLI pinned at 0.175.0 through `codex app-server`. Install it
 mkdir -m 700 -p codex-home && CODEX_HOME="$PWD/codex-home" codex login --device-auth
 ```
 
-From `server/` (`PYTHONPATH=.` works around the hidden `.pth` files described in AGENTS.md):
+From `server/` (`PYTHONPATH=.` avoids the [`No module named 'bt'`](DEVELOPMENT.md#troubleshooting) problem):
 
 ```sh
 BT_PROVIDER=codex PYTHONPATH=. uv run python scripts/smoke_provider.py codex

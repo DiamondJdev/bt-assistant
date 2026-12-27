@@ -12,13 +12,15 @@ Press ⌃⌥Space from any app to bring BT up on Calendar. Press it again while 
 
 Requires macOS 14 or later and Xcode with Swift 6 support. Open `BT.xcodeproj`, select `BTMac` and press Run. The project uses ad-hoc signing for local development; distribution signing is not configured.
 
-From the repository root, build and launch with:
+That builds BT Dev, because Xcode's Run button uses a debug build. From the repository root, this does the same:
 
 ```sh
 make run
 ```
 
-The installed app is sandboxed. `make run` opens BT Dev, which [isn't](../docs/DEVELOPMENT.md#bt-dev). BT asks for full calendar access the first time it launches. Pomodoro asks for permission to send notifications the first time a phase starts. It also asks to control Music (Automation) the first time it reads the playing track. The `com.apple.security.scripting-targets` entitlement limits it to Music's playback and library-read access groups. It requests outgoing network access to reach the BT server, and no microphone access yet.
+To build the installed BT, run `make build MODE=release` and open the `BT.app` it names.
+
+The installed BT is sandboxed. BT Dev [isn't](../docs/DEVELOPMENT.md#bt-dev). BT asks for full calendar access the first time it launches. Pomodoro asks for permission to send notifications the first time a phase starts. It also asks to control Music (Automation) the first time it reads the playing track. The `com.apple.security.scripting-targets` entitlement limits it to Music's playback and library-read access groups. It requests outgoing network access to reach the BT server, and no microphone access yet.
 
 If you denied a prompt, re-enable it under System Settings › Notifications › BT, or under System Settings › Privacy & Security › Automation or Calendars.
 

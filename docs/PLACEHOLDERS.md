@@ -59,7 +59,7 @@ Chat in BT Dev shows no sample data. These parts wait for something else:
 
 Inbox in BT Dev shows pitches from the server and no sample data. These parts are missing:
 
-- Only outside agents' calls reach Inbox today. The server can store a pitch with several grouped changes (`propose` in `server/bt/transcript/actions.py`), but no feature creates one yet.
+- Inbox gets outside agents' calls, skills that BT drafts or wants to delete, and questions from chats that work in a folder. The server can also store a pitch with several grouped changes (`propose` in `server/bt/transcript/actions.py`), but no feature creates one yet.
 - When BT can't tell whether a change happened and has no way to check, Inbox shows "Outcome unknown". You can't mark it as settled, so that pitch keeps counting as waiting.
 - Permission requests from a chat turn that runs on the server still appear only in Chat. Those from a turn on this Mac are in Inbox too.
 - Briefings, documents, Undo and starting a new topic from Inbox aren't built.

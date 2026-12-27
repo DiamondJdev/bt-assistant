@@ -24,13 +24,13 @@ The runtime runs the `claude` and `codex` installed on this Mac. It finds them o
 
 ## What a chat may do
 
-A chat with no folder has no shell, no file access and no ChatGPT apps. It can use only the tools that the app allows. `LocalToolDispatcher` in BTKit holds the three lists:
+A chat with no folder has no shell, no file access and no ChatGPT apps. It can use only the tools that the app allows. `LocalToolDispatcher` in BTKit sorts them into three lists:
 
-| List | Tools |
+| List in the code | What a chat may do |
 | --- | --- |
-| `safeReads` | Your calendar, focus status and stats, coding stats and sessions, a project's roadmap, earlier messages, and the server's memories and skills |
-| `proposals` | Drafting a skill, and asking to delete one. Neither happens until you accept it in Inbox |
-| `saves` | Saving a memory. You can correct or delete it in Settings |
+| `safeReads` | Read your calendar, focus status and stats, coding stats and sessions, a project's roadmap, earlier messages, and the server's memories and skills |
+| `proposals` | Draft a skill (`draft_skill`) or ask to delete one (`propose_skill_deletion`). Neither happens until you accept it in Inbox |
+| `saves` | Save a memory (`memory_write`). You can correct or delete it in Settings |
 
 None of BT's other tools run there, so a chat in BT Dev can't change your roadmap or calendar yet. Temporary chats get no tools at all.
 

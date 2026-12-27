@@ -3,7 +3,7 @@
 
 Updated 2026-12-25. This is the one list of BT's open work. The [glossary](GLOSSARY.md#planning-documents) explains labels such as R7, T3 and Triage 3. "Mac 11" is the redesign of the Mac app, and "Firefly" is the server BT runs on. Work from top to bottom. The linked docs hold the details, tests and design for each item. [issues.md](issues.md) is an unordered list of issues, so the order of its items is set here.
 
-**Now:** the [quick leftovers](#1-quick-leftovers), then the first item in [Mac 11 phase 2](#2-mac-11-phase-2-chat-and-durable-work).
+**Now:** the first open item in [Mac 11 phase 2](#2-mac-11-phase-2-chat-and-durable-work). The quick leftovers are done.
 
 | Order | Section | Finished when |
 | --- | --- | --- |
@@ -165,7 +165,7 @@ Nothing here is scheduled, so these have no checkboxes.
 - [x] Triage 1: project notes in the vault have an `id` and the agreed frontmatter, and active and paused projects have a roadmap. Done 2026-12-20.
 - [x] Triage 2: Syncthing keeps the Obsidian vault in sync between the Mac and the Pi (PR #40). Done 2026-12-20 ([plan](superpowers/plans/2026-12-18-triage-2-syncthing.md)).
 - [x] Mac 11 phase 1, apart from the open checks above: local turns with both providers and safe reconnection, in the installed BT Dev and against an isolated Pi pod ([evidence](research/mac-11/phase-1-evidence.md)).
-- [x] Mac 11 phase 2, so far: 17 of the 20 [UI review](issues.md) items, and T3 steps 1 to 5 except the leftovers above.
+- [x] Mac 11 phase 2, so far: 19 of the 20 [UI review](issues.md) items, and T3 steps 1 to 5 except the leftovers above.
 
 ## Decisions
 

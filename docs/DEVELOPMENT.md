@@ -42,7 +42,7 @@ make test SUITE=server FILTER=telemetry
 make test SUITE=all
 ```
 
-`FILTER` goes to Swift's `--filter`, pytest's `-k` and Node's `--test-name-pattern`. A filtered runner may select no tests if another runner in the requested suite has a match. The command fails when none of the runners select tests. Test failures and runner errors still stop the suite immediately.
+`FILTER` goes to Swift's `--filter`, pytest's `-k` and Node's `--test-name-pattern`. When a suite uses several of them, the filter has to match in only one. If it matches nowhere, the command fails. The first failure stops the suite.
 
 The wrappers have their own tests. They run no real build, and the cleanup tests use throwaway folders:
 
@@ -86,7 +86,7 @@ The app stops at launch if its bundle ID and build mode disagree.
 
 `make server` starts a server with its own state in `~/.bt-dev` (database, memory, and Claude and Codex working folders). It reads `server/.env.dev` and never `server/.env`; copy over the settings you want, but not `BT_DB_PATH`, which would move the database out of `~/.bt-dev`. The Claude CLI still uses your normal sign-in and home folder.
 
-macOS asks for Calendar access again after each rebuild that changes the app, because the build's signature changes. Until you answer, BT Dev says the calendar isn't connected.
+BT Dev doesn't ask for Calendar access at launch. Choose **Allow access…** under **Settings › Services**. A rebuild that changes the app also changes its signature, so macOS forgets the answer and you do it again. Until then BT Dev says the calendar isn't connected.
 
 ### Verification copies
 
@@ -100,10 +100,10 @@ A failed build stops before anything launches. If that app is already running, `
 
 | What you see | What to do |
 | --- | --- |
-| `No module named 'bt'` | macOS hid some files in the Python environment, and Python 3.14 skips hidden ones. Use the `make` commands, which fix it, or run `chflags nohidden .venv/lib/python*/site-packages/*.pth` from `server/` |
+| `No module named 'bt'` | macOS hid some files in the Python environment, and Python 3.14 skips hidden ones. `make server` and `make test` fix it. For `uv run bt`, run `chflags nohidden .venv/lib/python*/site-packages/*.pth` from `server/` |
 | `swift test` stops with "detritus not allowed" | macOS adds file attributes under `~/Documents` that break code signing. Use `make test`, which builds elsewhere |
 | BT Dev says its runtime is missing | Run `make companion`, then `make run` |
-| BT Dev says the calendar isn't connected | A rebuild changed the app's signature, so macOS asks again. Answer its question, or allow BT Dev under **System Settings › Privacy & Security › Calendars** |
+| BT Dev says the calendar isn't connected | Open **Settings › Services** in BT Dev and choose **Allow access…**. You do this again after a rebuild |
 | `uv sync` fails to find a wheel for `ctranslate2` | uv picked a Python that is too new. Use `uv sync --python 3.14` |
 | BT refuses to start and names an API key | Run `unset` on that variable. BT uses subscriptions only |
 
@@ -167,13 +167,13 @@ The app opts in per message with `"diagnostics": true` and a UUID `turn_id`. The
 
 ### Log categories
 
-`make logs CATEGORY=<name>` filters on one of `chat`, `transport`, `tools`, `context` or `performance`. Server-side, each finished turn logs one `text_chat_metrics` line under `bt.telemetry`.
+`make logs CATEGORY=<name>` shows one category. Chat uses `chat`, `transport`, `tools`, `context` and `performance`. The rest of the app uses `Runtime`, `Coding`, `Pomodoro`, `SavedPlans`, `Music` and `Hotkey`. Capitals matter. Server-side, each finished turn logs one `text_chat_metrics` line under `bt.telemetry`.
 
 ## Login item
 
 **Launch BT at login** in BT's Settings adds BT to macOS's login items. macOS owns that list. If you turn the item off in System Settings, BT shows it the next time its Settings opens or comes to the front. **Remove Login Item** takes it off the list and **Open Login Items** opens the list itself.
 
-When macOS starts BT at login, the window stays closed and the menu bar item is there. The Dock icon and **Open BT** open the window. The runtime starts only when it's needed. BT asks for Calendar and Music access when the window first opens.
+When macOS starts BT at login, the window stays closed and the menu bar item is there. The Dock icon and **Open BT** open the window. The runtime starts only when it's needed. The installed BT asks for Calendar and Music access when the window first opens.
 
 To try this with a throwaway build of BT Dev, launch it with `-BTLoginTrial YES` and turn on **Launch BT at login** under **Settings › General**. Remove the login item in System Settings before you delete that build.
 

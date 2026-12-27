@@ -71,7 +71,7 @@ The answer includes a `session_id`. Send it back as `session_id` to continue tha
 - For Codex it runs `codex --version` and `codex login status`, and asks the running Codex process about the account.
 - For Ollama it checks that Ollama answers and has the model.
 
-It returns 503 when the database can't be read or the provider's program isn't installed. A program that is installed but signed out still gives 200, and the status under `providers` says so. Results are kept for five minutes, or 30 seconds after an error.
+It returns 503 when the database can't be read, when the provider's program isn't installed, or when Ollama doesn't answer or lacks the model. A program that is installed but signed out still gives 200, and the status under `providers` says so. Results for Claude and Codex are kept for five minutes, or 30 seconds after an error. Ollama is asked each time.
 
 ## Who can reach it
 
@@ -83,7 +83,7 @@ A browser allows the microphone only over HTTPS or on `localhost`. Tailscale Ser
 
 - Each conversation remembers its provider. `BT_PROVIDER` only sets it for new ones.
 - The switch beside the message box changes it. A message that starts with "ask Codex" or "ask Claude" sends only that message to the other one.
-- If the provider fails before it writes anything, the server sends the same message to the other one and tells you why. A failure after that is shown as an error.
+- If the provider fails before it writes anything or uses a tool, the server sends the same message to the other one and tells you why. A failure after that is shown as an error.
 - After a usage limit or a sign-out, the conversation stays with the other provider until you switch back. The switch then reads "Codex (fell back from Claude)".
 - The other provider gets the messages it hasn't seen. If there are too many, it gets the newest ones and your first one, and it can read the rest with the `bt_conversation_read` tool.
 - After a server restart, each conversation continues in the same Claude session or Codex thread.
@@ -100,9 +100,17 @@ Codex needs a ChatGPT plan and the exact version BT was tested with:
 npm install -g @openai/codex@0.175.0
 ```
 
-Sign in through BT, in the Mac app's settings. They show a code and a link to enter it on. BT keeps this sign-in in `codex-home`, beside its database, and never uses your own `~/.codex`.
+Sign in through BT, in the Mac app's settings. The installed BT has a Codex section. BT Dev has a Codex row under "On BT's server" for the server, and another under "On this Mac" for itself. Both show a code and a link to enter it on. Without a Mac, run this in `server/` and then restart BT:
+
+```sh
+mkdir -m 700 -p codex-home && CODEX_HOME="$PWD/codex-home" codex login --device-auth
+```
+
+That folder is right when `BT_DB_PATH` is unset. BT keeps this sign-in in `codex-home`, beside its database, and never uses your own `~/.codex`.
 
 ## Local models and voice
+
+The live server has no local model, so nobody uses this mode day to day. It is tested, but only with fakes.
 
 With `BT_LOCAL=1`, [Ollama](https://ollama.com/) answers everything and nothing leaves your machine. Install and start Ollama, then:
 
@@ -121,7 +129,7 @@ With `BT_LOCAL=1`, [Ollama](https://ollama.com/) answers everything and nothing 
 
 3. Restart BT.
 
-Voice needs this mode, plus `BT_VOICE=1`. It also needs FFmpeg, PortAudio and [Piper](https://github.com/OHF-Voice/piper1-gpl). With Nix, `nix develop ./nix` from `server/` provides all three. Hold the talk button in the browser client to speak. One device can use voice at a time, and you end voice before typing in that conversation.
+Voice needs this mode, plus `BT_VOICE=1`. It also needs FFmpeg, PortAudio and [Piper](https://github.com/OHF-Voice/piper1-gpl). With Nix, `nix develop ./nix` from `server/` provides all three. Elsewhere, install the first two with your package manager (`brew install ffmpeg portaudio` on macOS), put Piper on your `PATH`, and name its voice in `BT_PIPER_VOICE`. Hold the talk button in the browser client to speak. One device can use voice at a time, and you end voice before typing in that conversation.
 
 ## Tools for outside agents
 
@@ -134,7 +142,7 @@ Other agents, such as Claude Code on your Mac, can use BT's memories and skills 
    ```
 
 2. Set it as `BT_MCP_TOKEN` in the server's settings and restart BT.
-3. Add BT to the agent as an HTTP MCP server at `https://<your BT host>/mcp`, with the header `Authorization: Bearer <token>`.
+3. Add BT to the agent as an HTTP MCP server, with the header `Authorization: Bearer <token>`. Its address is `http://127.0.0.1:8080/mcp` on the same computer, or `https://firefly-pi.<tailnet>.ts.net:8443/mcp` for the live server.
 
 A request without a valid token gets a 401. BT also makes a token for each of its own conversations, which stops working when that conversation's session closes.
 
@@ -146,4 +154,4 @@ An agent never sees the Mac app's calendar or focus tools. When it calls a tool 
 - If the memory changed after the agent asked, BT asks you again.
 - Removing `BT_MCP_TOKEN` cancels the changes you allowed that haven't run.
 
-BT's own chats don't ask before they save a memory. They do ask before a tool BT doesn't already allow, and that question is cancelled when the turn ends.
+BT's own chats don't ask before they save a memory. They do ask before anything else the provider wants to use, such as a shell command or a ChatGPT app that sends mail. That question is cancelled when the turn ends.
