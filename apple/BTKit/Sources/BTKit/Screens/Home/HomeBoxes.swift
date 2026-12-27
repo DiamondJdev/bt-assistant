@@ -110,6 +110,7 @@ struct HomeLatestBox: View {
             HomeUpdates(title: "Done in the background", none: "", updates: updates, gap: store.homeUpdatesGap, router: router)
         case let .chat(chat, isStale):
             HomeChatBox(chat: chat, isStale: isStale, now: store.minute, model: store.chat) { router.open(.chat(sessionID: chat.id)) }
+                .id(chat.id)  // out here, or another conversation keeps what was read of the last one
         case .nothing(let why):
             HomeBox(number: nil, title: "Latest conversation", spoken: why, action: { router.open(.chat()) }) {
                 HomeRows(rows: [.init(id: "why", text: why, isNote: true)])
@@ -197,7 +198,6 @@ private struct HomeChatBox: View {
             // An answer that didn't come leaves what was known about the same conversation.
             if let read = await model?.peek(chat.id), !Task.isCancelled { peek = read }
         }
-        .id(chat.id)
     }
 }
 
