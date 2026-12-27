@@ -561,10 +561,12 @@ public final class ChatModel {
             streamingText = nil
             clearApprovals()
             // A rejected message may not have been saved; the server's history is the truth.
-            if let id = selectedSessionID, let endpoints,
-               let history = try? await makeAPI(endpoints).history(sessionID: id, branchID: nil, limit: max(Self.historyPage, turns.count)),
-               selectedSessionID == id {
-                turns = history
+            guard let id = selectedSessionID, let endpoints else { return }
+            let (shown, before) = (view, turns)
+            Task {
+                let history = try? await makeAPI(endpoints).history(sessionID: id, branchID: nil, limit: max(Self.historyPage, before.count))
+                // A message sent since isn't in it.
+                if let history, view == shown, turns == before { turns = history }
             }
         case .toolCall(let id, let name, let args):
             await handleToolCall(id: id, name: name, args: args, from: socket)

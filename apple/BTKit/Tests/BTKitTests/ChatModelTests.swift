@@ -127,6 +127,23 @@ struct ChatModelTests {
         gate.open()
     }
 
+    @Test func aMessageSentAgainAfterAnErrorStaysOnScreen() async throws {
+        let model = makeModel()
+        await model.select("s1")
+        let socket = await sendHi(model)
+        let gate = Gate()
+        api.beforeHistory = { await gate.wait() }
+        socket.push(.error("Response failed. Try again."))
+        try await waitUntil { gate.isWaiting }
+        model.draft = "Again"
+        await model.send()
+        socket.push(.delta("Hel"))
+        gate.open()
+        try await waitUntil { model.streamingText == "Hel" }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.turns.last?.text == "Again" && model.isSending)
+    }
+
     @Test func aSlowRequestListDoesNotUndoNewerSocketFrames() async throws {
         api.pendingRequests = [Self.request]
         api.requestsDelay = .milliseconds(300)
