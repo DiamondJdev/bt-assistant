@@ -37,6 +37,7 @@ public final class CodingModule: ToolModule, CodeActivitySource {
     @ObservationIgnored private let context: ModelContext
     @ObservationIgnored private let inbox: CodingInbox
     @ObservationIgnored let now: @Sendable () -> Date
+    @ObservationIgnored private var latest: (token: Int, session: CodingSession?)?
 
     public init(
         modelContext: ModelContext,
@@ -83,7 +84,9 @@ public final class CodingModule: ToolModule, CodeActivitySource {
     /// The latest session if it ended within the idle cutoff, also when it started before midnight.
     var openSession: CodingSession? {
         let now = now()
-        guard let last = sessions(from: now - 24 * 60 * 60, to: now + 60).last, now.timeIntervalSince(last.end) <= codingIdleCutoff else { return nil }
+        // The menu bar asks every second while it's open, and only an ingest changes the answer.
+        if latest?.token != changeToken { latest = (changeToken, sessions(from: now - 24 * 60 * 60, to: .distantFuture).last) }
+        guard let last = latest?.session, now.timeIntervalSince(last.end) <= codingIdleCutoff else { return nil }
         return last
     }
 
