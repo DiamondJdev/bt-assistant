@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 import UserNotifications
 @testable import BTKit
@@ -120,6 +121,21 @@ import UserNotifications
         #expect(GlanceState.select(at: now, candidates: [pitch, due, event]) == event)
         #expect(GlanceState.select(at: now, candidates: [event, focus]) == focus)
         #expect(GlanceState.select(at: now + 60, candidates: [focus, event]) == event)
+    }
+
+    @Test func aPausedTimerStaysInTheMenu() throws {
+        let container = try ModelContainer(for: FocusSession.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let clock = TestClock(now)
+        let pomodoro = PomodoroModule(
+            modelContext: container.mainContext, defaults: UserDefaults(suiteName: UUID().uuidString)!, notifier: FakeNotifier(), now: { clock.now }
+        )
+        let store = AppStore(clock: { clock.now }, pomodoro: pomodoro, liveDataOnly: true)
+        #expect(GlanceState(store: store, at: clock.now).hero == nil)
+        pomodoro.start()
+        clock.now += 100
+        pomodoro.pause()
+        clock.now += 5000
+        #expect(GlanceState(store: store, at: clock.now).hero == .paused(title: "Focus", remaining: 1400, duration: 1500, isBreak: false))
     }
 
     @Test func glanceDistinguishesMissingFromAnEmptyCalendar() {

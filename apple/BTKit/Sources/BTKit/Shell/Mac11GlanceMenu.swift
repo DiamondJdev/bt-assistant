@@ -77,19 +77,9 @@ public struct Mac11GlanceMenu: View {
     @ViewBuilder private func heroView(_ item: GlanceItem, now: Date) -> some View {
         switch item {
         case let .focus(title, end, duration, isBreak):
-            let seconds = max(0, Int(end.timeIntervalSince(now).rounded(.up)))
-            countdown(ActiveFocusSession.clock(seconds), unit: isBreak ? "left in break" : "left in focus")
-            heroText(isBreak ? "Break" : title)
-            if duration > 0 {
-                let remaining = min(Double(seconds) / duration, 1)
-                ProgressView(value: remaining)
-                    .accessibilityLabel(isBreak ? "Break time remaining" : "Focus time remaining")
-            }
-            HStack {
-                Button("Pause") { store.pomodoro?.pause() }
-                Button("End session") { store.pomodoro?.stop() }
-            }
-            .buttonStyle(.mac11())
+            timer(isBreak ? "Break" : title, remaining: end.timeIntervalSince(now), duration: duration, isBreak: isBreak, isPaused: false)
+        case let .paused(title, remaining, duration, isBreak):
+            timer(isBreak ? "Break" : title, remaining: remaining, duration: duration, isBreak: isBreak, isPaused: true)
         case let .event(event):
             let minutes = max(0, Int((event.start.timeIntervalSince(now) / 60).rounded(.up)))
             countdown("\(minutes)", unit: minutes == 1 ? "minute to event" : "minutes to event")
@@ -115,6 +105,21 @@ public struct Mac11GlanceMenu: View {
             heroText(event.title, detail: event.start.formatted(event.isAllDay ? .dateTime.weekday(.wide) : .dateTime.weekday(.wide).hour().minute()))
             openButton("Open in Calendar", target: item.target)
         }
+    }
+
+    @ViewBuilder private func timer(_ title: String, remaining: TimeInterval, duration: TimeInterval, isBreak: Bool, isPaused: Bool) -> some View {
+        let seconds = max(0, Int(remaining.rounded(.up)))
+        countdown(ActiveFocusSession.clock(seconds), unit: "left in \(isBreak ? "break" : "focus")\(isPaused ? ", paused" : "")")
+        heroText(title)
+        if duration > 0 {
+            ProgressView(value: min(Double(seconds) / duration, 1))
+                .accessibilityLabel(isBreak ? "Break time remaining" : "Focus time remaining")
+        }
+        HStack {
+            Button(isPaused ? "Resume" : "Pause") { if isPaused { store.pomodoro?.resume() } else { store.pomodoro?.pause() } }
+            Button("End session") { store.pomodoro?.stop() }
+        }
+        .buttonStyle(.mac11())
     }
 
     private func heroText(_ title: String, detail: String? = nil) -> some View {
