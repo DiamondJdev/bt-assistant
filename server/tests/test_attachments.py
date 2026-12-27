@@ -362,6 +362,14 @@ def test_status_gives_a_profile_its_own_sessions_only(client, store, direct):
     assert direct.status('other-mac', session_id=ticket.session_id).resume_refs == {}
 
 
+def test_the_sweep_goes_on_past_an_upload_that_just_finished(client, store):
+    uploaded(client)
+    (store.attachments / 'unused').write_bytes(b'x')
+    (store.attachments / 'upload-2.part').symlink_to('nowhere')  # listed, and gone by the time it's looked at
+    attachments.sweep(store)
+    assert not (store.attachments / 'unused').exists()
+
+
 def test_reading_a_conversation_asks_for_its_files_once(client, store, direct):
     session = ''
     for n in range(3):

@@ -16,6 +16,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -241,8 +242,9 @@ def sweep(store: TranscriptStore) -> None:
 		return
 	for file in store.attachments.iterdir():
 		if file.suffix == ".part":
-			if now - file.stat().st_mtime > STALE_PART_SECS:
-				file.unlink(missing_ok=True)
+			with suppress(FileNotFoundError):  # its upload just finished
+				if now - file.stat().st_mtime > STALE_PART_SECS:
+					file.unlink()
 			continue
 		# An upload makes its record before its file, so checking and deleting under one lock can't take a new one.
 		with store.transaction() as conn:
