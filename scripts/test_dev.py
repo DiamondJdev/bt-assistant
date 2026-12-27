@@ -222,6 +222,15 @@ class DeveloperCommandsTests(unittest.TestCase):
         with patch.object(self.wrapper, "mac_tools"), patch.object(self.wrapper, "run", return_value="Executed 0 tests, with 0 failures\n✔ Test run with 3 tests passed after 0.1 seconds.\n"):
             self.wrapper.test("swift", "Example")
 
+    def test_bench_is_optimized_and_keeps_its_own_build(self):
+        with patch.object(self.wrapper, "run", side_effect=self.fake_run), patch.object(self.wrapper, "mac_tools"):
+            self.wrapper.bench("3")
+            with self.assertRaises(dev.DevError):
+                self.wrapper.bench("0; true")
+        (command, _), = self.commands
+        self.assertEqual(command[:7], ["env", "BT_BENCH=3", "swift", "test", "-c", "release", "-Xswiftc"])
+        self.assertIn(str(self.wrapper.cache / "bench"), command)
+
     def test_pytest_failure_stops_later_suites_and_keeps_code(self):
         self.install_fixture()
         def fail_pytest(command, **kwargs):

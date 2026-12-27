@@ -1,0 +1,5 @@
+ts	phase	decision	why	evidence	result
+2026-12-27T07:16:22Z	start	Work in ../bt-assistant-overnight on claude/overnight-cleanup, branched from origin/main 83e2781	Local main was 10 commits behind origin/main	git merge-base HEAD origin/main	worktree created
+2026-12-27T07:24:24Z	baseline	Ran every suite before changing anything	To tell my breakage from old breakage	make test SUITE=all at 83e2781: 1293 pytest, 21 node, all Swift	all green
+2026-12-27T07:24:24Z	perf	Measure main-thread CPU of the real Mac 11 window over fake server and provider, in an optimized build	Main-thread time decides whether the window keeps up, and other programs on this Mac disturb it less than wall time	apple/BTKit/Tests/BTKitTests/ClientBenchmark.swift	benchmark frozen
+2026-12-27T07:24:24Z	perf	Doubled means: every case at 5 ms or more takes at most half its baseline, and no other case gets over 10% slower	An average could hide a case that did not improve. Set before the first change	baseline ms: open 496.5, type 25.3, second in chat 16.4, stream long 28.2, stream new 6.2, leave and return 662.2, scroll 3.3, second on Home 2.4	target set

@@ -342,6 +342,8 @@ final class FakeRuntime: DirectRuntime {
     func answerPermission(id: String, allow: Bool, reason: String?, always: Bool) async {
         permissions.append("\(id) \(allow) \(reason ?? "-")\(always ? " always" : "")")
     }
+    /// A piece of the reply that `hold` keeps open.
+    func say(_ text: String) { open?.yield(Self.delta(text)) }
     func finish(_ frame: RuntimeFrame) { open?.yield(frame); open?.finish(); open = nil }
 }
 

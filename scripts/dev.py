@@ -286,6 +286,17 @@ class Developer:
         if test_filter and not selected:
             raise DevError(f"FILTER={test_filter!r} selected zero tests across SUITE={suite} (or the runners reported no count).")
 
+    @uses_artifacts
+    def bench(self, rounds):
+        if not re.fullmatch(r"[1-9]\d?", rounds):
+            raise DevError(f"ROUNDS={rounds!r} must be a number from 1 to 99.")
+        self.mac_tools("swift")
+        # BT_BENCH also changes Package.swift, so it has its own build folder. Testable imports need the extra flag when optimized.
+        self.run([
+            "env", f"BT_BENCH={rounds}", "swift", "test", "-c", "release", "-Xswiftc", "-enable-testing", "--package-path", str(self.root / "apple/BTKit"),
+            "--scratch-path", str(self.cache / "bench"), "--filter", "ClientBenchmark",
+        ])
+
     def node_files(self, folder, cwd):
         files = sorted(str(path.relative_to(cwd)) for path in (self.root / folder).glob("*.test.mjs"))
         if not files:
@@ -311,7 +322,7 @@ class Developer:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["run", "build", "companion", "test", "server", "logs", "help"])
+    parser.add_argument("command", choices=["run", "build", "companion", "test", "bench", "server", "logs", "help"])
     args = parser.parse_args()
     developer = Developer(Path(__file__).resolve().parent.parent)
     try:
@@ -326,12 +337,14 @@ def main():
             developer.companion()
         elif args.command == "test":
             developer.test(os.environ.get("SUITE", "swift"), os.environ.get("FILTER", ""))
+        elif args.command == "bench":
+            developer.bench(os.environ.get("ROUNDS", "5"))
         elif args.command == "server":
             developer.server()
         elif args.command == "logs":
             developer.logs(os.environ.get("CATEGORY", ""))
         else:
-            print("make run [MODE=debug|profile|release] [RELAUNCH=1]\nmake build MODE=debug|profile|release\nmake companion\nmake test [SUITE=swift|server|all] [FILTER=pattern]\nmake server\nmake logs [CATEGORY=category]\nmake clean-artifacts [VENV=1] [APPLY=1]\nSee docs/DEVELOPMENT.md.\nArtifacts: " + str(developer.cache))
+            print("make run [MODE=debug|profile|release] [RELAUNCH=1]\nmake build MODE=debug|profile|release\nmake companion\nmake test [SUITE=swift|server|all] [FILTER=pattern]\nmake bench [ROUNDS=5]\nmake server\nmake logs [CATEGORY=category]\nmake clean-artifacts [VENV=1] [APPLY=1]\nSee docs/DEVELOPMENT.md.\nArtifacts: " + str(developer.cache))
         return 0
     except DevError as error:
         print(f"Error: {error}", file=sys.stderr)

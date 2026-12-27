@@ -1,0 +1,216 @@
+import AppKit
+import SwiftData
+import SwiftUI
+import Testing
+@testable import BTKit
+
+/// How much main-thread time the Mac 11 window costs for what the owner does most. `make bench` runs it in an
+/// optimized build; `make test` skips it. The window, models and views are the app's own. Only the server and the
+/// provider are fakes, so a run never waits for a network or a model.
+///
+/// Main-thread CPU time decides whether the window keeps up, and other programs disturb it less than wall time.
+@MainActor
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["BT_BENCH"] != nil)) struct ClientBenchmark {
+    private static let session = "s-long"
+    private static let turns = 200
+    private static let rounds = Int(ProcessInfo.processInfo.environment["BT_BENCH"] ?? "") ?? 5
+
+    @Test func measure() async throws {
+        let app = try await BenchmarkApp(turns: Self.turns, session: Self.session)
+        defer { app.close() }
+        var results: [(name: String, samples: [Double])] = []
+
+        @MainActor func record(_ name: String, per steps: Int = 1, _ work: @MainActor () async throws -> Void) async throws {
+            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            try await work()
+            let spent = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e6 / Double(steps)
+            if let index = results.firstIndex(where: { $0.name == name }) { results[index].samples.append(spent) } else { results.append((name, [spent])) }
+        }
+
+        for round in 0...Self.rounds {
+            if round == 1 { results = [] }  // the first round fills caches
+            app.router.select(.chat)
+            app.chat.startNewConversation()
+            try await app.settle()
+
+            try await record("open a chat with \(Self.turns) messages") {
+                await app.chat.select(Self.session)
+                try await app.settle()
+            }
+            let shown = app.chat.turns.count
+            #expect(shown >= Self.turns)
+
+            try await record("scroll through it, per step", per: 20) { try await app.scrollThrough(steps: 20) }
+            try await record("type in it, per letter", per: 20) {
+                for letter in "Twenty letters typed" {
+                    app.chat.draft.append(letter)
+                    try await app.settle()
+                }
+            }
+            app.chat.draft = ""
+            try await app.settle()
+            try await record("one second passing in it", per: 10) {
+                for _ in 0..<10 {
+                    app.clock.now += 1
+                    app.store.tick()
+                    try await app.settle()
+                }
+            }
+            try await app.stream("stream into it, per update", record: record)
+            #expect(app.chat.turns.count == shown + 2)
+            if round == Self.rounds { try app.draw("chat") }
+
+            app.chat.startNewConversation()
+            try await app.settle()
+            try await app.stream("stream into a new chat, per update", record: record)
+
+            await app.chat.select(Self.session)
+            try await app.settle()
+            try await record("leave the chat for Home and come back") {
+                app.router.select(.home)
+                try await app.settle()
+                app.router.select(.chat)
+                try await app.settle()
+            }
+            app.router.select(.home)
+            try await app.settle()
+            try await record("one second passing on Home", per: 10) {
+                for _ in 0..<10 {
+                    app.clock.now += 1
+                    app.store.tick()
+                    try await app.settle()
+                }
+            }
+            if round == Self.rounds { try app.draw("home") }
+        }
+
+        #expect(app.chat.errorMessage == nil)
+        print("BENCH main-thread ms: median (lowest to highest) of \(Self.rounds) rounds")
+        for (name, samples) in results {
+            let sorted = samples.sorted()
+            print("BENCH \(name)\t\(Self.format(sorted[sorted.count / 2]))\t\(Self.format(sorted[0]))\t\(Self.format(sorted[sorted.count - 1]))")
+        }
+    }
+
+    private static func format(_ value: Double) -> String { String(format: "%.3f", value) }
+}
+
+/// The Mac 11 window over fakes, off the edge of the screen.
+@MainActor
+private final class BenchmarkApp {
+    private static let deltas = 60
+
+    let setup = DirectSetup()
+    let chat: ChatModel
+    let store: AppStore
+    let router: Mac11Router
+    private let window: NSWindow
+    private let host: NSView
+    private let container: ModelContainer
+
+    init(turns: Int, session: String) async throws {
+        let hub = setup.hub
+        for index in 0..<60 { hub.history["s-\(index)-short"] = [("user", "Hi"), ("bt", "Hello")] }
+        hub.history[session] = (0..<turns).map { $0.isMultiple(of: 2) ? ("user", Self.question($0)) : ("bt", Self.reply($0)) }
+        chat = ChatModel(direct: try setup.coordinator(), defaults: UserDefaults(suiteName: UUID().uuidString)!, makeAPI: { _ in HubAPI(hub: hub) })
+        container = try ModelContainer(for: FocusSession.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let clock = TestClock(Date(timeIntervalSince1970: 1_798_000_000))
+        let pomodoro = PomodoroModule(
+            modelContext: container.mainContext, defaults: UserDefaults(suiteName: UUID().uuidString)!, notifier: FakeNotifier(),
+            now: { clock.now }
+        )
+        store = AppStore(clock: { clock.now }, chat: chat, pomodoro: pomodoro, liveDataOnly: true)
+        router = Mac11Router(store: store)
+        window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 1440, height: 900), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        host = NSHostingView(rootView: Mac11Shell(store: store, router: router))
+        window.contentView = host
+        window.orderBack(nil)
+        self.clock = clock
+        chat.serverAddress = "http://127.0.0.1:8081"
+        try await eventually { [chat] in chat.isReachable == true && !chat.sessions.isEmpty }
+        await chat.loadLocalProviders()
+        try await settle()
+    }
+
+    let clock: TestClock
+
+    /// Lets pending work run, then lays out and draws what changed, as one frame does.
+    func settle() async throws {
+        try await Task.sleep(for: .milliseconds(1))
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        CATransaction.flush()
+    }
+
+    /// One reply, `deltas` pieces long. Only the pieces are measured.
+    func stream(_ name: String, record: @MainActor (String, Int, @MainActor () async throws -> Void) async throws -> Void) async throws {
+        setup.provider.scripts = [[]]
+        setup.provider.hold = true
+        let before = setup.provider.starts
+        let sending = Task { await chat.send("And then?") }
+        try await eventually { [setup] in setup.provider.starts == before + 1 }
+        try await settle()
+        let text = Self.reply(1) + "\n\n" + Self.reply(3) + "\n\n" + Self.reply(5)
+        let size = text.count / Self.deltas + 1
+        let pieces = stride(from: 0, to: text.count, by: size).map { String(text.dropFirst($0).prefix(size)) }
+        try await record(name, pieces.count) {
+            var said = 0
+            for piece in pieces {
+                setup.provider.say(piece)
+                said += piece.count
+                while chat.streamingText?.count != said { await Task.yield() }
+                try await settle()
+            }
+        }
+        setup.provider.finish(FakeRuntime.ended(["text": .string(text)]))
+        await sending.value
+        try await settle()
+    }
+
+    /// From the top of the thread to the bottom.
+    func scrollThrough(steps: Int) async throws {
+        let thread = try #require(scrollViews(in: host).max { $0.frame.width < $1.frame.width })
+        for step in 0...steps {
+            let height = (thread.documentView?.frame.height ?? 0) - thread.contentSize.height
+            thread.contentView.scroll(to: NSPoint(x: 0, y: height * Double(step) / Double(steps)))
+            thread.reflectScrolledClipView(thread.contentView)
+            try await settle()
+        }
+    }
+
+    private func scrollViews(in view: NSView) -> [NSScrollView] {
+        view.subviews.flatMap { scrollViews(in: $0) } + [view as? NSScrollView].compactMap(\.self)
+    }
+
+    /// Set BT_RENDER to a folder to check that the window drew what was measured.
+    func draw(_ name: String) throws {
+        guard let folder = ProcessInfo.processInfo.environment["BT_RENDER"], let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: image)
+        try image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+    }
+
+    func close() {
+        window.contentView = nil
+        window.close()
+    }
+
+    private static func question(_ index: Int) -> String { "Question \(index): what changed in the parser this week, and does the release still fit before Friday?" }
+
+    private static func reply(_ index: Int) -> String {
+        """
+        Here is what I found for **question \(index)**. The parser now reads `__init__` as written, and the [release notes](https://example.com/notes) say so.
+
+        - The first fix handles **bold names** inside a list, which used to lose their marks.
+        - The second one keeps `code spans` on one line, even when the line is long enough to wrap in this window.
+        - The last one is still open, because nobody has decided what an empty fence should show.
+
+        ```swift
+        let parts = MarkdownPart.split(text)
+        let shown = parts.map { $0.isCode ? code($0) : prose($0) }
+        ```
+
+        The release still fits, as long as the review ends on Wednesday. I would move the *documentation* work to next week.
+        """
+    }
+}
