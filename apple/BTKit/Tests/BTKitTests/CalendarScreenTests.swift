@@ -222,6 +222,13 @@ struct CalendarScreenTests {
         #expect(lab()?.booked.isEmpty == true)
     }
 
+    @Test func focusedTimeBelongsToTheDayShown() {
+        let store = makeStore()
+        #expect(store.focusedSeconds(on: Self.at(20, 12)) == 90 * 60)
+        #expect(store.focusedSeconds(on: Self.thursday) == Double(store.focusedTodaySeconds))
+        #expect(store.focusedSeconds(on: Self.at(23, 12)) == 0)
+    }
+
     @Test func editDetailsOpensAnUnsavedDraft() {
         let store = makeStore()
         let d = CalDayDraft.parse(CalDayDraft.defaultPrompt, day: Self.thursday, now: Self.thursday, events: store.events, cal: Self.cal)

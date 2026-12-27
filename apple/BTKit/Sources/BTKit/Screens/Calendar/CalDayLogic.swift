@@ -161,6 +161,14 @@ struct CalHoursBreakdown: Equatable {
     }
 }
 
+extension AppStore {
+    /// Like the focus log, counts a session toward the day it ended on.
+    func focusedSeconds(on day: Date) -> TimeInterval {
+        if calendar.isDate(day, inSameDayAs: minute) { return Double(focusedTodaySeconds) }
+        return events.filter { $0.kind == .focusLogged && calendar.isDate($0.end, inSameDayAs: day) }.reduce(0) { $0 + $1.duration }
+    }
+}
+
 /// A deadline in "Due soon", with the study blocks booked for it.
 struct CalDueSoon: Equatable, Identifiable {
     var deadline: CalendarEvent

@@ -18,9 +18,10 @@ struct CalDayGlance: View {
 
     private var hours: some View {
         let b = CalHoursBreakdown(day: store.calendarDate, events: store.events(on: store.calendarDate), cal: cal)
+        let isToday = cal.isDate(store.calendarDate, inSameDayAs: store.minute)
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(cal.isDate(store.calendarDate, inSameDayAs: store.minute) ? "Today’s hours" : "Hours").monoLabel()
+                Text(isToday ? "Today’s hours" : "Hours").monoLabel()
                 Spacer()
                 Text("9a – 11p").monoLabel()
             }
@@ -40,7 +41,7 @@ struct CalDayGlance: View {
                 }
                 GridRow {
                     stat(CalFormat.hours(b.openHours), "Open")
-                    stat(CalFormat.hours(Double(store.focusedTodaySeconds) / 3600), "Focused so far")
+                    stat(CalFormat.hours(store.focusedSeconds(on: store.calendarDate) / 3600), isToday ? "Focused so far" : "Focused")
                 }
             }
         }
