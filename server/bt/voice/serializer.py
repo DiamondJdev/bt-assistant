@@ -1,10 +1,8 @@
 """
 JSON wire format between the pipeline and a browser.
 
-Quick internal tool for DevUI to convert incoming audio to protobuf and back,
-so the page doesn't require a bundler.
-
-Ugly AI code since this is an internal-only tool
+Audio travels as base64 in JSON messages, so neither the web client nor the
+dev page needs a protobuf library.
 """
 
 from __future__ import annotations

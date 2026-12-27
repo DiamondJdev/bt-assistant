@@ -99,7 +99,7 @@ class Config:
 	# "1" answers through Ollama (and allows voice); unset answers through Claude.
 	local: bool = field(default_factory=lambda: _env_flag("BT_LOCAL"))
 
-	# The Mac's own runtime: no BT tools, no approvals and no shell for Codex, until the app can grant them.
+	# The Mac's own runtime: only the tools the app offers with a turn, and no shell for Codex unless the chat has a folder.
 	direct: bool = field(default_factory=lambda: _env_flag("BT_DIRECT"))
 
 	# Which BT this is on its host. The Mac app passes its own profile's ID.
@@ -110,7 +110,7 @@ class Config:
 	claude_model: str | None = field(default_factory=lambda: os.environ.get("BT_CLAUDE_MODEL", "").strip() or None)
 	claude_cwd: str = field(default_factory=_claude_cwd)
 
-	# Which subscription answers text chat when BT_LOCAL is off. Phase 5 makes this per conversation.
+	# Which subscription answers new conversations when BT_LOCAL is off. Each keeps its own choice after that.
 	provider: str = field(default_factory=_provider)
 
 	# Codex, through the owner's ChatGPT subscription (`codex app-server`). Its own home keeps ~/.codex out.
@@ -122,7 +122,6 @@ class Config:
 	# Local LLM (Ollama)
 	ollama_base_url: str = field(default_factory=lambda: os.environ.get("BT_OLLAMA_URL", "").strip() or "http://127.0.0.1:11434")
 	ollama_model: str = field(default_factory=lambda: os.environ.get("BT_OLLAMA_MODEL", "").strip() or "qwen3:8b")
-	# ollama_model: str = os.environ.get("BT_OLLAMA_MODEL", "gpt-oss:20b") Heavy Model
 
 	context_limit_provider: str | None = field(default_factory=lambda: os.environ.get("BT_CONTEXT_LIMIT_PROVIDER"))
 	context_limit_model: str | None = field(default_factory=lambda: os.environ.get("BT_CONTEXT_LIMIT_MODEL"))
