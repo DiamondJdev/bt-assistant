@@ -39,6 +39,12 @@ class IsolationTests(unittest.TestCase):
         self.assertNotEqual(verify.app_data().name, "BT Dev")
         self.assertIn(verify.CHECKOUT, verify.app_data().name)
 
+    def test_only_this_checkouts_server_counts_as_its_own(self):
+        verify = load("bt-verify")
+        commands = {1: f"python {verify.SERVER}", 2: "/private/tmp/bt-dev-501-0/BT Dev.app/Contents/MacOS/BT Dev", 3: "python /other/server/.venv/bin/bt-dev"}
+        verify.command_of = commands.get
+        self.assertEqual([verify.server_running(pid) for pid in commands], [True, False, False])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,7 +29,7 @@ $B up --build                          # runtime, build, server, app; about a mi
 | `--signed-out` | An app where neither provider is signed in. The server keeps its Claude sign-in. |
 | `--front` | Opens in front, for hitch traces and keyboard work. |
 
-After an edit, run `make build` (`make companion` first if you changed `server/bt`), then `$B restart app`, `server` or `both`. The data stays, so `restart` in the middle of a turn also tests recovery.
+After an edit, run `make build` (add `MODE=profile` for a profile run, and run `make companion` first if you changed `server/bt`), then `$B restart app`, `server` or `both`. The data stays, so `restart` in the middle of a turn also tests recovery.
 
 Turns are real and use the owner's Claude plan. Pick Haiku unless the model matters, and keep prompts short. Codex is signed out in the copy, and only the owner can sign it in, so say so when a change needs a Codex turn.
 

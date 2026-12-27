@@ -83,10 +83,13 @@ struct Driver {
     let pid: pid_t
     let app: AXUIElement
 
-    init(pid: pid_t) throws {
-        guard AXIsProcessTrusted() else {
-            throw Failure(description: "no Accessibility access: allow the app running this agent in System Settings › Privacy & Security › Accessibility")
+    static func checkAccess() throws {
+        for (granted, pane) in [(AXIsProcessTrusted(), "Accessibility"), (CGPreflightScreenCaptureAccess(), "Screen & System Audio Recording")] where !granted {
+            throw Failure(description: "no access: allow the app running this agent in System Settings › Privacy & Security › \(pane)")
         }
+    }
+
+    init(pid: pid_t) throws {
         guard NSRunningApplication(processIdentifier: pid)?.bundleIdentifier?.hasPrefix("com.diamondjdev.bt.dev.verify-") == true else {
             throw Failure(description: "PID \(pid) is not a bt-verify copy; refusing to drive it")
         }
@@ -204,9 +207,6 @@ struct Driver {
     }
 
     func shot(_ path: String, _ options: Options) async throws {
-        guard CGPreflightScreenCaptureAccess() else {
-            throw Failure(description: "no Screen Recording access: allow the app running this agent in System Settings › Privacy & Security › Screen & System Audio Recording")
-        }
         let target = Node(try window(options), depth: 0).frame
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         let mine = content.windows.filter { $0.owningApplication?.processID == pid }
@@ -297,6 +297,8 @@ do {
         throw Failure(description: "usage: btui PID windows|tree|press|set|wait|menu|key|resize|shot|front|quit …")
     }
     _ = NSApplication.shared  // ScreenCaptureKit needs a window server connection
+    try Driver.checkAccess()
+    if arguments[1] == "access" { exit(0) }
     try await Driver(pid: pid).run(arguments[1], Options(Array(arguments.dropFirst(2))))
 } catch {
     FileHandle.standardError.write(Data("btui: \(error)\n".utf8))

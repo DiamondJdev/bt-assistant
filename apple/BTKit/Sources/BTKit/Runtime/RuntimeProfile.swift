@@ -24,15 +24,16 @@ public struct RuntimeProfile: Equatable, Sendable {
     /// Heartbeats are deleted once read, so BT Dev must not share the editor's inbox. Nil is `~/.bt/inbox`.
     public let inboxDirectory: URL?
 
-    public var isDev: Bool { id == "mac-dev" }
+    public var isDev: Bool { id.hasPrefix("mac-dev") }
 
     public static func resolve(bundleID: String, support: URL) throws -> RuntimeProfile {
         switch bundleID {
         case _ where isDevBundle(bundleID):
-            let folder = bundleID == devBundleID ? "BT Dev" : "BT Verify \(bundleID.dropFirst(verifyBundlePrefix.count))"
+            let checkout = bundleID == devBundleID ? nil : String(bundleID.dropFirst(verifyBundlePrefix.count))
+            let folder = checkout.map { "BT Verify \($0)" } ?? "BT Dev"
             let root = support.appendingPathComponent(folder, isDirectory: true)
             return RuntimeProfile(
-                id: "mac-dev", root: root, hub: URL(string: "http://127.0.0.1:8081"),
+                id: checkout.map { "mac-dev-\($0)" } ?? "mac-dev", root: root, hub: URL(string: "http://127.0.0.1:8081"),
                 storeURL: root.appendingPathComponent("BT.store"),
                 inboxDirectory: root.appendingPathComponent("inbox", isDirectory: true)
             )

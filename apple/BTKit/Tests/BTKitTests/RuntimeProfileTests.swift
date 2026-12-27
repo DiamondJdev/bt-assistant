@@ -44,6 +44,8 @@ private let prodID = "com.diamondjdev.bt"
         let other = try RuntimeProfile.resolve(bundleID: devID + ".verify-3c4d", support: support)
         #expect(copy.isDev)
         #expect(Set([dev.root, copy.root, other.root]).count == 3)
+        // Temporary chats keep their folder under this name, and each launch clears it.
+        #expect(Set([dev.id, copy.id, other.id]).count == 3)
         #expect(!copy.root.path.hasPrefix(dev.root.path + "/"))
         #expect(copy.storeURL?.path.hasPrefix(copy.root.path + "/") == true)
         #expect(throws: RuntimeProfile.WrongBuild.self) { try copy.checked(buildMode: "release") }

@@ -2,7 +2,6 @@
 """Run, drive and profile an isolated copy of BT Dev and its test server for this checkout. See ../SKILL.md."""
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -12,6 +11,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -21,10 +21,10 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.dont_write_bytecode = True
-from dev import Developer  # noqa: E402
+from dev import DevError, Developer  # noqa: E402
 
 DEV = Developer(ROOT)
-CHECKOUT = hashlib.sha256(os.fsencode(ROOT)).hexdigest()[:16]
+CHECKOUT = DEV.cache.name.rsplit("-", 1)[1]
 RUN = Path(f"/private/tmp/bt-verify-{os.getuid()}-{CHECKOUT}")
 STATE, EVIDENCE, RECORD, SIGNED_OUT_HOME = RUN / "state", RUN / "evidence", RUN / "run.json", RUN / "home"
 # A copy with its own bundle ID, because macOS keeps preferences by bundle ID. RuntimeProfile.swift gives it its own data too.
@@ -32,6 +32,7 @@ BUNDLE_ID = f"com.diamondjdev.bt.dev.verify-{CHECKOUT}"
 # Unique, because xctrace finds an app by its program's name: with BT Dev's name it opened the owner's.
 PROGRAM = f"BT Verify {CHECKOUT[:8]}"
 APP = RUN / f"{PROGRAM}.app"
+SERVER = str(ROOT / "server/.venv/bin/bt-dev")
 EXECUTABLE = APP / "Contents/MacOS" / PROGRAM
 API_KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
 
@@ -75,16 +76,15 @@ def app_pids():
 
 
 def app_pid():
-    run = record()
-    pid = run.get("app")
-    # A PID can be reused, so check that it's still this run's app.
-    if pid is None or pid not in app_pids():
+    record()
+    pid = next(iter(app_pids()), None)
+    if pid is None:
         raise Stop("the app isn't running; `bt-verify restart` opens it again, `bt-verify logs` may say why it quit")
     return pid
 
 
 def server_running(pid):
-    return "bt-dev" in command_of(pid)
+    return SERVER in command_of(pid)  # a PID can be reused
 
 
 def until(check, seconds, what):
@@ -122,8 +122,7 @@ def driver():
 
 
 def start_server():
-    binary = ROOT / "server/.venv/bin/bt-dev"
-    if not binary.is_file():
+    if not Path(SERVER).is_file():
         raise Stop("server/.venv is missing: cd server && uv sync --python 3.14")
     DEV.unhide_pth_files()
     run = record()
@@ -135,9 +134,9 @@ def start_server():
     }
     with open(RUN / "server.log", "a") as log:
         server = subprocess.Popen(
-            [str(binary)], cwd=ROOT / "server", env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+            [SERVER], cwd=ROOT / "server", env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
         )
-    save(server=server.pid)
+    save(server=server.pid, served=time.time())
     until(lambda: server.poll() is not None or get("/health"), 30, f"no answer from the server; see {RUN / 'server.log'}")
     if server.poll() is not None:
         raise Stop(f"the server quit; see {RUN / 'server.log'}")
@@ -162,33 +161,32 @@ def copy_app(mode):
     save(copied=time.time())
 
 
+def launch_options(run):
+    """The environment and arguments every launch needs. Arguments override saved settings without writing them."""
+    env = ["--env", f"CFFIXED_USER_HOME={SIGNED_OUT_HOME}"] if run["signed_out"] else []
+    return env, ["-serverAddress", f"http://127.0.0.1:{run['port']}", *(["-BTNow", run["now"]] if run["now"] else [])]
+
+
 def start_app():
     run = record()
     copy_app(run["mode"])
-    before = app_pids()
-    command = [
-        "open", "-n", "-F", *([] if run["front"] else ["-g"]), str(APP),
-        *(["--env", f"CFFIXED_USER_HOME={SIGNED_OUT_HOME}"] if run["signed_out"] else []),
-        # Arguments override saved settings without writing them.
-        "--args", "-serverAddress", f"http://127.0.0.1:{run['port']}", *(["-BTNow", run["now"]] if run["now"] else []),
-    ]
-    subprocess.run(command, check=True)
-    pid = until(lambda: next(iter(app_pids() - before), None), 15, "BT Dev did not start")
-    save(app=pid)
+    env, arguments = launch_options(run)
+    subprocess.run(["open", "-n", "-F", *([] if run["front"] else ["-g"]), str(APP), *env, "--args", *arguments], check=True)
+    pid = until(lambda: next(iter(app_pids()), None), 15, "BT Dev did not start")
     until(lambda: output(driver(), str(pid), "tree", "Home"), 20, "BT Dev opened no window")
 
 
 def stop_app():
-    run = record()
-    pid = run.get("app")
-    if pid in app_pids():
-        subprocess.run([driver(), str(pid), "quit"], check=False)
+    if pids := app_pids():
+        for pid in pids:
+            if (RUN / "btui").is_file():
+                subprocess.run([str(RUN / "btui"), str(pid), "quit"], check=False)
         try:
-            until(lambda: pid not in app_pids(), 10, "BT Dev is still running")
+            until(lambda: not app_pids(), 10, "BT Dev is still running")
         except Stop:
-            os.kill(pid, signal.SIGTERM)
-            until(lambda: pid not in app_pids(), 10, "BT Dev ignored SIGTERM")
-    save(app=None)
+            for pid in app_pids():
+                os.kill(pid, signal.SIGTERM)
+            until(lambda: not app_pids(), 10, "BT Dev ignored SIGTERM")
 
 
 def stop_server():
@@ -200,28 +198,31 @@ def stop_server():
 
 
 def up(args):
-    if RECORD.is_file():
-        run = record()
-        if run.get("app") in app_pids() or server_running(run.get("server")):
-            raise Stop("this checkout already has a run; use it, or `bt-verify down` first")
+    if app_pids() or RECORD.is_file() and server_running(record().get("server")):
+        raise Stop("this checkout already has a run; use it, or `bt-verify down` first")
     if args.build:
         DEV.companion()
         DEV.build(args.mode)
     for folder in (STATE / "memory", STATE / "claude-home", EVIDENCE):
         folder.mkdir(parents=True, exist_ok=True)
     RUN.chmod(0o700)
+    allowed = subprocess.run([driver(), "0", "access"], capture_output=True, text=True)
+    if allowed.returncode:
+        raise Stop(allowed.stderr.strip())
     if args.signed_out:
         SIGNED_OUT_HOME.mkdir(exist_ok=True)
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
-    save(mode=args.mode, port=port, now=args.now, front=args.front, signed_out=args.signed_out, token=secrets.token_urlsafe(32), app=None, server=None)
+    save(mode=args.mode, port=port, now=args.now, front=args.front, signed_out=args.signed_out, token=secrets.token_urlsafe(32), server=None)
     try:
         start_server()
         start_app()
-    except Exception:
-        stop_app()
-        stop_server()
+    except BaseException:  # Ctrl-C too
+        try:
+            stop_app()
+        finally:
+            stop_server()
         raise
     doctor(args)
 
@@ -238,9 +239,8 @@ def restart(args):
     doctor(args)
 
 
-def edited_since(built, *folders):
+def edited_since(when, *folders):
     changed = output("git", "-C", str(ROOT), "ls-files", "-mo", "--exclude-standard", *folders).splitlines()
-    when = built.stat().st_mtime if built.is_file() else 0
     return [name for name in changed if (ROOT / name).is_file() and (ROOT / name).stat().st_mtime > when]
 
 
@@ -252,6 +252,8 @@ def doctor(_):
         if not good:
             problems.append(name)
 
+    access = subprocess.run([driver(), "0", "access"], capture_output=True, text=True)
+    check("macOS access", access.returncode == 0, access.stderr.strip() or "Accessibility and Screen Recording")
     try:
         pid = app_pid()
         check("app", True, f"PID {pid}, {run['mode']}")
@@ -262,10 +264,13 @@ def doctor(_):
     built = output("/usr/libexec/PlistBuddy", "-c", "Print :BTBuildSHA", str(APP / "Contents/Info.plist"))
     head = output("git", "-C", str(ROOT), "rev-parse", "HEAD")
     check("build", built == head, f"{built[:12]}, HEAD {head[:12]}")
-    newer = [*edited_since(DEV.app_path(run["mode"]) / "Contents/_CodeSignature/CodeResources", "apple"),
-             *edited_since(DEV.cache / "companion/manifest.json", "server/bt", "server/companion")]
-    check("edits", not newer, f"newer than the build, so rebuild: {', '.join(newer)}" if newer else "none newer than the build")
-    current = run["copied"] >= (DEV.app_path(run["mode"]) / "Contents/_CodeSignature/CodeResources").stat().st_mtime
+    build = DEV.app_path(run["mode"]) / "Contents/_CodeSignature/CodeResources"
+    built = build.stat().st_mtime if build.is_file() else 0
+    newer = [*edited_since(built, "apple", "server/bt", "server/companion"),
+             *edited_since(run.get("served", 0), "server/bt")]
+    detail = f"rebuild and restart both, for {', '.join(dict.fromkeys(newer))}" if newer else "all in the build and the server"
+    check("edits", not newer, detail)
+    current = run.get("copied", 0) >= built > 0
     check("copy", current, "of the latest build" if current else "of an older build; run `bt-verify restart`")
     owner = output("lsof", "-nP", "-t", f"-iTCP:{run['port']}", "-sTCP:LISTEN")
     check("port", owner == str(run.get("server")), f"{run['port']} held by PID {owner or 'nobody'}")
@@ -287,7 +292,8 @@ def trace(args):
     command = ["xctrace", "record", "--template", args.template, "--instrument", "os_signpost", "--time-limit", f"{args.seconds}s", "--output", str(target), "--no-prompt"]
     if args.launch:
         stop_app()
-        command += ["--launch", "--", str(EXECUTABLE), "-serverAddress", f"http://127.0.0.1:{run['port']}"]
+        env, arguments = launch_options(run)
+        command += [*env, "--launch", "--", str(EXECUTABLE), *arguments]
     else:
         command += ["--attach", str(app_pid())]
     print(f"recording {args.seconds} s; {'the app is starting' if args.launch else 'drive the app now'}", flush=True)
@@ -310,10 +316,10 @@ def logs(args):
     print("== app", flush=True)
     subprocess.run([
         "/usr/bin/log", "show", "--last", args.last, "--info", "--debug", "--style", "compact", "--predicate",
-        f'processID == {run.get("app") or 0} AND (subsystem BEGINSWITH "BT" OR subsystem == "com.diamondjdev.bt")',
+        f'processID == {next(iter(app_pids()), 0)} AND (subsystem BEGINSWITH "BT" OR subsystem == "com.diamondjdev.bt")',
     ])
     print(f"== server ({RUN / 'server.log'})", flush=True)
-    subprocess.run(["tail", "-n", str(args.lines), str(RUN / "server.log")])
+    subprocess.run(["tail", "-n", "40", str(RUN / "server.log")])
 
 
 def seed(args):
@@ -347,7 +353,7 @@ def seed(args):
 def info(args):
     run = record()
     values = {
-        "pid": run.get("app"), "url": f"http://127.0.0.1:{run['port']}", "db": STATE / "bt.sqlite3",
+        "pid": app_pid() if args.name in (None, "pid") else None, "url": f"http://127.0.0.1:{run['port']}", "db": STATE / "bt.sqlite3",
         "data": app_data(), "evidence": EVIDENCE, "server-log": RUN / "server.log",
     }
     print(values[args.name] if args.name else "\n".join(f"{name}: {value}" for name, value in values.items()))
@@ -361,11 +367,16 @@ def down(args):
     if left:
         raise Stop("still running, so its data was kept:\n" + "\n".join(left))
     if not args.keep:
-        library = app_home() / "Library"
-        ours = [app_data(), library / "Caches" / BUNDLE_ID, library / "HTTPStorages" / BUNDLE_ID, SIGNED_OUT_HOME, STATE, APP]
-        # The Claude CLI files its transcripts and logs by working folder, and this run's folders all hold the checkout's ID.
-        for kept in (Path.home() / ".claude/projects", Path.home() / "Library/Caches/claude-cli-nodejs"):
-            ours += kept.glob(f"*{CHECKOUT}*")
+        # A kept run may have used the other home, so always clear the real one. SIGNED_OUT_HOME goes whole.
+        library = Path.home() / "Library"
+        data = library / "Application Support" / f"BT Verify {CHECKOUT}"
+        temporary = Path(tempfile.gettempdir()) / f"bt-temporary-mac-dev-{CHECKOUT}"
+        ours = [data, temporary, library / "Caches" / BUNDLE_ID, library / "HTTPStorages" / BUNDLE_ID, SIGNED_OUT_HOME, STATE, APP]
+        # The Claude CLI files its transcripts and logs under the folder it ran in, with every symbol as a dash.
+        for folder in (data, STATE):
+            name = re.sub(r"[^A-Za-z0-9]", "-", str(folder))
+            for kept in (Path.home() / ".claude/projects", library / "Caches/claude-cli-nodejs"):
+                ours += [kept / name, *kept.glob(f"{name}-*")]
         for folder in ours:
             shutil.rmtree(folder, ignore_errors=not folder.exists())
         subprocess.run(["defaults", "delete", BUNDLE_ID], capture_output=True)
@@ -398,7 +409,6 @@ def main():
     command.add_argument("--launch", action="store_true", help="restart the app and record from its first instruction")
     command = add("logs", logs, "recent app and server logs")
     command.add_argument("--last", default="5m")
-    command.add_argument("--lines", type=int, default=40)
     command = add("seed", seed, "add an Inbox pitch or coding activity the way outside tools do")
     command.add_argument("what", choices=["pitch", "coding"])
     command.add_argument("text", nargs="?")
@@ -407,7 +417,7 @@ def main():
     args = parser.parse_args()
     try:
         args.run(args)
-    except (Stop, subprocess.CalledProcessError) as error:
+    except (Stop, DevError, subprocess.CalledProcessError) as error:
         print(f"bt-verify: {error}", file=sys.stderr)
         return 1
     return 0
