@@ -140,10 +140,11 @@ extension AppStore {
         let candidates = ([soon] + busy.map { $0.end.addingTimeInterval(buffer) }).filter { $0 >= now }.sorted()
         // Prefer a slot after the next event, as BT suggests working until then.
         let after = nextEventToday.map { $0.end.addingTimeInterval(buffer) } ?? soon
-        let start = candidates.first { start in
-            start >= after && start.addingTimeInterval(length) <= latestEnd
+        let free = candidates.filter { start in
+            start.addingTimeInterval(length) <= latestEnd
                 && !busy.contains { $0.start < start.addingTimeInterval(length) && start < $0.end }
         }
+        let start = free.first { $0 >= after } ?? free.first
         return start.map { ($0, $0.addingTimeInterval(length)) }
     }
 
@@ -158,9 +159,11 @@ extension AppStore {
             return [Clause("Nothing else on your calendar today. "), Clause("\(task), and I’ll put", .muted), Clause(" "), session]
         }
         let minutes = max(0, Int(next.start.timeIntervalSince(now) / 60))
+        let before = Clause("You have \(minutes) \(minutes == 1 ? "minute" : "minutes") before \(TodayFormat.shortTitle(next.title)). ")
+        if slot.start < next.start { return [before, Clause("There’s room for", .muted), Clause(" "), session] }
         let stop = TodayFormat.clock(next.start.addingTimeInterval(-10 * 60), calendar)
         return [
-            Clause("You have \(minutes) \(minutes == 1 ? "minute" : "minutes") before \(TodayFormat.shortTitle(next.title)). "),
+            before,
             Clause("\(task), stop at \(stop), and I’ll put", .muted), Clause(" "), session,
         ]
     }

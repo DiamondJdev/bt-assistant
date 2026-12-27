@@ -67,6 +67,13 @@ struct TodayScreenTests {
         #expect(!busy.contains { $0.start < slot.end && slot.start < $0.end })
     }
 
+    @Test func aFreeAfternoonBeforeALateEventIsNotFull() throws {
+        let store = makeStore()
+        store.events = [CalendarEvent(title: "Show", start: at(21, 30), end: at(22, 30), kind: .work, source: .google)]
+        #expect(try #require(store.todayBookingSlot).start == at(12, 50))
+        #expect(store.todayProposal.map(\.text).joined() == "You have 524 minutes before Show. There’s room for session 3 at 12:50.")
+    }
+
     @Test func noSlotLateAtNight() {
         let late = Calendar.bt.date(bySettingHour: 22, minute: 30, second: 0, of: Self.thursday)!
         #expect(AppStore(clock: { late }).todayBookingSlot == nil)
