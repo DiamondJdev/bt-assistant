@@ -115,7 +115,12 @@ enum CalDayRow: Identifiable, Equatable {
     /// Free time from the end of the last block (or now) until bed, if at least 30 min.
     static func gap(day: Date, now: Date, events: [CalendarEvent], cal: Calendar) -> (start: Date, hours: Double)? {
         let bed = cal.date(bySettingHour: bedHour, minute: 0, second: 0, of: day)!
-        let lastEnd = events.filter { $0.kind != .deadline && $0.kind != .focusLogged }.map(\.end).max() ?? cal.date(bySettingHour: 8, minute: 0, second: 0, of: day)!
+        let opening = cal.date(bySettingHour: 8, minute: 0, second: 0, of: day)!
+        let midnight = cal.startOfDay(for: day)
+        let lastEnd = events.filter { $0.kind != .deadline && $0.kind != .focusLogged }
+            // The night after an event from the evening before isn't open time.
+            .map { $0.start < midnight ? max($0.end, opening) : $0.end }
+            .max() ?? opening
         let start = max(lastEnd, cal.isDate(day, inSameDayAs: now) ? now : lastEnd)
         let hours = bed.timeIntervalSince(start) / 3600
         return hours >= 0.5 ? (start, hours) : nil

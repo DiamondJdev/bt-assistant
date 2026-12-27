@@ -95,6 +95,52 @@ import Testing
         await sending.value
     }
 
+    @MainActor @Test func aFinishedReplyDoesntMoveAReaderInAChatThatWasAlreadyOpen() async throws {
+        let app = try await BenchmarkApp(turns: 40, session: "s-long")
+        defer { app.close() }
+        app.router.select(.chat)
+        await app.chat.select("s-long")
+        for _ in 0..<5 { try await app.settle() }
+        // Coming back draws the chat with its messages already there.
+        app.router.select(.home)
+        for _ in 0..<5 { try await app.settle() }
+        app.router.select(.chat)
+        for _ in 0..<5 { try await app.settle() }
+
+        let provider = app.setup.provider
+        provider.scripts = [[]]
+        provider.hold = true
+        let sending = Task { await app.chat.send("And then?") }
+        try await eventually { provider.starts == 1 }
+        provider.say("One line.")
+        try await eventually { app.chat.streamingText == "One line." }
+        for _ in 0..<5 { try await app.settle() }
+        try await app.scroll(by: -60, frames: 5)
+        let place = try app.offset
+        provider.finish(FakeRuntime.ended(["text": .string("One line.")]))
+        await sending.value
+        for _ in 0..<5 { try await app.settle() }
+        #expect(try abs(app.offset - place) < 2)
+    }
+
+    @MainActor @Test func aSmallerWindowKeepsTheNewestMessageInView() async throws {
+        let app = try await BenchmarkApp(turns: 40, session: "s-long")
+        defer { app.close() }
+        app.router.select(.chat)
+        await app.chat.select("s-long")
+        for _ in 0..<5 { try await app.settle() }
+        #expect(try app.isAtBottom)
+
+        app.window.setContentSize(NSSize(width: 1000, height: 600))
+        for _ in 0..<5 { try await app.settle() }
+        #expect(try app.isAtBottom)
+
+        try await app.scroll(by: -120, frames: 5)
+        app.window.setContentSize(NSSize(width: 1000, height: 560))
+        for _ in 0..<5 { try await app.settle() }
+        #expect(try !app.isAtBottom)
+    }
+
     @Test func aMessageToShowIsDrawn() {
         let all = turns(0..<200)
         #expect(ThreadWindow().showing("m-7", in: all).start(in: all) == 7)

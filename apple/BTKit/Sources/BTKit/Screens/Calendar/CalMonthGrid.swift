@@ -85,6 +85,9 @@ private struct CalMonthCell: View {
                             }
                         }
                     }
+                    if hidden > 0, shown.isEmpty {
+                        Text("+\(hidden)").font(.inter(11)).foregroundStyle(Color.btMuted)
+                    }
                 }
                 Spacer(minLength: 0)
             }
