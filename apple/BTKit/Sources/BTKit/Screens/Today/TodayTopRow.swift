@@ -6,14 +6,14 @@ struct TodayClockCell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("\(TodayFormat.dayLabel(store.now, store.calendar))\n\(TodayFormat.termLabel(store.now, store.calendar))")
+            Text("\(TodayFormat.dayLabel(store.minute, store.calendar))\n\(TodayFormat.termLabel(store.minute, store.calendar))")
                 .monoLabel()
                 .lineSpacing(3)
             Spacer(minLength: 12)
-            Text(TodayFormat.clock(store.now, store.calendar))
+            Text(TodayFormat.clock(store.minute, store.calendar))
                 .interStyle(64, .medium, tracking: -0.045)
                 .monospacedDigit()
-                .accessibilityLabel("Time \(TodayFormat.clock(store.now, store.calendar))")
+                .accessibilityLabel("Time \(TodayFormat.clock(store.minute, store.calendar))")
         }
         .padding(BTMetrics.cellPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -31,7 +31,7 @@ struct TodayAgendaCell: View {
             HStack {
                 Text("Calendar").monoLabel()
                 Spacer()
-                Button("\(rows.count) remaining →") { store.open(.calendar(.day, date: store.now)) }
+                Button("\(rows.count) remaining →") { store.open(.calendar(.day, date: store.minute)) }
                     .buttonStyle(.monoLink)
                     .accessibilityLabel("\(rows.count) remaining, open Calendar day")
             }

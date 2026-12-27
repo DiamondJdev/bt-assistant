@@ -282,7 +282,12 @@ struct ModelRow: Identifiable, Equatable {
 /// The words around the messages.
 enum ChatText {
     /// False until a streaming reply has more than an opening code fence.
-    static func hasSomethingToShow(_ text: String) -> Bool { !MarkdownPart.split(text).allSatisfy(\.text.isEmpty) }
+    static func hasSomethingToShow(_ text: String) -> Bool {
+        // Most replies say so on their first line, and this is asked again for every piece that arrives.
+        let first = text.prefix { !$0.isNewline }
+        if !first.isEmpty, !first.utf8.contains(where: { $0 == UInt8(ascii: "`") || $0 == UInt8(ascii: "~") }) { return true }
+        return !MarkdownPart.split(text).allSatisfy(\.text.isEmpty)
+    }
 
     /// Nil without messages.
     static func count(_ turns: [ChatTurn], hasEarlier: Bool = false) -> String? {

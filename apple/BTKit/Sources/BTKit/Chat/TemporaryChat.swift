@@ -18,12 +18,15 @@ public final class TemporaryChat: PicksModel {
     private(set) var editing: ChatTurn?
     var edited = ""
     /// Non-nil while a reply is on its way.
-    private(set) var streamingText: String?
+    private(set) var streamingText: String? {
+        didSet { if (streamingText != nil) != isSending { isSending.toggle() } }
+    }
+    /// Apart from the text, so a view that reads only this isn't drawn again for every piece of the reply.
+    private(set) var isSending = false
     private(set) var notice: String?
     private(set) var errorMessage: String?
     /// Measured with the model that said it. Another one starts without.
     private var reading: (choice: ModelChoice, use: ContextUse)?
-    var isSending: Bool { streamingText != nil }
 
     private var picked: ModelChoice?
     /// The turn whose words still count. Closing clears it, so a late one finds nothing to write to.

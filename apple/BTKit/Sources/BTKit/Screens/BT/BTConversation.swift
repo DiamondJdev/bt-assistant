@@ -10,7 +10,7 @@ struct BTConversation: View {
     private var shown: [Message] {
         guard let chat = store.chat, store.btIsLive else { return thread?.messages ?? [] }
         return BTPerformance.measure(.messageTransform) {
-            BTLive.messages(turns: chat.turns, streaming: chat.streamingText, now: store.now)
+            BTLive.messages(turns: chat.turns, streaming: chat.streamingText, now: store.minute)
         }
     }
 
@@ -104,14 +104,36 @@ struct BTMessageView: View {
 
     /// Markdown from the server: bold, code, links and fenced code blocks.
     static func markdown(_ text: String) -> AttributedString {
-        BTPerformance.measure(.markdown) {
-            let parts = MarkdownPart.split(text).map { $0.isCode ? codeBlock($0.text) : InlineMarkdown.parse($0.text) }
-            return parts.dropFirst().reduce(parts.first ?? AttributedString()) { $0 + AttributedString("\n") + $1 }
+        MarkdownCache.text(text, style: "plain") {
+            BTPerformance.measure(.markdown) {
+                let parts = MarkdownPart.split(text).map { $0.isCode ? codeBlock($0.text) : InlineMarkdown.parse($0.text) }
+                return parts.dropFirst().reduce(parts.first ?? AttributedString()) { $0 + AttributedString("\n") + $1 }
+            }
         }
     }
 
-    private static func codeBlock(_ text: String) -> AttributedString {
+    static func codeBlock(_ text: String) -> AttributedString {
         AttributedString(text, attributes: AttributeContainer().inlinePresentationIntent(.code))
+    }
+}
+
+/// Parsed messages, so one that scrolls back into view, or is drawn again, isn't parsed again.
+@MainActor
+enum MarkdownCache {
+    private final class Entry { let text: AttributedString; init(_ text: AttributedString) { self.text = text } }
+    private static let entries: NSCache<NSString, Entry> = {
+        let cache = NSCache<NSString, Entry>()
+        cache.totalCostLimit = 2_000_000  // bytes of source, a few thousand messages
+        return cache
+    }()
+
+    /// `make` must give the same answer for the same source and style.
+    static func text(_ source: String, style: String, make: () -> AttributedString) -> AttributedString {
+        let key = "\(style) \(source)" as NSString
+        if let known = entries.object(forKey: key) { return known.text }
+        let made = make()
+        entries.setObject(Entry(made), forKey: key, cost: source.utf8.count)
+        return made
     }
 }
 

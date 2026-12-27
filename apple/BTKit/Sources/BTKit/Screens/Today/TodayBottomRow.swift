@@ -8,7 +8,7 @@ struct TodayGreetingCell: View {
         let size: CGFloat = 96
         // Negative spacing pulls the lines to ~0.88 line height.
         VStack(alignment: .leading, spacing: -size * 0.3) {
-            Text("\(TodayFormat.greeting(store.now, store.calendar)),")
+            Text("\(TodayFormat.greeting(store.minute, store.calendar)),")
             Text(TodayFormat.ownerName)
         }
         .interStyle(size, .medium, tracking: -0.055)

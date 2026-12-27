@@ -42,7 +42,7 @@ struct BTThreadsColumn: View {
                 ForEach(chat.sessions) { session in
                     BTThreadRow(
                         title: session.label, project: nil,
-                        meta: BTFormat.age(Date(timeIntervalSince1970: session.updatedAt), now: store.now, calendar: store.calendar),
+                        meta: BTFormat.age(Date(timeIntervalSince1970: session.updatedAt), now: store.minute, calendar: store.calendar),
                         selected: chat.selectedSessionID == session.id
                     ) { Task { await chat.select(session.id) } }
                 }
@@ -50,7 +50,7 @@ struct BTThreadsColumn: View {
                 ForEach(store.threads) { thread in
                     BTThreadRow(
                         title: thread.title, project: store.project(thread.projectID)?.name,
-                        meta: BTFormat.age(thread.messages.last?.time, now: store.now, calendar: store.calendar),
+                        meta: BTFormat.age(thread.messages.last?.time, now: store.minute, calendar: store.calendar),
                         selected: store.selectedThreadID == thread.id
                     ) { store.selectedThreadID = thread.id }
                 }

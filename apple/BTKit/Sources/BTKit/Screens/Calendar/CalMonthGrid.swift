@@ -41,9 +41,9 @@ private struct CalMonthCell: View {
     var body: some View {
         let cal = store.calendar
         let inMonth = cal.isDate(day, equalTo: store.calendarDate, toGranularity: .month)
-        let isToday = cal.isDate(day, inSameDayAs: store.now)
+        let isToday = cal.isDate(day, inSameDayAs: store.minute)
         let isSelected = inMonth && cal.isDate(day, inSameDayAs: store.calendarDate)
-        let isPast = cal.startOfDay(for: day) < cal.startOfDay(for: store.now)
+        let isPast = cal.startOfDay(for: day) < cal.startOfDay(for: store.minute)
         let due = events.first { $0.kind == .deadline }
         let items = events.filter { $0.kind != .deadline }
         let load = inMonth ? CalMonthMath.load(day: day, events: store.events(on: day), cal: cal) : 0

@@ -9,7 +9,7 @@ public struct FocusScreen: View {
     public var body: some View {
         let summary = FocusSummary(store)
         SandGrid(columns: 4, rows: [1, 1, 1], minRowHeights: [220, 220, 200]) {
-            HardStopCell(summary: summary) { store.open(.calendar(.day, date: store.now)) }
+            HardStopCell(summary: summary) { store.open(.calendar(.day, date: store.minute)) }
                 .gridCell(0, 0)
             SessionGoalsCell(goals: $store.focus.goals, label: summary.goalsLabel, add: store.addFocusGoal)
                 .gridCell(0, 1)

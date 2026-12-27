@@ -16,7 +16,7 @@ struct JobCard<Actions: View>: View {
             Label(status.label, systemImage: status.icon).mac11(.meta).foregroundStyle(.mac11(status.hue))
                 .fixedSize(horizontal: false, vertical: true)
             if !inbox.isCurrent {
-                note(InboxText.jobAge(inbox.lastHeard, now: store.now, calendar: store.calendar))
+                note(InboxText.jobAge(inbox.lastHeard, now: store.minute, calendar: store.calendar))
             } else if inbox.problem?.about == job.id, let text = inbox.problem?.text {
                 note(text)
             }

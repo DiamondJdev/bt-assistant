@@ -108,7 +108,11 @@ public final class ChatModel {
     var draftBeforeEdit = ChatDraft()
     var isCopying = false
     /// Non-nil while a reply is in flight; holds the text streamed so far.
-    public private(set) var streamingText: String?
+    public private(set) var streamingText: String? {
+        didSet { if (streamingText != nil) != isStreaming { isStreaming.toggle() } }
+    }
+    /// Whether `streamingText` is set. A view that reads only this isn't drawn again for every piece of the reply.
+    private(set) var isStreaming = false
     /// What BT has done so far for that reply.
     private(set) var activity: [ActivityStep] = []
     /// The same for replies finished since launch, by turn. Unlike the server's copy, it says what the model thought.
@@ -116,7 +120,7 @@ public final class ChatModel {
     /// The conversation whose provider is shortening its copy, and which one. Over only when it says so.
     var compacting: (sessionID: String, provider: String)? { didSet { if compacting == nil { deleteWaiting() } } }
     public internal(set) var errorMessage: String?
-    public var isSending: Bool { streamingText != nil || isRunningDirect || isCompacting }
+    public var isSending: Bool { isStreaming || isRunningDirect || isCompacting }
     /// Modules whose tools are offered in `hello` and whose snapshots, in this order, become each
     /// message's context. Set by the app once the sidebar exists.
     public var modules: [any ToolModule] = []

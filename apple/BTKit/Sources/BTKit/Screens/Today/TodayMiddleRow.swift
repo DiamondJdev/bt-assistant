@@ -66,14 +66,14 @@ struct TodayBTCell: View {
     var body: some View {
         Group {
             if let booked = store.todayBookedEvent {
-                BTStatement(label: "BT · read 3 modules", meta: TodayFormat.clock(store.now, store.calendar),
+                BTStatement(label: "BT · read 3 modules", meta: TodayFormat.clock(store.minute, store.calendar),
                             clauses: store.todayConfirmation(booked)) {
                     Button("Undo") { store.undoTodayBooking() }.buttonStyle(.pill(.secondary))
                     Button("See in Calendar") { store.open(.calendar(.week, eventID: booked.id)) }
                         .buttonStyle(.pill(.secondary))
                 }
             } else {
-                BTStatement(label: "BT · read 3 modules", meta: TodayFormat.clock(store.now, store.calendar),
+                BTStatement(label: "BT · read 3 modules", meta: TodayFormat.clock(store.minute, store.calendar),
                             clauses: store.todayProposal) {
                     if let slot = store.todayBookingSlot {
                         Button("Book \(TodayFormat.clock(slot.start, store.calendar))") {

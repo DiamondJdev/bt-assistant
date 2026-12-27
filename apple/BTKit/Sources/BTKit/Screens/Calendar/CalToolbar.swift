@@ -56,7 +56,7 @@ struct CalToolbar: View {
         case .day:
             return CalFormat.string(store.calendarDate, "EEEE d", cal)
         case .month:
-            let sameYear = cal.isDate(store.calendarDate, equalTo: store.now, toGranularity: .year)
+            let sameYear = cal.isDate(store.calendarDate, equalTo: store.minute, toGranularity: .year)
             return CalFormat.string(store.calendarDate, sameYear ? "MMMM" : "MMMM yyyy", cal)
         }
     }

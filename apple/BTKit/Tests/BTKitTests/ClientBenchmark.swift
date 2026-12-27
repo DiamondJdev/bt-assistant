@@ -39,8 +39,11 @@ import Testing
             }
             let shown = app.chat.turns.count
             #expect(shown >= Self.turns)
+            try #expect(app.isAtBottom, "the chat didn't open at its newest message")
 
-            try await record("scroll through it, per step", per: 20) { try await app.scrollThrough(steps: 20) }
+            // Fast for reading: 120 points a frame is 7,200 a second. The messages come into view for the first time.
+            try await record("scroll up in it, per frame", per: 60) { try await app.scroll(by: -120, frames: 60) }
+            try await record("jump through it, ten messages a step", per: 20) { try await app.jumpThrough(steps: 20) }
             try await record("type in it, per letter", per: 20) {
                 for letter in "Twenty letters typed" {
                     app.chat.draft.append(letter)
@@ -58,6 +61,7 @@ import Testing
             }
             try await app.stream("stream into it, per update", record: record)
             #expect(app.chat.turns.count == shown + 2)
+            try #expect(app.isAtBottom, "the end of the reply isn't on screen")
             if round == Self.rounds { try app.draw("chat") }
 
             app.chat.startNewConversation()
@@ -141,6 +145,8 @@ private final class BenchmarkApp {
         host.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
         CATransaction.flush()
+        // What the frame put off runs before the next event, as in the app's own run loop.
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
     }
 
     /// One reply, `deltas` pieces long. Only the pieces are measured.
@@ -168,9 +174,31 @@ private final class BenchmarkApp {
         try await settle()
     }
 
+    private var thread: NSScrollView { get throws { try #require(scrollViews(in: host).max { $0.frame.width < $1.frame.width }) } }
+
+    var isAtBottom: Bool {
+        get throws {
+            let thread = try thread
+            return try abs(#require(thread.documentView).frame.height - thread.documentVisibleRect.maxY) < 40  // the thread's own padding, below the end it scrolls to
+        }
+    }
+
+    func scroll(by points: Double, frames: Int) async throws {
+        let thread = try thread
+        // From the end, because older messages may be added above.
+        @MainActor func distance() -> Double { (thread.documentView?.frame.height ?? 0) - thread.contentView.bounds.minY }
+        let start = distance()
+        for _ in 0..<frames {
+            thread.contentView.scroll(to: NSPoint(x: 0, y: thread.contentView.bounds.minY + points))
+            thread.reflectScrolledClipView(thread.contentView)
+            try await settle()
+        }
+        #expect(abs(distance() - start + points * Double(frames)) < 2, "it jumped or stopped")
+    }
+
     /// From the top of the thread to the bottom.
-    func scrollThrough(steps: Int) async throws {
-        let thread = try #require(scrollViews(in: host).max { $0.frame.width < $1.frame.width })
+    func jumpThrough(steps: Int) async throws {
+        let thread = try thread
         for step in 0...steps {
             let height = (thread.documentView?.frame.height ?? 0) - thread.contentSize.height
             thread.contentView.scroll(to: NSPoint(x: 0, y: height * Double(step) / Double(steps)))
