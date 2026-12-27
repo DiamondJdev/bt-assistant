@@ -147,7 +147,7 @@ extension ChatModel {
 }
 
 extension ChatModel {
-    var currentSummary: ChatSessionSummary? { (sessions + [found].compactMap(\.self)).first { $0.id == selectedSessionID } }
+    var currentSummary: ChatSessionSummary? { (sessions + [found.map(named)].compactMap(\.self)).first { $0.id == selectedSessionID } }
 
     public func select(_ id: String?) async { await open(id, branch: nil) }
 

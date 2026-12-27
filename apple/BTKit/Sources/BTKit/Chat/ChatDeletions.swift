@@ -72,7 +72,7 @@ final class ChatDeletions {
 
 extension ChatModel {
     /// The newest conversations, without those deleted here.
-    public var sessions: [ChatSessionSummary] { listed.filter { !isDeleted($0.id) } }
+    public var sessions: [ChatSessionSummary] { listed.filter { !isDeleted($0.id) }.map(named) }
 
     func isDeleted(_ sessionID: String) -> Bool { direct?.deletions.hides(sessionID) == true }
 

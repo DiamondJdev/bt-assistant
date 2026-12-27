@@ -74,6 +74,10 @@ struct Mac11Chat: View {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
+            // The side list says it when it shows.
+            if !router.showsSideList, let problem = chat.renameProblem {
+                RefusedNote(text: problem.text) { chat.renameProblem = nil }.padding(.horizontal, 12).padding(.bottom, 8)
+            }
             if store.inbox?.isChecking == true {
                 Text("BT is checking whether Firefly got your last request.").mac11(.meta).foregroundStyle(.mac11(.muted))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
@@ -118,7 +122,7 @@ private struct ChatSideList: View {
     private var words: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Nil until the answer for these words is here.
     private var answer: ChatSearchResult? { result?.query == words ? result : nil }
-    private var shown: [ChatSessionSummary] { words.isEmpty ? chat.sessions : answer?.chats.filter { !chat.isDeleted($0.id) } ?? chat.titled(words) }
+    private var shown: [ChatSessionSummary] { words.isEmpty ? chat.sessions : answer?.chats.filter { !chat.isDeleted($0.id) }.map(chat.named) ?? chat.titled(words) }
     private var hasMore: Bool { words.isEmpty ? chat.hasMoreChats : answer?.hasMore == true }
 
     var body: some View {
@@ -186,15 +190,8 @@ private struct ChatSideList: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 4) {
                 let shown = shown
-                if let problem = chat.direct?.deletions.problem {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(problem).mac11(.meta).foregroundStyle(.mac11(.warn)).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Button { chat.direct?.deletions.dismissProblem() } label: { Image(systemName: "xmark") }
-                            .buttonStyle(.plain).foregroundStyle(.mac11(.muted)).help("Dismiss").accessibilityLabel("Dismiss")
-                    }
-                    .padding(8)
-                }
+                if let problem = chat.direct?.deletions.problem { RefusedNote(text: problem) { chat.direct?.deletions.dismissProblem() }.padding(8) }
+                if let problem = chat.renameProblem { RefusedNote(text: problem.text) { chat.renameProblem = nil }.padding(8) }
                 if let note = note(isEmpty: shown.isEmpty) {
                     Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).padding(8)
                 }
@@ -247,8 +244,23 @@ private struct ChatSideList: View {
         ChatSideRow(
             session: session, words: words, time: ChatText.time(Date(timeIntervalSince1970: session.updatedAt), now: store.minute, calendar: store.calendar),
             status: chat.status(of: session.id), isSelected: session.id == chat.selectedSessionID && store.temporary?.isShown != true,
-            open: { router.open(session) }, delete: chat.direct == nil ? nil : { deleting = session }
+            open: { router.open(session) }, rename: chat.renaming(session), delete: chat.direct == nil ? nil : { deleting = session }
         )
+    }
+}
+
+/// Why something the owner did to a chat didn't happen.
+private struct RefusedNote: View {
+    let text: String
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(text).mac11(.meta).foregroundStyle(.mac11(.warn)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: dismiss) { Image(systemName: "xmark") }
+                .buttonStyle(.plain).foregroundStyle(.mac11(.muted)).help("Dismiss").accessibilityLabel("Dismiss")
+        }
     }
 }
 
@@ -262,8 +274,11 @@ private struct ChatSideRow: View {
     let status: ChatStatus?
     let isSelected: Bool
     let open: () -> Void
-    /// Nil where chats can't be deleted.
+    /// Nil where chats can't be renamed or deleted.
+    let rename: ((String) -> Void)?
     let delete: (() -> Void)?
+    @State private var isRenaming = false
+    @State private var isOnTitle = false
     @State private var isHovering = false
     @State private var isOnTrash = false
     @FocusState private var isFocused: Bool
@@ -274,26 +289,51 @@ private struct ChatSideRow: View {
     private var title: String { session.label.isEmpty ? "Untitled" : session.label }
 
     var body: some View {
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).lineLimit(1).padding(.trailing, showsTrash ? 24 : 0)
-                if let match = session.match {
-                    Text(ChatText.marked(match.text, words)).lineLimit(2).mac11(.small).foregroundStyle(.mac11(.muted))
+        if isRenaming {
+            face
+        } else {
+            Button(action: press) { face }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .overlay(alignment: .topTrailing) { if let delete { trash(delete) } }
+                .focused($isFocused)
+                .onHover { isHovering = $0 }
+                .contextMenu {
+                    if rename != nil { Button("Rename…", action: startRenaming) }
+                    if let delete { Button("Delete chat…", role: .destructive, action: delete) }
                 }
-                if let status { ChatStatusLabel(status: status) } else { Text(time).mac11(.small).foregroundStyle(.mac11(.muted)) }
-            }
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(tint, in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .overlay(alignment: .topTrailing) { if let delete { trash(delete) } }
-        .focused($isFocused)
-        .onHover { isHovering = $0 }
-        .contextMenu { if let delete { Button("Delete chat…", role: .destructive, action: delete) } }
     }
+
+    private var face: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if isRenaming {
+                TitleField(title: session.label) { name in
+                    isRenaming = false
+                    if let name { rename?(name) }
+                }
+            } else {
+                Text(title).lineLimit(1).onHover { isOnTitle = $0 }.padding(.trailing, showsTrash ? 24 : 0)
+            }
+            if let match = session.match {
+                Text(ChatText.marked(match.text, words)).lineLimit(2).mac11(.small).foregroundStyle(.mac11(.muted))
+            }
+            if let status { ChatStatusLabel(status: status) } else { Text(time).mac11(.small).foregroundStyle(.mac11(.muted)) }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint, in: RoundedRectangle(cornerRadius: Mac11.Radius.m))
+        .contentShape(Rectangle())
+    }
+
+    /// Opens the chat on the first click. A tap gesture for the second would hold the first one back.
+    private func press() {
+        let event = NSApp.currentEvent
+        if rename != nil, isOnTitle, event?.type == .leftMouseUp, event?.clickCount == 2 { startRenaming() } else { open() }
+    }
+
+    /// The button that knows about the pointer goes away, so it can't say when that leaves.
+    private func startRenaming() { (isHovering, isOnTitle, isRenaming) = (false, false, true) }
 
     private func trash(_ delete: @escaping () -> Void) -> some View {
         Button(action: delete) {
@@ -404,7 +444,12 @@ private struct ChatHeader: View {
     let chat: ChatModel
 
     var body: some View {
-        ChatTitleBar(title: chat.currentSummary?.label ?? (chat.selectedSessionID == nil ? "New chat" : "Chat"), note: ChatText.count(chat.turns, hasEarlier: chat.hasEarlier)) {}
+        let session = chat.currentSummary
+        ChatTitleBar(
+            title: session?.label ?? (chat.selectedSessionID == nil ? "New chat" : "Chat"), note: ChatText.count(chat.turns, hasEarlier: chat.hasEarlier),
+            rename: session.flatMap(chat.renaming)
+        ) {}
+        .id(session?.id)  // or an edit would go on in the next chat
     }
 }
 
@@ -413,12 +458,25 @@ struct ChatTitleBar<Actions: View>: View {
     let title: String
     let note: String?
     var isTemporary = false
+    /// Nil where the title isn't the owner's to change.
+    var rename: ((String) -> Void)?
     @ViewBuilder let actions: Actions
+    @State private var isRenaming = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             if isTemporary { Image(systemName: "timer").mac11(.title).accessibilityHidden(true) }
-            Text(title).mac11(.title).lineLimit(1).accessibilityAddTraits(.isHeader)
+            if isRenaming {
+                TitleField(title: title) { name in
+                    isRenaming = false
+                    if let name { rename?(name) }
+                }
+                .mac11(.title).frame(maxWidth: 480)
+            } else if rename != nil {
+                heading.onTapGesture(count: 2) { isRenaming = true }.accessibilityAction(named: "Rename") { isRenaming = true }
+            } else {
+                heading
+            }
             if let note { Text(note).mac11(.meta).foregroundStyle(.mac11(.muted)).fixedSize() }
             Spacer(minLength: 0)
             actions
@@ -429,6 +487,8 @@ struct ChatTitleBar<Actions: View>: View {
             if isTemporary { DashedLine().stroke(.mac11(.muted), style: .temporary).frame(height: 1) } else { Rectangle().fill(.mac11(.line)).frame(height: 1) }
         }
     }
+
+    private var heading: some View { Text(title).mac11(.title).lineLimit(1).accessibilityAddTraits(.isHeader) }
 }
 
 extension StrokeStyle {

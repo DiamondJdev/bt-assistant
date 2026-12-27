@@ -32,6 +32,12 @@ struct ChangeCache: Codable, Equatable, Sendable {
 
     var entries: [ChangeEntry] { Array(objects.values) }
 
+    /// Nil until something named the chat.
+    func chatTitle(of id: String) -> (title: String, revision: Int)? {
+        guard let held = objects["chat/\(id)"], case .object(let state)? = held.state, case .string(let title)? = state["title"] else { return nil }
+        return (title, held.revision)
+    }
+
     /// The cache after `page`, and the entries that were news. An older revision never replaces a newer one.
     func applying(_ page: ChangePage) -> (cache: ChangeCache, changed: [ChangeEntry]) {
         guard page.reset || page.epoch == epoch else { return (self, []) }
