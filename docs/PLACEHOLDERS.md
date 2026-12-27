@@ -1,5 +1,7 @@
 # Placeholder content in the Mac app
 
+Some screens still show sample data or fixed values. This page lists each one and what it needs to become real. It also explains where the real data comes from. The first half covers Sand Grid, the design in the installed app. The sections named Mac 11 cover the new design in BT Dev.
+
 The Sand Grid screens read everything from `AppStore` (`apple/BTKit/Sources/BTKit/Store/AppStore.swift`). `BTMacApp.swift` gives the store its real sources:
 
 | Data | Source | Without the source |

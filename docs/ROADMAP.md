@@ -1,7 +1,7 @@
 <!-- bt-project: bt -->
 # Roadmap
 
-Updated 2026-12-25. This is the one list of BT's open work. Work from top to bottom. The linked docs hold the details, tests and design for each item. [issues.md](issues.md) is an unordered list of issues, so the order of its items is set here.
+Updated 2026-12-25. This is the one list of BT's open work. The [glossary](GLOSSARY.md#planning-documents) explains labels such as R7, T3 and Triage 3. "Mac 11" is the redesign of the Mac app, and "Firefly" is the server BT runs on. Work from top to bottom. The linked docs hold the details, tests and design for each item. [issues.md](issues.md) is an unordered list of issues, so the order of its items is set here.
 
 **Now:** the [quick leftovers](#1-quick-leftovers), then the first item in [Mac 11 phase 2](#2-mac-11-phase-2-chat-and-durable-work).
 

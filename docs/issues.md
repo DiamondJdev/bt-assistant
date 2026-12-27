@@ -1,4 +1,6 @@
-# Issues with MacOS Client
+# Owner's review of the Mac app
+
+The owner tried the new Mac app (Mac 11, in BT Dev) and wrote down what was wrong. The numbered text is the owner's own. The bold line under each item says what happened to it. The [roadmap](ROADMAP.md) sets the order of the open ones.
 
 ## What's left
 

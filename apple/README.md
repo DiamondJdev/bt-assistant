@@ -1,6 +1,10 @@
-# BT Apple clients
+# Mac app guide
 
-The macOS app has five screens, picked from the header or with ⌘1 to ⌘5: Today, Focus, Code, Calendar and BT. Focus, Code and Calendar work without a server; chat needs the BT server. [PLACEHOLDERS.md](../docs/PLACEHOLDERS.md) lists what still runs on sample data. Voice is step 12 of [the roadmap](../docs/ROADMAP.md).
+This page covers the installed BT app and the code behind it. `BTKit/` is a Swift package with nearly everything: screens, chat, timer, calendar and coding tracker. `BTMac/` is the thin app around it. [Development](../docs/DEVELOPMENT.md) has the build commands, and the [glossary](../docs/GLOSSARY.md) explains the names.
+
+The app has two designs right now. The installed BT shows the older one, Sand Grid, which this page describes. BT Dev, which you get from `make run`, shows the new one, Mac 11. Its screens are in [the design folder](../design/mac-11/README.md).
+
+In Sand Grid the app has five screens, picked from the header or with ⌘1 to ⌘5: Today, Focus, Code, Calendar and BT. Focus, Code and Calendar work without a server; chat needs the BT server. [PLACEHOLDERS.md](../docs/PLACEHOLDERS.md) lists what still runs on sample data. Voice comes [after Mac 11](../docs/ROADMAP.md#7-after-mac-11).
 
 Press ⌃⌥Space from any app to bring BT up on Calendar. Press it again while BT's window is in front to hide BT. The shortcut is fixed. If another app already owns it, BT logs the failure and runs without it.
 
