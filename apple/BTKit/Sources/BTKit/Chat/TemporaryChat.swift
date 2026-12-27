@@ -64,6 +64,7 @@ public final class TemporaryChat: PicksModel {
         (isOpen, isShown) = (false, false)
         (turns, draft, streamingText, notice, errorMessage, picked, reading) = ([], "", nil, nil, nil, nil, nil)
         cancelEdit()
+        MarkdownCache.clear()
     }
 
     // MARK: Who answers
