@@ -160,6 +160,14 @@ struct ChatModelTests {
         #expect(model.turns.last?.text == "Two" && model.draft == "One")
     }
 
+    @Test func aSocketThatFailsIsClosed() async throws {
+        let model = makeModel()
+        let socket = await sendHi(model)
+        socket.fail()  // as a frame that can't be decoded does, with the connection still open
+        try await waitUntil { model.errorMessage == ChatModel.lostConnection }
+        #expect(socket.isClosed)
+    }
+
     @Test func aSlowRequestListDoesNotUndoNewerSocketFrames() async throws {
         api.pendingRequests = [Self.request]
         api.requestsDelay = .milliseconds(300)

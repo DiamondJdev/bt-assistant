@@ -486,7 +486,7 @@ public final class ChatModel {
                 frame = try await socket.receive()
             } catch {
                 guard self.socket === socket else { return }
-                self.socket = nil
+                dropSocket()  // a frame that can't be read leaves it open
                 #if BT_DIAGNOSTICS
                 finishDiagnosticTurn(.disconnected)
                 #endif
