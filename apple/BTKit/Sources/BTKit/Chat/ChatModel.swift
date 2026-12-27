@@ -363,18 +363,24 @@ public final class ChatModel {
 
     /// Answers a saved request over the open socket, or over HTTP when there is none.
     public func answer(_ id: String, _ decision: String) async {
-        serverRequests.removeAll { $0.id == id }
+        let (asked, place) = (endpoints, serverRequests.firstIndex { $0.id == id })
+        let request = place.map { serverRequests.remove(at: $0) }
         requestFrames += 1
         let frame = ClientFrame.decision(requestID: id, decision: decision, feedback: nil)
         if let socket {
-            await reply(frame, on: socket)
-        } else if let endpoints {
+            guard await !reply(frame, on: socket) else { return }
+            errorMessage = Self.lostConnection
+        } else if let asked {
             do {
-                try await makeAPI(endpoints).answer(requestID: id, decision: decision, feedback: nil)
+                return try await makeAPI(asked).answer(requestID: id, decision: decision, feedback: nil)
             } catch {
                 errorMessage = error.localizedDescription
+                if (error as? ChatServerError)?.status == 409 { return }  // it was answered somewhere else
             }
         }
+        // The server is still waiting for this one.
+        guard let request, let place, endpoints == asked, !serverRequests.contains(where: { $0.id == id }) else { return }
+        serverRequests.insert(request, at: min(place, serverRequests.count))
     }
 
     /// Requests server confirmation before running an approved call.
@@ -445,10 +451,12 @@ public final class ChatModel {
     }
 
     /// Sends on the socket the call came from; a result for a dropped socket has nowhere to go.
-    private func reply(_ frame: ClientFrame, on socket: any ChatSocket) async {
-        guard self.socket === socket else { return }
+    /// False when it didn't go out.
+    @discardableResult
+    private func reply(_ frame: ClientFrame, on socket: any ChatSocket) async -> Bool {
+        guard self.socket === socket else { return false }
         // A failed write means the socket is going; the receive loop reports the lost connection.
-        try? await socket.send(frame)
+        return (try? await socket.send(frame)) != nil
     }
 
     private func clearApprovals() {
