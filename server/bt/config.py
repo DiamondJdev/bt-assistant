@@ -42,9 +42,14 @@ def _positive_int(name: str) -> int | None:
 	return int(raw)
 
 
+# Blank means unset: SQLite takes an empty path as a database to throw away.
+def _db_path() -> str:
+	return os.environ.get("BT_DB_PATH", "").strip() or "bt.sqlite3"
+
+
 # Beside the database, so a deploy keeps it in the writable state directory.
 def _beside_db(name: str) -> str:
-	db = os.environ.get("BT_DB_PATH", "bt.sqlite3")
+	db = _db_path()
 	if db == ":memory:":
 		return name
 	return os.path.join(os.path.dirname(os.path.abspath(db)), name)
@@ -115,8 +120,8 @@ class Config:
 	codex_cwd: str = field(default_factory=lambda: _beside_db("codex-work"))
 
 	# Local LLM (Ollama)
-	ollama_base_url: str = field(default_factory=lambda: os.environ.get("BT_OLLAMA_URL", "http://127.0.0.1:11434"))
-	ollama_model: str = field(default_factory=lambda: os.environ.get("BT_OLLAMA_MODEL", "qwen3:8b"))
+	ollama_base_url: str = field(default_factory=lambda: os.environ.get("BT_OLLAMA_URL", "").strip() or "http://127.0.0.1:11434")
+	ollama_model: str = field(default_factory=lambda: os.environ.get("BT_OLLAMA_MODEL", "").strip() or "qwen3:8b")
 	# ollama_model: str = os.environ.get("BT_OLLAMA_MODEL", "gpt-oss:20b") Heavy Model
 
 	context_limit_provider: str | None = field(default_factory=lambda: os.environ.get("BT_CONTEXT_LIMIT_PROVIDER"))
@@ -141,10 +146,10 @@ class Config:
 	operator_name: str | None = field(default_factory=lambda: os.environ.get("BT_OPERATOR_NAME") or None)
 
 	# Storage (SQLite)
-	db_path: str = field(default_factory=lambda: os.environ.get("BT_DB_PATH", "bt.sqlite3"))
+	db_path: str = field(default_factory=_db_path)
 
 	# Memory (markdown files). Same CWD-relative convention as db_path above.
-	memory_dir: str = field(default_factory=lambda: os.environ.get("BT_MEMORY_DIR", "memory"))
+	memory_dir: str = field(default_factory=lambda: os.environ.get("BT_MEMORY_DIR", "").strip() or "memory")
 
 	# Imported skills, one folder each, which another device may sync. BT also puts drafts the owner accepted here.
 	skills_dir: str = field(default_factory=lambda: os.environ.get("BT_SKILLS_DIR", "").strip() or _beside_db("skills"))
