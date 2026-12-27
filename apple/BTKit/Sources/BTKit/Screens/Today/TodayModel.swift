@@ -97,7 +97,7 @@ extension AppStore {
         var rows = allDayEvents(on: now).map {
             AgendaRow(id: $0.id, time: "ALL DAY", title: $0.title, meta: $0.source.rawValue.uppercased())
         }
-        if focus.remainingSeconds > 0 {
+        if focus.remainingSeconds > 0, !focus.isIdle {
             let title = focus.mode == .focus ? "Focus — \(TodayFormat.lowercasedFirst(focus.taskTitle))" : "Break"
             rows.append(AgendaRow(id: "now", time: "NOW", title: title, meta: "→ \(focus.clock)", isHot: true))
         }

@@ -7,6 +7,7 @@ struct TodayFocusCell: View {
     private var status: String {
         let f = store.focus
         if f.remainingSeconds == 0 { return "done" }
+        if f.isIdle { return "not started" }
         if f.isPaused { return "paused" }
         return f.mode == .break ? "break" : "running"
     }
@@ -31,10 +32,12 @@ struct TodayFocusCell: View {
                     }
                     .interStyle(22, .medium, tracking: -0.01)
                     HStack(spacing: 8) {
-                        Button(f.isPaused ? "Resume" : "Pause") { store.toggleFocusPause() }
+                        Button(f.isIdle ? "Start" : f.isPaused ? "Resume" : "Pause") { store.toggleFocusPause() }
                             .buttonStyle(.pill(.primary))
                         Button("+5 min") { store.addFiveMinutes() }
                             .buttonStyle(.pill(.secondary))
+                            .disabled(f.isIdle)
+                            .opacity(f.isIdle ? 0.4 : 1)
                     }
                     .frame(minHeight: 44)
                 }

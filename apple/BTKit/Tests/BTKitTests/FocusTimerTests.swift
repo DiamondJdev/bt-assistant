@@ -34,6 +34,27 @@ struct FocusTimerTests {
         #expect(store.focusedTodaySeconds == 0)
     }
 
+    @Test func aTimerNobodyStartedIsNotAPausedSession() {
+        #expect(!store.todayAgenda.contains { $0.id == "now" })
+        #expect(FocusSummary(store).pauseLabel == "Start" && FocusSummary(store).ofLabel == "of 25:00" && !FocusSummary(store).ofIsAlert)
+        // There is no session to end, so this must not start a break or count a work phase.
+        store.endOrStartNext()
+        #expect(!pomodoro.state.isRunning && pomodoro.state.completedWorkPhases == 0)
+
+        store.toggleFocusPause()
+        store.toggleFocusPause()
+        #expect(store.todayAgenda.contains { $0.id == "now" })
+        #expect(FocusSummary(store).pauseLabel == "Resume" && FocusSummary(store).ofLabel == "Paused · of 25:00")
+    }
+
+    @Test func aBreakThatIsWaitingCanBeSkipped() {
+        store.toggleFocusPause()
+        advance(1500)
+        #expect(store.focus.mode == .break && FocusSummary(store).pauseLabel == "Start")
+        store.endOrStartNext()
+        #expect(store.focus.mode == .focus && pomodoro.state.isRunning)
+    }
+
     @Test func pauseButtonStartsTheSharedTimer() {
         store.toggleFocusPause()
         #expect(pomodoro.state.isRunning)

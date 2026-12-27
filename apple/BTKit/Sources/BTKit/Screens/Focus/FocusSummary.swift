@@ -33,6 +33,7 @@ struct FocusSummary {
     }
 
     var isBreak: Bool { session.mode == .break }
+    private var isPaused: Bool { session.isPaused && !session.isIdle }
 
     // MARK: Hard stop
 
@@ -82,13 +83,15 @@ struct FocusSummary {
     var ofLabel: String {
         if session.remainingSeconds == 0 { return isBreak ? "Break over" : "Session complete" }
         let total = "of \(ActiveFocusSession.clock(session.plannedSeconds))"
-        return session.isPaused ? "Paused · \(total)" : total
+        return isPaused ? "Paused · \(total)" : total
     }
 
     /// `ofLabel` turns accentText when paused or finished.
-    var ofIsAlert: Bool { session.isPaused || session.remainingSeconds == 0 }
+    var ofIsAlert: Bool { isPaused || session.remainingSeconds == 0 }
 
-    var pauseLabel: String { session.isPaused ? "Resume" : "Pause" }
+    var pauseLabel: String { session.isIdle ? "Start" : session.isPaused ? "Resume" : "Pause" }
+    /// A break that waits can be skipped, but a session that waits can't be ended.
+    var canEnd: Bool { isBreak || !session.isIdle }
     var endLabel: String { isBreak ? "Start session \(session.number + 1)" : "End session" }
 
     // MARK: Goals and totals

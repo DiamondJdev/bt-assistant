@@ -235,6 +235,9 @@ public final class AppStore {
     /// "End session" in focus mode, "Start session N" from a break.
     public func endOrStartNext() {
         if let pomodoro {
+            // Skipping a work phase nobody started would count it and start its break.
+            let state = pomodoro.state
+            if state.phase == .work, !state.isRunning, !state.isPaused { return }
             pomodoro.skip()
             pomodoro.start()
             syncFocus()
@@ -296,6 +299,7 @@ public final class AppStore {
         synced.plannedSeconds = Int(planned)
         synced.remainingSeconds = Int(remaining.rounded(.up))
         synced.isPaused = !state.isRunning
+        synced.isIdle = !active
         synced.number = state.phase == .work ? done + 1 : max(1, done)
         synced.plannedCount = max(pomodoro.durations.longBreakEvery, synced.number)
         synced.startedAt = state.startedAt ?? minute
