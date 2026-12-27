@@ -195,7 +195,7 @@ struct CalWeekGrid: View {
         .buttonStyle(.plain)
         .offset(x: indent + CGFloat(placed.col) * laneWidth + 4, y: frame.y)
         .zIndex(selected ? 1000 : Double(placed.z))
-        .accessibilityLabel("\(placed.event.title), \(CalWeekLayout.range(placed.event, calendar: calendar)), \(placed.event.location ?? "No location")")
+        .accessibilityLabel(CalWeekLayout.spoken(placed.event, calendar: calendar))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
