@@ -1,10 +1,6 @@
 # Owner's review of the Mac app
 
-The owner tried the new Mac app (Mac 11, in BT Dev) and wrote down what was wrong. The numbered text is the owner's own. The bold line under each item says what happened to it. The [roadmap](ROADMAP.md) sets the order of the open ones.
-
-## What's left
-
-19 of the 20 items are done. Inbox 1 is open. It starts with a short design for the owner to approve.
+The owner tried the new Mac app (Mac 11, in BT Dev) and wrote down what was wrong. The numbered text is the owner's own. The bold line under each item says what happened to it. This is a record of that review and is no longer updated. File new problems in [GitHub Issues](https://github.com/DiamondJdev/bt-assistant/issues).
 
 ## Inbox
 
@@ -12,7 +8,7 @@ The owner tried the new Mac app (Mac 11, in BT Dev) and wrote down what was wron
 
 The UI should feel like an informal text conversation between me and the model. I don't want to have to worry about context, threads, agents, etc. The inbox should manage all of that in the background.
 
-- **Open.** It should use Gmail, Calendar and the internet, depending on the task.
+- **Moved** to [#129](https://github.com/DiamondJdev/bt-assistant/issues/129). It should use Gmail, Calendar and the internet, depending on the task.
 
 ## Chat
 
