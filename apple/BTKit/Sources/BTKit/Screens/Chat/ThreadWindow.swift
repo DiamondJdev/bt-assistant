@@ -5,7 +5,7 @@ import SwiftUI
 /// guesses the height of what it hasn't drawn, and then can't find the end of a long chat to scroll to.
 struct ThreadWindow: Equatable {
     static let opening = 20
-    static let step = 6
+    static let step = 12
 
     /// The oldest message drawn, or nil for only the newest ones.
     private(set) var first: ChatTurn.ID?
