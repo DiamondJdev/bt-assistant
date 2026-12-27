@@ -9,6 +9,7 @@ struct Mac11Chat: View {
     let router: Mac11Router
     @AppStorage("mac11ChatListWidth") private var listWidth = 280.0
     @State private var widthAtDragStart: Double?
+    @State private var showsResizeCursor = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -38,7 +39,9 @@ struct Mac11Chat: View {
         Rectangle().fill(.mac11(.line)).frame(width: 1)
             .overlay {
                 Color.clear.frame(width: 9).contentShape(Rectangle())
-                    .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    .onHover { showResizeCursor($0) }
+                    // The list can be hidden, or the tab left, with the pointer still here.
+                    .onDisappear { showResizeCursor(false) }
                     // Global, because the divider moves with the drag.
                     .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                         .onChanged { drag in
@@ -53,6 +56,12 @@ struct Mac11Chat: View {
             .accessibilityLabel("Side list width")
             .accessibilityValue("\(Int(listWidth)) points")
             .accessibilityAdjustableAction { resize(to: listWidth + ($0 == .increment ? 20 : -20)) }
+    }
+
+    private func showResizeCursor(_ shows: Bool) {
+        guard shows != showsResizeCursor else { return }
+        showsResizeCursor = shows
+        if shows { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
     }
 
     private func resize(to width: Double) {
