@@ -292,6 +292,19 @@ async def test_text_around_a_tool_call_is_separated_and_metered(tmp_path):
 
 
 @sync
+async def test_the_context_counts_what_came_from_the_cache(tmp_path):
+	usage = {'input_tokens': 2, 'cache_creation_input_tokens': 398, 'cache_read_input_tokens': 16_127, 'output_tokens': 5}
+	fixture = write_fixture(tmp_path / 'cached.ndjson', [INIT, *stream_text('Hi.'), result(usage=usage)])
+	session = await ClaudeProvider(lambda: ReplayTransport(fixture)).open_session(Conversation('s1', None), None)
+	telemetry = TurnMetrics('t1')
+	try:
+		await run_turn(session, 'claude', TurnInput('Hi', 'note', []), TurnIO(telemetry=telemetry), None)
+	finally:
+		await session.close()
+	assert telemetry.calls[0].values['prompt_tokens'] == 16_527
+
+
+@sync
 async def test_auth_error_is_not_retryable(tmp_path):
 	fixture = write_fixture(tmp_path / 'auth.ndjson', [INIT, result(is_error=True, api_error_status=401)])
 	transport = ReplayTransport(fixture)
