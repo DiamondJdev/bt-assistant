@@ -380,6 +380,28 @@ async def test_close_gives_up_waiting_after_the_cap(monkeypatch, tmp_path):
 	await server.close()
 
 
+@pytest.mark.parametrize('method', ['thread/unsubscribe', 'model/list'])
+@sync
+async def test_an_optional_answer_that_never_comes_leaves_the_app_server_running(monkeypatch, tmp_path, method):
+	monkeypatch.setattr(codex_mod, 'CLOSE_WAIT_SECS', 0.1)
+	monkeypatch.setattr(codex_mod, 'MODEL_LIST_SECS', 0.1)
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'thread/start'},
+		{'id': '@', 'result': {'thread': {'id': THREAD}}},
+		{'replay': 'expect', 'method': method},
+	])
+	server, provider, session = await opened(None)
+	server._timeout = 0.2
+	if method == 'model/list':
+		with pytest.raises(TimeoutError):
+			await provider.models()
+	else:
+		await session.close()
+		assert THREAD not in server._sinks
+	assert server._process.returncode is None  # another chat's turn may be on it
+	await server.close()
+
+
 @sync
 async def test_interrupt_before_turn_id_is_sent_once_known(monkeypatch, tmp_path):
 	recorded = [json.loads(line) for line in (FIXTURES / 'interrupt.ndjson').read_text().splitlines()]

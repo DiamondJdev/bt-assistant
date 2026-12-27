@@ -99,6 +99,16 @@ def test_cancel_sends_cancel(client, monkeypatch, tmp_path):
 	assert sent(log, 'account/login/cancel')[0]['params'] == {'loginId': LOGIN}
 
 
+def test_an_unanswered_cancel_leaves_the_app_server_running(client, monkeypatch, tmp_path):
+	monkeypatch.setattr(codex_login, 'CANCEL_SECS', 0.1)
+	use_fixture(monkeypatch, tmp_path, START + [{'replay': 'expect', 'method': 'account/login/cancel'}])
+	client.post('/providers/codex/login')
+	codex_rpc.APP_SERVER._timeout = 0.2
+	body = client.delete('/providers/codex/login').json()
+	assert (body['state'], body['message']) == ('failed', LOGIN_CANCELLED)
+	assert codex_rpc.APP_SERVER._process.returncode is None
+
+
 def test_no_login_is_404(client):
 	assert client.get('/providers/codex/login').status_code == 404
 	assert client.delete('/providers/codex/login').status_code == 404

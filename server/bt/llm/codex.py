@@ -46,6 +46,7 @@ OTHER_ERROR = "Codex returned an error."
 # How long close() waits for thread/closed, so a resume right after loads the thread with the new token.
 CLOSE_WAIT_SECS = 5.0
 USAGE_READ_SECS = 10.0
+MODEL_LIST_SECS = 30.0
 _LIMIT_CODES = ("usageLimitExceeded", "rateLimitExceeded")
 STEER_SECONDS = 10.0  # without a limit of its own, a late answer would end the turn
 _FILE_ITEMS = {"commandExecution": "command", "fileChange": "edit"}
@@ -210,10 +211,10 @@ class CodexSession:
 	async def close(self) -> None:
 		if not self.dead:
 			try:
-				await self._server.request("thread/unsubscribe", {"threadId": self._thread})
+				await self._server.request("thread/unsubscribe", {"threadId": self._thread}, CLOSE_WAIT_SECS)
 				with suppress(TimeoutError):
 					await asyncio.wait_for(self._closed.wait(), CLOSE_WAIT_SECS)
-			except (AppServerGone, RpcError) as exc:
+			except (AppServerGone, RpcError, TimeoutError) as exc:
 				log.warning("codex unsubscribe failed error_type=%s", type(exc).__name__)
 		self._server.detach(self._thread, self)
 		for task in list(self._tasks):
@@ -552,7 +553,7 @@ class CodexProvider:
 		listed: list[dict[str, Any]] = []
 		params: dict[str, Any] = {}
 		while True:
-			page = await self.server.request("model/list", params)
+			page = await self.server.request("model/list", params, MODEL_LIST_SECS)
 			listed += page["data"]
 			if not page.get("nextCursor"):
 				break

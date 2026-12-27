@@ -129,7 +129,11 @@ async def codex_status(binary: str, server: codex_rpc.AppServer | None = None) -
 		os.makedirs(get_config().codex_home, mode=0o700, exist_ok=True)
 		await _run(binary, "login", "status", env=codex_rpc.child_env(), stderr=asyncio.subprocess.STDOUT)
 		await server.ensure()
-		reply = await server.request("account/read", {})
+		try:
+			reply = await server.request("account/read", {}, CLI_TIMEOUT_SECS)
+		except TimeoutError:
+			server.retire()  # it may be stuck, but a turn may be running on it
+			raise
 		account = reply["account"]
 	except CliError as exc:
 		return error(CODEX_SIGNED_OUT if CODEX_NOT_LOGGED_IN in exc.output else CODEX_CHECK_FAILED, version=version)

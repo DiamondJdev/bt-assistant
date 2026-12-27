@@ -16,6 +16,7 @@ from bt.llm.status import STATUS
 
 log = logging.getLogger("bt.llm.codex_login")
 
+CANCEL_SECS = 10.0
 LOGIN_FAILED = "Sign-in did not finish. Start it again."
 LOGIN_CANCELLED = "Sign-in was cancelled."
 
@@ -70,8 +71,8 @@ class CodexLogin:
 		if state is None or state.state != "pending":
 			return state
 		try:
-			await self.server.request("account/login/cancel", {"loginId": state.login_id})
-		except (codex_rpc.AppServerGone, codex_rpc.RpcError) as exc:
+			await self.server.request("account/login/cancel", {"loginId": state.login_id}, CANCEL_SECS)
+		except (codex_rpc.AppServerGone, codex_rpc.RpcError, TimeoutError) as exc:
 			log.warning("codex sign-in cancel failed error_type=%s", type(exc).__name__)
 		return self._finish(state.login_id, "failed", LOGIN_CANCELLED)
 

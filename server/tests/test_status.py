@@ -314,6 +314,27 @@ def test_codex_check_failed_when_app_server_dies(codex_server, monkeypatch, tmp_
 	assert (s.installed, s.message) == (True, CODEX_CHECK_FAILED)
 
 
+def test_a_late_account_answer_leaves_running_turns_alone(codex_server, monkeypatch, tmp_path):
+	monkeypatch.setattr(status_mod, 'CLI_TIMEOUT_SECS', 1)
+	codex_server._timeout = 1
+	use_fixture(monkeypatch, tmp_path, [{'replay': 'expect', 'method': 'account/read'}])
+
+	async def go():
+		sink = object()
+		await codex_server.ensure()
+		codex_server.attach('t1', sink)  # a chat is on it
+		process = codex_server._process
+		try:
+			assert (await codex_status(FAKE_CODEX)).message == CODEX_CHECK_FAILED
+			assert codex_server._process is process and process.returncode is None
+			codex_server.detach('t1', sink)
+			await until(lambda: process.returncode is not None)  # a stuck one is replaced once no chat needs it
+		finally:
+			codex_server._sinks.clear()
+			await codex_server.close()
+	asyncio.run(go())
+
+
 def test_codex_signed_out_while_the_app_server_runs(codex_server, monkeypatch, tmp_path):
 	log = use_fixture(monkeypatch, tmp_path, [])
 
