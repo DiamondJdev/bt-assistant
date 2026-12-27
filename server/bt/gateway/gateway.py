@@ -6,7 +6,7 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -81,11 +81,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 		sweeping.cancel()
 		await asyncio.gather(sweeping, return_exceptions=True)
 		app.state.voice_services = None
-		await APPROVALS.stop()
-		await llm_sessions.SESSIONS.close_all()
-		# Started on first use, never at boot; stopped with the server.
-		await codex_rpc.APP_SERVER.close()
-		store.close()
+		# Last in, first out, and one that fails doesn't leave the rest open.
+		async with AsyncExitStack() as closing:
+			closing.callback(store.close)
+			# Started on first use, never at boot; stopped with the server.
+			closing.push_async_callback(codex_rpc.APP_SERVER.close)
+			closing.push_async_callback(llm_sessions.SESSIONS.close_all)
+			closing.push_async_callback(APPROVALS.stop)
 
 
 app = FastAPI(lifespan=lifespan)
