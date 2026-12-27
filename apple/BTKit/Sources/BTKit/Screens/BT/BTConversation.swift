@@ -176,6 +176,12 @@ struct BTComposer: View {
 
     static let chips = ["/block", "/remember", "/todo", "/status", "@code"]
 
+    /// Puts `chip` in front of what was typed, in place of the chip already there.
+    static func inserting(_ chip: String, in draft: String) -> String {
+        let old = chips.first { draft.hasPrefix($0 + " ") }
+        return chip + " " + draft.dropFirst(old.map { $0.count + 1 } ?? 0)
+    }
+
     var body: some View {
         @Bindable var state = store.btScreen
         let draft = store.chat.flatMap { chat in store.btIsLive ? Bindable(chat).draft : nil } ?? $state.draft
@@ -186,7 +192,7 @@ struct BTComposer: View {
             HStack(spacing: 6) {
                 ForEach(Self.chips, id: \.self) { chip in
                     Button {
-                        draft.wrappedValue = chip + " "
+                        draft.wrappedValue = Self.inserting(chip, in: draft.wrappedValue)
                         focused = true
                     } label: {
                         Text(chip).font(.mono(11)).padding(.horizontal, 10).frame(height: 28)
