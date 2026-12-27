@@ -98,6 +98,18 @@ struct CodingInboxTests {
         #expect(calls == 1)
     }
 
+    @Test func aFileMadeWhileTheFirstOnesAreReadIsNotMissed() async throws {
+        try write("vscode-2026-10-19.jsonl", line(1_792_420_000))
+        var calls = 0
+        inbox.onIngest = {
+            calls += 1
+            if calls == 1 { try? write("vscode-2026-10-20.jsonl", line(1_792_511_000)) }
+        }
+        inbox.startWatching()
+        for _ in 0..<400 where calls < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(try stored().count == 2)
+    }
+
     @Test func defaultDirectoryIsUnderTheRealHome() {
         let path = CodingInbox.defaultDirectory().path
         #expect(path.hasSuffix("/.bt/inbox"))
