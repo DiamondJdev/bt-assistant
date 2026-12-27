@@ -24,6 +24,13 @@ extension CalendarStore: CalendarSource {
         return CalendarEvent(ek)
     }
 
+    /// An `ek:` event that isn't found was deleted or given another id elsewhere, so saving it would make a copy.
+    /// BT's own events can be new to Calendar, like a draft that was just accepted.
+    public func update(_ event: CalendarEvent) throws -> CalendarEvent {
+        guard CalendarEvent.eventKitID(event.id) == nil || find(event) != nil else { throw CalendarEventGone() }
+        return try save(event)
+    }
+
     public func delete(_ event: CalendarEvent) throws {
         guard let ek = find(event) else { return }
         try delete(ek, span: .thisEvent)

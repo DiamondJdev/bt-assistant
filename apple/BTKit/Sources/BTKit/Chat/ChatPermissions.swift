@@ -88,7 +88,10 @@ final class ChatPermissions {
             if sending.isNew, isOnScreen { unsent = nil }
             self.sending = nil
         }
-        waiting = active.flatMap { $0.asks.isEmpty ? nil : ($0.sessionID, $0.branchID, $0.asks) }
+        // Called for every piece of a reply, and many views read this.
+        let new = active.flatMap { $0.asks.isEmpty ? nil : ($0.sessionID, $0.branchID, $0.asks) }
+        guard new?.0 != waiting?.sessionID || new?.1 != waiting?.branchID || new?.2 != waiting?.asks else { return }
+        waiting = new
         notifier?.update(waiting?.asks ?? [], in: waiting?.sessionID ?? "")
     }
 }

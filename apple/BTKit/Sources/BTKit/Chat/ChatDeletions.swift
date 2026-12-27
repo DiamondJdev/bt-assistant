@@ -117,6 +117,7 @@ extension ChatModel {
     private func finish(_ deletion: ChatDeletion, on direct: DirectTurnCoordinator) {
         direct.deletions.finish(deletion)
         permissions.forget(deletion.sessionID)
+        pastActivity = pastActivity.filter { $0.value.sessionID != deletion.sessionID }
         contexts = contexts.removing(session: deletion.sessionID)
         contexts.save(defaults)
     }

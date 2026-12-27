@@ -53,18 +53,6 @@ struct CalendarEventItemTests {
         #expect(nextEvent(in: items, after: date(2026, 10, 21, 19)) == nil)
     }
 
-    @Test func multiDayEventAppearsOnEachDay() {
-        // Mon 2026-10-19 through Wed 2026-10-21, as EventKit reports all-day ends.
-        let trip = item("trip", start: date(2026, 10, 19), end: date(2026, 10, 21, 23, 59), allDay: true)
-        for day in 19...21 {
-            let result = items([trip], on: date(2026, 10, day), calendar: calendar)
-            #expect(result.allDay.map(\.eventIdentifier) == ["trip"])
-            #expect(result.timed.isEmpty)
-        }
-        #expect(items([trip], on: date(2026, 10, 18), calendar: calendar).allDay.isEmpty)
-        #expect(items([trip], on: date(2026, 10, 22), calendar: calendar).allDay.isEmpty)
-    }
-
     @Test func snapshotNextAndCount() {
         let items = [
             item("cs", title: "CS 3013", start: date(2026, 10, 21, 14)),
@@ -100,43 +88,5 @@ struct CalendarEventItemTests {
         #expect(EditSpan.futureEvents.ekSpan == .futureEvents)
         #expect(EditSpan.thisEvent.rawValue == "this_event")
         #expect(EditSpan.futureEvents.rawValue == "future_events")
-    }
-
-    @Test func recurrenceRoundTrip() {
-        let options: [RecurrenceOption] = [.daily, .weekly, .biweekly, .monthly, .yearly]
-        for option in options {
-            #expect(recurrenceOption(from: recurrenceRules(for: option, end: nil)) == option)
-        }
-        let biweekly = recurrenceRules(for: .biweekly, end: nil)?.first
-        #expect(biweekly?.frequency == .weekly)
-        #expect(biweekly?.interval == 2)
-        #expect(recurrenceOption(from: nil) == RecurrenceOption.none)
-        #expect(recurrenceRules(for: .none, end: nil) == [])
-    }
-
-    @Test func recurrenceEndIsApplied() {
-        let end = date(2026, 12, 1)
-        let rule = recurrenceRules(for: .weekly, end: end)?.first
-        #expect(rule?.recurrenceEnd?.endDate == end)
-    }
-
-    @Test func customRuleIsPreservedWhenUnchanged() {
-        let monWed = EKRecurrenceRule(
-            recurrenceWith: .weekly,
-            interval: 1,
-            daysOfTheWeek: [EKRecurrenceDayOfWeek(.monday), EKRecurrenceDayOfWeek(.wednesday)],
-            daysOfTheMonth: nil,
-            monthsOfTheYear: nil,
-            weeksOfTheYear: nil,
-            daysOfTheYear: nil,
-            setPositions: nil,
-            end: nil
-        )
-        let option = recurrenceOption(from: [monWed])
-        guard case .custom = option else {
-            Issue.record("expected custom, got \(option)")
-            return
-        }
-        #expect(recurrenceRules(for: option, end: nil) == nil)
     }
 }

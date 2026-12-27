@@ -49,15 +49,6 @@ func nextEvent(in items: [CalendarEventItem], after date: Date) -> CalendarEvent
         .min { $0.start < $1.start }
 }
 
-/// Events overlapping `day`, split into the all-day strip and the timeline.
-func items(_ items: [CalendarEventItem], on day: Date, calendar: Calendar) -> (allDay: [CalendarEventItem], timed: [CalendarEventItem]) {
-    let interval = calendar.dateInterval(of: .day, for: day)!
-    let overlapping = items
-        .filter { $0.start < interval.end && ($0.end > interval.start || $0.start == interval.start) }
-        .sorted { $0.start < $1.start }
-    return (overlapping.filter(\.isAllDay), overlapping.filter { !$0.isAllDay })
-}
-
 func calendarSnapshot(items: [CalendarEventItem], now: Date, calendar: Calendar) -> String {
     let today = items.filter { !$0.isAllDay && calendar.isDate($0.start, inSameDayAs: now) }
     guard let next = nextEvent(in: today, after: now) else {

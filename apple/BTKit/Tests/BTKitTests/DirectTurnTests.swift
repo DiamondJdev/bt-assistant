@@ -49,6 +49,8 @@ final class FakeHub {
     var onCommand: (([String: JSONValue]) -> [String: JSONValue])?
     /// Runs as a request of this type arrives.
     var onRequest: [String: () -> Void] = [:]
+    /// Runs before the list of conversations is answered.
+    var onSessions: (@MainActor () async -> Void)?
     private(set) var sockets: [FakeSocket] = []
     private(set) var urls: [URL] = []
 
@@ -360,6 +362,7 @@ final class DirectSetup {
     let module = DirectReadModule()
     var settled: [DirectTurnCoordinator.Settled] = []
     let claude = ModelChoice(provider: "claude", model: "opus", effort: "high")
+    var backoff: [Duration] = [.milliseconds(20)]
     var store: PendingTurnStore { PendingTurnStore(root: root.appendingPathComponent("BT Dev")) }
     var pending: PendingTurn? { try? store.load() }
     var history: [(role: String, text: String)] { hub.history["s-1"] ?? [] }
@@ -370,7 +373,7 @@ final class DirectSetup {
         let made = DirectTurnCoordinator(
             runtime: provider, dispatcher: LocalToolDispatcher(modules: [module]),
             profile: try RuntimeProfile.resolve(bundleID: "com.diamondjdev.bt.dev", support: root),
-            channel: DirectChannel(timeout: hangGuard) { hub.connect($0) }, backoff: [.milliseconds(20)]
+            channel: DirectChannel(timeout: hangGuard) { hub.connect($0) }, backoff: backoff
         )
         made.onSettled = { [weak self] in self?.settled.append($0) }
         return made
@@ -939,6 +942,18 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         turns.use(server: nil)
     }
 
+    /// This version can't read what that server sends, so each connection ends as soon as it's made.
+    @Test func aServerThatDropsEachConnectionIsNotHammered() async throws {
+        hub.pages = Array(repeating: ["type": "changes", "v": 2], count: 1000)
+        setup.backoff = [.milliseconds(20), .seconds(60)]
+        let turns = try setup.coordinator()
+        turns.use(server: setup.url)
+        try await eventually { hub.count("hello") == 2 }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(hub.count("hello") == 2)
+        turns.use(server: nil)
+    }
+
     @Test func changingServersNeverLandsOnTheOldOne() async throws {
         let turns = try setup.coordinator()
         let next = URL(string: "ws://127.0.0.1:9999/runtime/v1/ws")!
@@ -956,6 +971,22 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         try await eventually { hub.count("hello") == 1 }
         try await Task.sleep(for: .milliseconds(150))
         #expect(hub.count("hello") == 1 && !turns.isConnected)
+    }
+
+    @Test func aServerThatWasUpdatedIsFollowedAgain() async throws {
+        hub.version = 1
+        let turns = try setup.coordinator()
+        var isUp: Bool?
+        turns.onConnection = { isUp = $0 }
+        turns.use(server: setup.url)
+        try await eventually { isUp == false }
+        hub.version = 2
+        try await turns.reconnect()  // as a send does
+        #expect(isUp == true)
+        hub.goDown()
+        try await eventually { isUp == false }
+        hub.isUp = true
+        try await eventually { isUp == true && turns.isConnected }
     }
 
     /// Saved by a version of BT from before branches.

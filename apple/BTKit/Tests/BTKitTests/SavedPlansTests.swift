@@ -58,6 +58,15 @@ struct SavedPlansTests {
         #expect(second.projects[1].path == "~/dev/waypave")
     }
 
+    /// A newer build may have written something this one doesn't know.
+    @Test func plansThatCannotBeReadAreKeptAside() {
+        let newer = Data(#"{"focus": "in another shape"}"#.utf8)
+        defaults.set(newer, forKey: SavedPlans.key)
+        relaunch().addFocusGoal("Start over")
+        #expect(defaults.data(forKey: "store.plans.unreadable") == newer)
+        #expect(relaunch().focus.goals.map(\.title) == ["Start over"])
+    }
+
     @Test func everyProjectIsKeptEvenWithNoRecentActivity() {
         _ = relaunch(code: FakeCodeSource([project("scratch")]))
         #expect(relaunch().projects.map(\.id) == ["scratch"])
