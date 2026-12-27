@@ -20,7 +20,7 @@ HISTORY_TURNS = 50
 HISTORY_BYTES = 64_000
 RESULTS = ("completed", "failed", "interrupted")
 
-Code = Literal["busy", "conflict", "not_found", "invalid", "attachment_missing"]
+Code = Literal["busy", "conflict", "not_found", "invalid", "attachment_missing", "failed"]
 
 
 class DirectError(Exception):

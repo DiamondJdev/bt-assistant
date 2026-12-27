@@ -83,16 +83,16 @@ def test_readiness_checks_model_and_reports_dependency_failure(client, monkeypat
     async def tags(request):
         return httpx.Response(200, json={'models': [{'name': 'qwen3:8b'}]})
     original = httpx.AsyncClient
-    monkeypatch.setattr(gateway.httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(tags), **kw))
+    monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(tags), **kw))
     assert client.get('/ready').status_code == 200
     async def no_models(request):
         return httpx.Response(200, json={'models': []})
-    monkeypatch.setattr(gateway.httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(no_models), **kw))
+    monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(no_models), **kw))
     assert client.get('/ready').status_code == 503
     assert client.get('/ready').json()['reason'] == 'Model qwen3:8b is not installed'
     async def down(request):
         raise httpx.ConnectError('refused')
-    monkeypatch.setattr(gateway.httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(down), **kw))
+    monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(down), **kw))
     assert client.get('/ready').json()['reason'] == 'Ollama is not reachable'
 
 
@@ -105,7 +105,7 @@ def _claude_mode(monkeypatch, bin_path):
 
     def no_http(**kw):
         raise AssertionError('readiness must not contact Ollama in claude mode')
-    monkeypatch.setattr(gateway.httpx, 'AsyncClient', no_http)
+    monkeypatch.setattr(httpx, 'AsyncClient', no_http)
 
 
 def test_claude_readiness_reports_the_provider_without_contacting_ollama(client, monkeypatch):
