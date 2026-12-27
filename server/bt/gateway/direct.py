@@ -241,6 +241,8 @@ def _with_library(ticket: Ticket) -> dict[str, Any]:
 
 def _deletes(asked: dict[str, Any]) -> str | None:
 	"""The conversation a frame asks to delete."""
+	if asked.get("name") != "delete_conversation":
+		return None  # without checking a whole reply twice
 	try:
 		request = Request.validate_python(asked)
 		if isinstance(request, RunCommand) and request.name == "delete_conversation":

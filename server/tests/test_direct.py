@@ -489,3 +489,13 @@ def test_the_real_server_accepts_the_longest_reply(tmp_path):
     finally:
         server.terminate()
         server.wait(10)
+
+
+def test_a_long_reply_is_checked_once(monkeypatch):
+    from bt.gateway import direct as direct_ws
+
+    class Never:
+        def validate_python(self, asked):
+            raise AssertionError('_answer checks it')
+    monkeypatch.setattr(direct_ws, 'Request', Never())
+    assert direct_ws._deletes({'v': 2, 'type': 'finish', 'text': 'x' * 1000}) is None
