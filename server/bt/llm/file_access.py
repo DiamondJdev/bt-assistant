@@ -152,11 +152,15 @@ def codex_rule(params: dict[str, Any], folder: str) -> str:
 def codex_allows(params: dict[str, Any], folder: str, rules: Iterable[str]) -> bool:
 	"""Whether a saved rule covers the command. Codex's own rules would count in every folder, so BT compares."""
 	words = _simple_command(params, folder)
-	try:
-		prefixes = [shlex.split(rule.removesuffix(" *")) for rule in rules if rule.endswith(" *")]
-	except ValueError:
-		return False
+	prefixes = [_rule_words(rule) for rule in rules if rule.endswith(" *")]
 	return any(prefix and words[:len(prefix)] == prefix for prefix in prefixes)
+
+
+def _rule_words(rule: str) -> list[str]:
+	try:
+		return shlex.split(rule.removesuffix(" *"))
+	except ValueError:
+		return []  # allows nothing, and the other rules still count
 
 
 def _codex_change(change: Any) -> tuple[str, str]:
