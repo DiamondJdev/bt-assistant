@@ -165,6 +165,12 @@ import Testing
         #expect(idle[0].detail == "bt · Ship · 30m today")
     }
 
+    @Test func aDueItemInFocusIsListedOnce() {
+        let running = HomeStep.Focus(title: "HW 7", project: nil, clock: "4:51", progress: 0.8)
+        let facts = state([event("HW 7", at(18), kind: .deadline), event("essay", at(9, day: 23), kind: .deadline)], now: at(14))
+        #expect(HomeStep.next(facts, focus: running, projects: [], waiting: []).map(\.title) == ["HW 7", "essay"])
+    }
+
     @Test func eveningStepsPutProjectsAheadOfInbox() {
         let projects = [project("a", [.todo], workedAt: at(12)), project("b", [.todo], workedAt: at(9)), project("c", [.todo], workedAt: at(8))]
         let pitch = HomeWaiting(id: "p", title: "Pitch", detail: "", icon: "tray", target: .inbox())
