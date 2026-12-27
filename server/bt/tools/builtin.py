@@ -130,7 +130,7 @@ async def memory_search(ctx: ToolContext, query: str) -> str:
 async def memory_read(ctx: ToolContext, name: str) -> str:
 	memory = ctx.memory.read(name)
 	if memory is None:
-		return f"There is no memory named {name}."
+		return ToolFailure(f"There is no memory named {name}.")
 	return f"{memory.description} {memory.body}".strip()
 
 

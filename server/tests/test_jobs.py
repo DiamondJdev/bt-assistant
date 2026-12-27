@@ -25,7 +25,7 @@ from bt.llm.provider import Conversation, Failure, TextDelta, TurnEnd, TurnIO
 from bt.llm.status import ProviderStatus
 from bt.llm.tokens import TOKENS, Caller
 from bt.tools import registry
-from bt.tools.registry import ToolSpec
+from bt.tools.registry import ToolFailure, ToolSpec
 from bt.transcript import actions, attachments, changes, jobs
 from bt.transcript.commands import Commands
 from bt.transcript.direct import DirectError, DirectTurns, Fork
@@ -509,6 +509,7 @@ async def test_cancelling_stops_the_provider_and_what_it_had_asked_for(path, led
 		job = rig.delegate(sid)
 		await rig.until(lambda: rig.actions('proposed'))
 		tool = rig.tools()['ledger']
+		assert isinstance(await tool.run({}), ToolFailure)  # it asked for nothing
 		rig.cancel(job)
 		assert [a.state for a in rig.actions()] == ['declined']  # at once, in the same commit
 		assert 'stopped' in await tool.run({'n': 'b'}) and len(rig.actions()) == 1

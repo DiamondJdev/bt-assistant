@@ -346,7 +346,7 @@ class JobRunner:
 			try:
 				check_required(spec, args)
 			except MissingArguments as exc:
-				return str(exc)
+				return ToolFailure(exc)
 			source = await asyncio.to_thread(source_of, spec.name, args)
 			call = Proposal(spec.name, args, summarize(spec.name, args, spec.required), source_revision=source)
 			return await asyncio.to_thread(jobs.propose, self._store(), job_id, call)
