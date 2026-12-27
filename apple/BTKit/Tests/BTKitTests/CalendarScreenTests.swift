@@ -67,6 +67,9 @@ struct CalendarScreenTests {
     @Test func newEventLateInTheEveningStartsAfterNow() {
         let late = Self.at(22, 21, 20)
         #expect(AppStore(clock: { late }).calNewEvent().start == Self.at(22, 21, 30))
+        // The next quarter hour is tomorrow, which isn't the day on screen.
+        let midnight = Self.at(22, 23, 50)
+        #expect(AppStore(clock: { midnight }).calNewEvent().start == midnight)
     }
 
     // MARK: Day
@@ -148,6 +151,15 @@ struct CalendarScreenTests {
         #expect(hours == 4.5)
         guard case let .event(_, isPast) = rows.first(where: { $0.id == "h1" }) else { return }
         #expect(isPast)
+    }
+
+    @Test func anEveningPastMidnightDoesntOpenTheNextDayAtNight() {
+        let party = CalendarEvent(id: "party", title: "Party", start: Self.at(24, 23), end: Self.at(25, 1), kind: .work, source: .google)
+        let gap = CalDayRow.gap(day: Self.at(25, 0), now: Self.thursday, events: [party], cal: Self.cal)
+        #expect(gap?.start == Self.at(25, 8))
+        // One that runs into the morning still counts.
+        let shift = CalendarEvent(id: "shift", title: "Shift", start: Self.at(24, 22), end: Self.at(25, 9), kind: .work, source: .google)
+        #expect(CalDayRow.gap(day: Self.at(25, 0), now: Self.thursday, events: [shift], cal: Self.cal)?.start == Self.at(25, 9))
     }
 
     @Test func aShiftPastMidnightIsOnBothDays() {

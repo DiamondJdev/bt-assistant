@@ -67,7 +67,8 @@ extension AppStore {
         let quarter: TimeInterval = 15 * 60
         let nextQuarter = Date(timeIntervalSinceReferenceDate: (now.timeIntervalSinceReferenceDate / quarter).rounded(.up) * quarter)
         let free = calNextFreeSlot(after: searchStart)
-        let start = free.flatMap { calendar.isDate($0, inSameDayAs: calendarDate) ? $0 : nil } ?? (isToday ? nextQuarter : opening)
+        let start = free.flatMap { calendar.isDate($0, inSameDayAs: calendarDate) ? $0 : nil } 
+            ?? (!isToday ? opening : calendar.isDate(nextQuarter, inSameDayAs: calendarDate) ? nextQuarter : now)
         let event = CalendarEvent(
             title: "New event", start: start, end: start.addingTimeInterval(3600),
             kind: .studyPlanned, source: .bt, runAsFocus: true, focusPlan: "50/10"
