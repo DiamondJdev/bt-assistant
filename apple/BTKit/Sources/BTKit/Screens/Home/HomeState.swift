@@ -229,7 +229,6 @@ extension Mac11Router {
     /// Why Home can't send right now. The text stays on Home until it can.
     var homeSendProblem: String? {
         guard let chat = store.chat, store.btIsLive else { return "Set the server address in Settings to send this." }
-        if chat.stuckTurn != nil { return "A reply in Chat couldn't be saved. Open Chat to deal with it first." }
         if chat.isSending { return "BT is still answering in Chat." }
         return switch chat.isReachable {
         case true?: nil

@@ -26,6 +26,8 @@ Design for the Mac 11 redesign of BT. Everything here is a design artifact: the 
 | Menu bar extra | [menubar/menubar.html](menubar/menubar.html) |
 | Notifications | [notifications/notifications.html](notifications/notifications.html) |
 
+Chat has a prototype for several chats at once and the queued message: [chat/several-chats.html](chat/several-chats.html), with its [design](../../docs/superpowers/specs/2026-12-27-several-chats-design.md).
+
 Every mockup's tab bar links to the others. Most accept URL parameters that open a specific state; [HANDOFF.md](HANDOFF.md) lists them.
 
 Open the files in a browser. They load Bricolage Grotesque from Google Fonts, so text falls back to a system font when offline.

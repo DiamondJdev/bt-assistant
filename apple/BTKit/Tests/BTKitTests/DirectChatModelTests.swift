@@ -256,6 +256,22 @@ import Testing
         #expect(chat.stuckTurn == nil && setup.pending == nil)
     }
 
+    @Test func aStuckReplyLeavesOtherChatsAlone() async throws {
+        hub.history["other"] = [("user", "Old"), ("bt", "Reply")]
+        let chat = try await connected()
+        hub.refusedTurn = "turn-1"
+        chat.draft = "Hi"
+        await chat.send()
+        let session = try #require(chat.selectedSessionID)
+        await chat.select("other")
+        #expect(chat.stuckTurn == nil && !chat.stuck.isEmpty)
+        chat.draft = "Two"
+        await chat.send()
+        #expect(chat.turns.map(\.text) == ["Old", "Reply", "Two", "Hello!"] && chat.errorMessage == nil)
+        await chat.select(session)
+        #expect(chat.stuckTurn != nil)
+    }
+
     @Test func roadmapChangesAreNotSentWhereTheyCannotRun() async throws {
         let chat = try await connected()
         let store = AppStore(chat: chat)

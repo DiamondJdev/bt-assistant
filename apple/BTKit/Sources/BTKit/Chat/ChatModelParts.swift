@@ -46,7 +46,7 @@ func argumentLines(_ args: JSONValue) -> [String] {
 extension ChatModel {
     /// Whether a message on screen has reached Firefly yet. Nil once it has.
     func deliveryNote(_ turnID: String) -> String? {
-        if unsettled?.turnID == turnID { return "Checking whether this arrived…" }
+        if unsettled.values.contains(where: { $0.turnID == turnID }) { return "Checking whether this arrived…" }
         return sent?.turnID == turnID && sent?.hasArrived == false ? "Sending…" : nil
     }
 
@@ -94,8 +94,15 @@ extension ChatModel {
         }
     }
 
+    /// What can't be saved in the conversation on screen, or can't be told apart from it.
+    private var stuckHere: DirectTurnCoordinator.Problem? {
+        stuck.first { $0.sessionID == selectedSessionID && $0.sessionID != nil } ?? stuck.first { $0.sessionID == nil }
+    }
+    public var stuckTurn: String? { stuckHere?.reason }
+
     public func discardStuckTurn() async {
-        await direct?.discard()
+        guard let stuckHere else { return }
+        await direct?.discard(stuckHere.requestID)
         await reloadHistory()
     }
 }
