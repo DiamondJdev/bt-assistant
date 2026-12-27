@@ -27,4 +27,5 @@ def test_environment_report_skips_ollama_when_not_local(monkeypatch):
     monkeypatch.setattr(builtin, '_ollama_reachable', no_probe)
     monkeypatch.setattr(builtin, 'CONFIG', replace(builtin.CONFIG, local=False))
     report = asyncio.run(builtin.environment_report(SimpleNamespace()))
-    assert 'BT runs on Claude.' in report and 'local model' not in report
+    assert 'local model' not in report
+    assert "BT runs on the owner's Claude and ChatGPT subscriptions." in report  # a chat may be on either

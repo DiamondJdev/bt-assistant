@@ -83,7 +83,7 @@ async def _install(action: Action) -> str:
 	if action.source_revision == "absent" and get_skills().revision(name) != "absent":
 		raise NotDone(f"You have a skill named {name} now, and this draft would replace it. Ask BT for a new version instead.")
 	try:
-		get_skills().install(**action.arguments)
+		await asyncio.to_thread(get_skills().install, **action.arguments)
 	except SkillError as exc:
 		raise NotDone(str(exc)) from exc
 	return "BT can use it now."
@@ -138,7 +138,7 @@ def draft_deletion(conn: sqlite3.Connection, session_id: str, name: str) -> str:
 async def _delete(action: Action) -> str:
 	name = action.arguments["name"]
 	try:
-		if get_skills().contents(name)[0] == "absent":
+		if (await asyncio.to_thread(get_skills().contents, name))[0] == "absent":
 			return "It was already gone."
 		if await asyncio.to_thread(get_skills().remove, name):
 			return "BT can't use it anymore."

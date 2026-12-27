@@ -83,25 +83,33 @@ class SessionManager:
 			# A corrected or deleted memory must not stay in the prompt. A new one can wait: turns search for it.
 			if same and not outdated and live.memories <= memories and not getattr(live.session, "dead", False):
 				return live.session, False, False
-			# Same conversation with another provider, toolset, branch or prompt: keep its /mcp token and chat grants.
-			self._live.pop(sid, None)
-			await _close(live.session)
-			if outdated:  # its own history still has the old words
-				await asyncio.to_thread(store.set_native_ref, sid, live.provider, None)
-		ref = await asyncio.to_thread(store.native_ref, sid, provider_key)
+		try:
+			if live:
+				# Same conversation with another provider, toolset, branch or prompt: keep its /mcp token and chat grants.
+				self._live.pop(sid, None)
+				await _close(live.session)
+				if outdated:  # its own history still has the old words
+					await asyncio.to_thread(store.set_native_ref, sid, live.provider, None)
+			ref = await asyncio.to_thread(store.native_ref, sid, provider_key)
+			session, ref = await self._open(conv, provider_key, ref, store)
+		except BaseException:  # a cancelled turn too
+			_forget(sid)
+			raise
+		self._live[sid] = _Live(session, *wanted, memories, edits)
+		return session, ref is None, ref is not None
+
+	# Returns the ref it resumed from, too: None if it had to start fresh.
+	async def _open(self, conv: Conversation, provider_key: str, ref: str | None, store: TranscriptStore) -> tuple[Session, str | None]:
 		provider = self._providers[provider_key]
 		try:
-			session = await provider.open_session(conv, ref)
+			return await provider.open_session(conv, ref), ref
 		except Exception as exc:
 			if ref is None:
 				raise
 			# A stale ref can stop the CLI during connect; drop it and start fresh once.
 			log.warning("resume failed to open, starting fresh error_type=%s", type(exc).__name__)
-			await asyncio.to_thread(store.set_native_ref, sid, provider_key, None)
-			ref = None
-			session = await provider.open_session(conv, None)
-		self._live[sid] = _Live(session, *wanted, memories, edits)
-		return session, ref is None, ref is not None
+			await asyncio.to_thread(store.set_native_ref, conv.session_id, provider_key, None)
+			return await provider.open_session(conv, None), None
 
 	# Whether the owner has edited a memory since this session opened, or an edit is waiting. It must not be resumed then.
 	def is_outdated(self, session_id: str, store: TranscriptStore) -> bool:
@@ -139,8 +147,8 @@ class SessionManager:
 			await asyncio.to_thread((store or get_store()).set_native_ref, session_id, live.provider, None)
 
 	async def close_all(self) -> None:
-		for sid in list(self._live):
-			await self.discard(sid, forget_ref=False)
+		# At once: each can take seconds, and the server has only so long to stop.
+		await asyncio.gather(*(self.discard(sid, forget_ref=False) for sid in list(self._live)))
 		await asyncio.gather(*self._closing.values(), return_exceptions=True)
 
 

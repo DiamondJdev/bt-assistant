@@ -46,6 +46,7 @@ OTHER_ERROR = "Codex returned an error."
 # How long close() waits for thread/closed, so a resume right after loads the thread with the new token.
 CLOSE_WAIT_SECS = 5.0
 USAGE_READ_SECS = 10.0
+MODEL_LIST_SECS = 30.0
 _LIMIT_CODES = ("usageLimitExceeded", "rateLimitExceeded")
 STEER_SECONDS = 10.0  # without a limit of its own, a late answer would end the turn
 _FILE_ITEMS = {"commandExecution": "command", "fileChange": "edit"}
@@ -150,7 +151,7 @@ class CodexSession:
 		desync = self._in_turn
 		self.dead = self.dead or desync
 		self._begin_turn_state()
-		self._sign_in = self._provider.sign_ins
+		self._sign_in = STATUS.sign_ins
 		self._was_rejected = "codex" in STATUS.rejected
 		self.io = io
 		self._in_turn = True
@@ -210,10 +211,10 @@ class CodexSession:
 	async def close(self) -> None:
 		if not self.dead:
 			try:
-				await self._server.request("thread/unsubscribe", {"threadId": self._thread})
+				await self._server.request("thread/unsubscribe", {"threadId": self._thread}, CLOSE_WAIT_SECS)
 				with suppress(TimeoutError):
 					await asyncio.wait_for(self._closed.wait(), CLOSE_WAIT_SECS)
-			except (AppServerGone, RpcError) as exc:
+			except (AppServerGone, RpcError, TimeoutError) as exc:
 				log.warning("codex unsubscribe failed error_type=%s", type(exc).__name__)
 		self._server.detach(self._thread, self)
 		for task in list(self._tasks):
@@ -404,7 +405,7 @@ class CodexSession:
 				STATUS.mark_limited("codex", reset_at)
 		elif failure.kind == "auth":
 			# A turn from before the latest sign-in says nothing about it.
-			if self._sign_in == self._provider.sign_ins:
+			if self._sign_in == STATUS.sign_ins:
 				STATUS.mark_rejected("codex")
 			else:
 				STATUS.invalidate("codex")
@@ -440,8 +441,7 @@ class CodexProvider:
 		self.files_server = files_server
 		self.controls = Controls()  # the app-server doesn't list what it supports
 		self.observed = Observed(self._read_limits)
-		self.sign_ins = 0
-		for server in (app_server, files_server):
+		for server in {app_server, files_server}:  # a job has one for both
 			server.on_global("account/rateLimits/updated", self._merge_limits)
 		# A sign-in or sign-out changes what the status check would say.
 		app_server.on_global("account/updated", self._account_updated)
@@ -460,7 +460,7 @@ class CodexProvider:
 	# The new sign-in may be another account, so the old one's limits no longer apply.
 	def _signed_in(self, params: dict) -> None:
 		if params.get("success") is True:
-			self.sign_ins += 1
+			STATUS.sign_ins += 1
 			self.observed.clear()
 			STATUS.clear_limited("codex")
 			STATUS.clear_rejected("codex")
@@ -525,7 +525,7 @@ class CodexProvider:
 			"sandbox": sandbox,
 			"approvalPolicy": policy,
 			"approvalsReviewer": reviewer,
-			"baseInstructions": render_system_prompt(surface="text"),
+			"baseInstructions": render_system_prompt(surface="text", provider="codex"),
 			"config": files_config(config) if conv.files else config,
 		}
 		if model := conv.model or cfg.codex_model:
@@ -552,7 +552,7 @@ class CodexProvider:
 		listed: list[dict[str, Any]] = []
 		params: dict[str, Any] = {}
 		while True:
-			page = await self.server.request("model/list", params)
+			page = await self.server.request("model/list", params, MODEL_LIST_SECS)
 			listed += page["data"]
 			if not page.get("nextCursor"):
 				break

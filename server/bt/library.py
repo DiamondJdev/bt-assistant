@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from itertools import accumulate
 from pathlib import Path
+from urllib.parse import quote
 
 from bt.config import CONFIG
 
@@ -228,7 +229,11 @@ class MemoryStore:
 			self._cache = (key, [m for m in (self._load(p) for p in files) if m is not None])
 		return self._cache[1]
 
+	# By the name search gives, which in a file made by hand needn't be a slug, or the file's.
 	def read(self, name: str) -> Memory | None:
+		named = [m for m in self._all() if name in (m.id, m.name)]
+		if named:
+			return next((m for m in named if m.id == name), named[0])
 		path = self._path(name)
 		return self._load(path) if path.is_file() else None
 
@@ -327,8 +332,8 @@ class MemoryStore:
 			"Generated from the files in this directory. Edits here are overwritten.",
 			"",
 		]
-		lines += [f"- [{m.name}]({m.name}.md) — {m.description}" for m in self.index()]
-		(self._root / INDEX_NAME).write_text("\n".join(lines) + "\n", encoding="utf-8")
+		lines += [f"- [{m.name}]({quote(m.id)}.md) — {m.description}" for m in self.index()]
+		write_atomic(self._root / INDEX_NAME, "\n".join(lines) + "\n")
 
 
 # --------------------------- singletons ----------------------------

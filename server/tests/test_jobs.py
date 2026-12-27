@@ -20,12 +20,12 @@ from bt.llm import turns
 from bt.llm.claude import ask_owner
 from bt.llm.claude_tools import bt_mcp_server
 from bt.llm.codex import CodexSession
-from bt.llm.codex_rpc import APP_SERVER, default_argv
+from bt.llm.codex_rpc import APP_SERVER, FILES_SERVER, default_argv
 from bt.llm.provider import Conversation, Failure, TextDelta, TurnEnd, TurnIO
 from bt.llm.status import ProviderStatus
 from bt.llm.tokens import TOKENS, Caller
 from bt.tools import registry
-from bt.tools.registry import ToolSpec
+from bt.tools.registry import ToolFailure, ToolSpec
 from bt.transcript import actions, attachments, changes, jobs
 from bt.transcript.commands import Commands
 from bt.transcript.direct import DirectError, DirectTurns, Fork
@@ -214,7 +214,10 @@ async def test_a_job_knows_only_the_actions_from_before_it_or_its_own(path, ledg
 		ticket = direct.begin(pitch, 'r', 1, 'claude', 'Hm', MAC)
 		with rig.store.transaction() as conn:
 			actions.insert_action(conn, pitch, 1, actions.Proposal('ledger', {}, 'LATER'), time.time() + 5)
+		asked = []
+		rig.store._conn.set_trace_callback(lambda sql: asked.append(sql) if 'job_id, created_at FROM actions' in sql else None)
 		await rig.reaches(rig.delegate(pitch, turn=ticket.turn_id), 'completed')
+		assert asked == []  # not one more question per action
 		note = rig.providers['claude'].turns[0].note
 		assert 'EARLIER' in note and 'LATER' not in note
 
@@ -509,6 +512,7 @@ async def test_cancelling_stops_the_provider_and_what_it_had_asked_for(path, led
 		job = rig.delegate(sid)
 		await rig.until(lambda: rig.actions('proposed'))
 		tool = rig.tools()['ledger']
+		assert isinstance(await tool.run({}), ToolFailure)  # it asked for nothing
 		rig.cancel(job)
 		assert [a.state for a in rig.actions()] == ['declined']  # at once, in the same commit
 		assert 'stopped' in await tool.run({'n': 'b'}) and len(rig.actions()) == 1
@@ -856,7 +860,7 @@ def test_a_jobs_session_gets_exactly_its_own_tools_and_never_asks_live():
 		turns.LIVE.pop('job-1')
 
 	async def codex():
-		provider = type('P', (), {'model': 'm', 'server': None, 'sign_ins': 0})()
+		provider = type('P', (), {'model': 'm', 'server': None})()
 		session = CodexSession(provider, 't', conv)
 		session._in_turn = True
 		asked = await session.on_request('item/commandExecution/requestApproval', {'command': 'cat bt.sqlite3'})
@@ -970,6 +974,8 @@ def test_codex_runs_a_job_in_an_app_server_of_its_own(path, ledger, monkeypatch,
 	log = use_fixture(monkeypatch, tmp_path, 'text')
 	monkeypatch.setattr(config, '_config', replace(config.get_config(), codex_bin=FAKE_CODEX, codex_home=str(tmp_path / 'home'), codex_cwd=str(tmp_path / 'cwd')))
 
+	hooks = [len(fns) for server in (APP_SERVER, FILES_SERVER) for fns in server._globals.values()]
+
 	@sync
 	async def go():
 		rig = Rig(path, ledger, ready=('codex',))
@@ -980,5 +986,7 @@ def test_codex_runs_a_job_in_an_app_server_of_its_own(path, ledger, monkeypatch,
 			assert rig.job(job)['outcome']
 			assert not APP_SERVER._running()
 	go()
+	# Nothing of the attempt stays behind on the servers that outlive it.
+	assert [len(fns) for server in (APP_SERVER, FILES_SERVER) for fns in server._globals.values()] == hooks
 	[started] = sent(log, 'turn/start')
 	assert 'Say hello' in started['params']['input'][0]['text']

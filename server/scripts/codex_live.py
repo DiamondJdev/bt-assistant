@@ -38,18 +38,21 @@ def cleanup_db() -> None:
 
 
 @asynccontextmanager
-async def serving(tap: Callable[[str, dict], None] | None = None) -> AsyncIterator[None]:
-	"""Runs BT's gateway with a fresh app-server (optionally tapped) and a codex-only session manager."""
+async def serving(tap: Callable[[str, dict], None] | None = None, *, claude: bool = False) -> AsyncIterator[None]:
+	"""Runs BT's gateway with a fresh app-server (optionally tapped). Only Codex answers, unless `claude`."""
 	import uvicorn
 
 	from bt.config import get_config
 	from bt.gateway import gateway
 	from bt.llm import codex_rpc, sessions
+	from bt.llm.claude import ClaudeProvider
 	from bt.llm.codex import CodexProvider
 
 	server = codex_rpc.AppServer(tap=tap)
 	codex_rpc.APP_SERVER = server
-	sessions.SESSIONS = sessions.SessionManager({"codex": CodexProvider(app_server=server)})
+	sessions.SESSIONS = sessions.SessionManager(
+		{"codex": CodexProvider(app_server=server)} | ({"claude": ClaudeProvider()} if claude else {})
+	)
 	cfg = get_config()
 	web = uvicorn.Server(uvicorn.Config(gateway.app, host=cfg.host, port=cfg.port, log_level="warning"))
 	task = asyncio.create_task(web.serve())

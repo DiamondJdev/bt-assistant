@@ -14,7 +14,7 @@ from pathlib import Path
 
 from bt.config import CONFIG
 from bt.library import get_memory, recall
-from bt.skill_library import get_skills
+from bt.skill_library import fitting, get_skills
 
 log = logging.getLogger("bt.personality")
 
@@ -26,6 +26,11 @@ NO_TOOLS = "No tools are available."
 RECALL_LIMIT = 3
 SKILL_NAMES = 30
 RECALL_TURNS = 2
+
+SUBSCRIPTIONS = {
+	"claude": "You run on Claude through the owner's subscription.",
+	"codex": "You run on Codex through the owner's ChatGPT subscription.",
+}
 
 # A turn on the Mac: the app offers the tools, and the server sends what it needs of the memories and skills.
 MAC_TOOLS = "You can use the tools offered with this conversation, and no others."
@@ -72,13 +77,14 @@ def _soul() -> str:
 def render_system_prompt(
 	*,
 	surface: str = "text",
+	provider: str = "claude",
 	tools: Sequence[str] | None = None,
 	context: Sequence[str] | None = None,
 ) -> str:
 	if tools is None:
 		tools = _tool_lines()
 	if context is None:
-		context = situation(surface)
+		context = situation(surface, provider)
 	# Our own text goes in first, so a marker inside a memory title is never expanded.
 	return (
 		_soul()
@@ -101,12 +107,12 @@ def _tool_lines() -> list[str]:
 
 # Facts that hold for the whole session. Anything that changes per turn goes in turn_note,
 # because a changed system prompt makes Ollama re-read the tool list and history.
-def situation(surface: str) -> list[str]:
+def situation(surface: str, provider: str = "claude") -> list[str]:
 	lines = [
 		f"You are running on {platform.node()}, a {platform.system()} host.",
 		f"Your model is {CONFIG.ollama_model} via Ollama."
 		if CONFIG.local
-		else "You run on Claude through the owner's subscription.",
+		else SUBSCRIPTIONS[provider],
 		"This turn is spoken aloud."
 		if surface == "voice"
 		else "This turn is delivered as text, not spoken.",
@@ -157,10 +163,10 @@ def _recall_lines(user_text: str) -> list[str]:
 
 # Matching is by word, so when nothing matches the model gets the names to judge for itself.
 def _skill_lines(user_text: str, surface: str) -> list[str]:
-	fitting = get_skills().fitting(user_text, surface)
-	if fitting:
-		return ["Skills that may fit this request, for load_skill. " + " ".join(s.line for s in fitting)]
-	names = [s.name for s in get_skills().scan().skills if surface in s.surfaces]
+	shown = [s for s in get_skills().scan().skills if surface in s.surfaces]
+	if found := fitting(user_text, shown):
+		return ["Skills that may fit this request, for load_skill. " + " ".join(s.line for s in found)]
+	names = [s.name for s in shown]
 	more = " and more" if len(names) > SKILL_NAMES else ""
 	return [f"Skills, for load_skill: {', '.join(names[:SKILL_NAMES])}{more}."] if names else []
 

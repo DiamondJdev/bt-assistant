@@ -280,6 +280,9 @@ $("mic").onclick = async () => {
 	try { await connect(); } catch (err) {
 		setStatus(`failed: ${err.message ?? err}`, false);
 		teardown();
+		if (ws) ws.onclose = null;  // it would write over why
+		ws?.close();  // the server lets one page talk at a time
+		ws = null;
 	} finally { $("mic").disabled = false; }
 };
 

@@ -53,7 +53,7 @@ async def environment_report(ctx: ToolContext) -> str:
 		log.warning("could not read disk usage")
 
 	if not CONFIG.local:
-		parts.append("BT runs on Claude.")
+		parts.append("BT runs on the owner's Claude and ChatGPT subscriptions.")
 		return " ".join(parts)
 	reachable = await _ollama_reachable()
 	parts.append(
@@ -130,7 +130,7 @@ async def memory_search(ctx: ToolContext, query: str) -> str:
 async def memory_read(ctx: ToolContext, name: str) -> str:
 	memory = ctx.memory.read(name)
 	if memory is None:
-		return f"There is no memory named {name}."
+		return ToolFailure(f"There is no memory named {name}.")
 	return f"{memory.description} {memory.body}".strip()
 
 
@@ -206,7 +206,7 @@ async def load_skill(ctx: ToolContext, name: str = "", file: str = "") -> str:
 	shown = [s for s in ctx.skills.scan().skills if ctx.surface in s.surfaces]
 	if not name:
 		return "Available skills. " + " ".join(s.line for s in shown) if shown else "There are no skills."
-	skill = ctx.skills.get(name)
+	skill = next((s for s in shown if s.name == name), None)
 	if skill is None:
 		return ToolFailure(f"There is no skill named {name}. Available skills: {', '.join(s.name for s in shown) or 'none'}.")
 

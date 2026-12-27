@@ -183,6 +183,7 @@ class AppServer:
 		self._retiring = False
 		process, self._process = self._process, None  # at once, so nothing starts on it while it stops
 		self._spawn(self._stop(process))
+		self._tell_exited()  # `_gone` won't, now that the process isn't the current one
 
 	async def close(self) -> None:
 		await self._stop(self._process)
@@ -323,6 +324,9 @@ class AppServer:
 		sinks, self._sinks = list(self._sinks.values()), {}
 		for sink in sinks:
 			self._safely(lambda _p, s=sink: s.on_exit(), {})
+		self._tell_exited()
+
+	def _tell_exited(self) -> None:
 		for fn in self._globals.get(EXITED, ()):
 			self._safely(fn, {})
 

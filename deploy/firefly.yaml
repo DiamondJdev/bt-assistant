@@ -46,6 +46,8 @@ spec:
     spec:
       nodeSelector:
         role: control
+      # main.py gives a running reply 30 seconds, and closing the CLIs and the database comes after that.
+      terminationGracePeriodSeconds: 60
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       securityContext:

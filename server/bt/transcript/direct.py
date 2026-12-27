@@ -20,7 +20,7 @@ HISTORY_TURNS = 50
 HISTORY_BYTES = 64_000
 RESULTS = ("completed", "failed", "interrupted")
 
-Code = Literal["busy", "conflict", "not_found", "invalid", "attachment_missing"]
+Code = Literal["busy", "conflict", "not_found", "invalid", "attachment_missing", "failed"]
 
 
 class DirectError(Exception):
@@ -270,15 +270,16 @@ def _attached(conn: sqlite3.Connection, turn_id: str) -> tuple[str, ...]:
 def _history(conn: sqlite3.Connection, row: dict) -> tuple[dict[str, Any], ...]:
 	kept: list[dict[str, Any]] = []
 	budget = HISTORY_BYTES
-	for turn_id, role, text in conn.execute(
+	rows = conn.execute(
 		f"{PATH} SELECT id, role, text FROM path WHERE at <= :at ORDER BY at DESC LIMIT :limit",
 		{"session": row["session_id"], "branch": row["branch_id"], "at": row["revision"], "limit": HISTORY_TURNS},
-	).fetchall():
+	).fetchall()
+	files = attachments.of_turns(conn, [row[0] for row in rows])
+	for turn_id, role, text in rows:
 		budget -= len(text.encode())
 		if kept and budget < 0:
 			break
-		files = attachments.of_turns(conn, [turn_id]).get(turn_id, ())
-		names = {"attachments": [file["name"] for file in files]} if files else {}
+		names = {"attachments": [file["name"] for file in files[turn_id]]} if turn_id in files else {}
 		kept.append({"role": role, "text": text, **names})
 	return tuple(reversed(kept))
 

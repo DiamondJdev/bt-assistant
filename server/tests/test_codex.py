@@ -75,7 +75,7 @@ async def test_thread_start_params(monkeypatch, tmp_path):
 	params = sent(log, 'thread/start')[0]['params']
 	assert params['sandbox'] == 'read-only'
 	assert params['approvalPolicy'] == 'untrusted'
-	assert params['baseInstructions'] == render_system_prompt(surface='text')
+	assert params['baseInstructions'] == render_system_prompt(surface='text', provider='codex')
 	assert params['cwd'] == config.get_config().codex_cwd
 	bt = params['config']['mcp_servers']['bt']
 	assert bt['http_headers']['Authorization'] == 'Bearer ' + TOKENS.issue('s1')
@@ -239,6 +239,30 @@ async def test_a_turn_older_than_the_sign_in_does_not_reject_it(monkeypatch, tmp
 	await server.close()
 
 
+@sync
+async def test_a_job_older_than_the_sign_in_does_not_reject_it(monkeypatch, tmp_path):
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'thread/start'},
+		{'id': '@', 'result': {'thread': {'id': THREAD}}},
+		{'replay': 'expect', 'method': 'turn/start'},
+		{'id': '@', 'result': {'turn': {'id': TURN, 'status': 'inProgress'}}},
+		{'replay': 'expect', 'method': 'go'},
+		{'method': 'turn/completed', 'params': {'threadId': THREAD, 'turn': {
+			'id': TURN, 'status': 'failed', 'error': {'message': 'x', 'codexErrorInfo': 'unauthorized'}}}},
+	])
+	shared = CodexProvider(AppServer(fake_argv))  # the owner signs in here; a job has a provider of its own
+	server, _, session = await opened(None)
+	await session.start_turn(turn(), TurnIO())
+	shared._signed_in({'success': True})
+	asked = asyncio.create_task(server.request('go', None, 1))
+	async for event in session.events():
+		if isinstance(event, TurnEnd):
+			break
+	assert event.failure.kind == 'auth' and 'codex' not in STATUS.rejected
+	asked.cancel()
+	await server.close()
+
+
 @pytest.mark.parametrize('rejected_first', [True, False])
 @sync
 async def test_only_a_turn_started_after_the_rejection_clears_it(monkeypatch, tmp_path, rejected_first):
@@ -377,6 +401,28 @@ async def test_close_gives_up_waiting_after_the_cap(monkeypatch, tmp_path):
 	])
 	server, _, session = await opened(None)
 	await asyncio.wait_for(session.close(), 1)
+	await server.close()
+
+
+@pytest.mark.parametrize('method', ['thread/unsubscribe', 'model/list'])
+@sync
+async def test_an_optional_answer_that_never_comes_leaves_the_app_server_running(monkeypatch, tmp_path, method):
+	monkeypatch.setattr(codex_mod, 'CLOSE_WAIT_SECS', 0.1)
+	monkeypatch.setattr(codex_mod, 'MODEL_LIST_SECS', 0.1)
+	use_fixture(monkeypatch, tmp_path, [
+		{'replay': 'expect', 'method': 'thread/start'},
+		{'id': '@', 'result': {'thread': {'id': THREAD}}},
+		{'replay': 'expect', 'method': method},
+	])
+	server, provider, session = await opened(None)
+	server._timeout = 0.2
+	if method == 'model/list':
+		with pytest.raises(TimeoutError):
+			await provider.models()
+	else:
+		await session.close()
+		assert THREAD not in server._sinks
+	assert server._process.returncode is None  # another chat's turn may be on it
 	await server.close()
 
 

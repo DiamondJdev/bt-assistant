@@ -246,8 +246,7 @@ def known_actions(conn: sqlite3.Connection, job: Job) -> list[dict[str, Any]]:
 	).fetchall())
 
 	def readable(action: dict[str, Any]) -> bool:
-		job_id, created_at = conn.execute("SELECT job_id, created_at FROM actions WHERE id = ?", (action["id"],)).fetchone()
-		return job_id == job.id or created_at <= until.get(action["branch_id"], 0)
+		return action["asked_by"] == job.id or action["asked_at"] <= until.get(action["branch_id"], 0)
 
 	return pitches.linked(conn, job.session_id, readable)
 

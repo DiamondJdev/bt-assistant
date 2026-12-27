@@ -10,7 +10,7 @@ from bt import config
 from bt.companion import direct, tools
 from bt.llm.codex import CodexProvider
 from bt.llm.codex_rpc import AppServer, files_argv
-from bt.llm.file_access import files_note
+from bt.llm.file_access import codex_allows, files_note
 from bt.llm.provider import Ask, Conversation, FileAccess, FileStep, Reply, TurnInput, TurnIO
 from fakes.codex_replay import read_log, sent, until, use_fixture
 from test_companion_direct import SESSION, THREAD, TURN, Claude, asked, claude_lines, codex_lines, root, sync  # noqa: F401
@@ -557,3 +557,9 @@ async def test_a_saved_rule_never_runs_a_skills_script(monkeypatch, tmp_path, fo
     assert await session.on_request('item/commandExecution/requestApproval', script) == {'decision': 'decline'}
     assert asks == []
     await server.close()
+
+
+def test_a_saved_rule_that_cannot_be_read_leaves_the_others_working(folder):
+    asked = {'cwd': str(folder), 'command': 'git status'}
+    assert codex_allows(asked, str(folder), ["echo it's *", 'git status *'])
+    assert not codex_allows(asked, str(folder), ["echo it's *"])

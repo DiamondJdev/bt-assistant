@@ -6,6 +6,7 @@ import hashlib
 import os
 import sqlite3
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from bt.transcript import attachments
 KEEP = 7
 # The server may delete a file nobody sent between the database copy and its own copy. A newer copy won't name it.
 TRIES = 3
+STALE_SECS = 3600
 
 
 def backup_database(source: Path, destination: Path) -> None:
@@ -79,6 +81,9 @@ def _intact(file: Path) -> bool:
 
 
 def _prune(directory: Path) -> None:
+	for left in directory.glob("*.sqlite3.tmp"):  # by a backup that was killed, unless one is still running
+		if time.time() - left.stat().st_mtime > STALE_SECS:
+			left.unlink(missing_ok=True)
 	backups = sorted(directory.glob("bt-*.sqlite3"))
 	for old in backups[:-KEEP]:
 		old.unlink()

@@ -436,8 +436,11 @@ class ClaudeSession:
 				self._observed.note_window(model, used.get("contextWindow"))
 			if self._call:
 				usage = message.usage or {}
+				# Claude counts what it read from its cache, usually most of the prompt, apart from the rest.
+				cached = sum(usage.get(f"cache_{kind}_input_tokens") or 0 for kind in ("creation", "read"))
 				self._call.usage(SimpleNamespace(
-					prompt_tokens=usage.get("input_tokens"), completion_tokens=usage.get("output_tokens")
+					prompt_tokens=usage["input_tokens"] + cached if usage.get("input_tokens") is not None else None,
+					completion_tokens=usage.get("output_tokens"),
 				))
 			if self._interrupting:
 				await self._end(TurnEnd("interrupted"), "cancelled")

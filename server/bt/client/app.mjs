@@ -12,7 +12,7 @@ const REQUESTS_POLL_SENDING_MS = 1000;
 let sessionId = localStorage.getItem('bt-session');
 let playback, micContext, micStream, talking = false, voiceReady = false, sending = false;
 let openTurn = null, server = { state: 'warn', text: 'Checking…' }, voiceState = 'disconnected';
-let talkStarted = 0, timerId = null;
+let talkStarted = 0, timerId = null, historyLoad = 0;
 // The open conversation's provider; `picked` is the owner's switch not yet sent.
 let defaultProvider = null, providerStatuses = [], conversation = { provider: null, fallbackFrom: null }, picked = null;
 
@@ -47,7 +47,7 @@ function welcome() {
 function metaText({ ts, compute, input_mode: mode } = {}) {
   const parts = [];
   if (ts) parts.push(new Date(ts * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
-  if (mode === 'voice') parts.push('voice');
+  if (mode?.startsWith('voice')) parts.push('voice');
   if (compute) parts.push(PROVIDER_NAMES[compute] ?? compute);
   return parts.join(' · ');
 }
@@ -99,8 +99,10 @@ async function refreshSessions() {
 async function restoreHistory() {
   openTurn = null;
   welcome();
+  const load = ++historyLoad;
   if (!sessionId) return;
   const history = await api(`/history?session_id=${encodeURIComponent(sessionId)}`);
+  if (load !== historyLoad) return; // one was opened meanwhile, maybe this one again
   for (const item of history) turn(item.role, item.text, item);
 }
 
@@ -230,6 +232,7 @@ $('chat').onsubmit = async event => {
   if (!text) return;
   sending = true;
   controls();
+  historyLoad += 1; // a history still loading would land under this message; it comes with the reply
   turn('user', text);
   turn('bt', '');
   $('message').value = '';
@@ -467,7 +470,7 @@ window.addEventListener('pagehide', disconnect);
 window.addEventListener('online', checkServer);
 window.addEventListener('offline', checkServer);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseTalk(); else checkServer(); });
-setInterval(checkServer, READY_POLL_MS);
+setInterval(() => { if (!document.hidden) checkServer(); }, READY_POLL_MS);
 checkServer();
 pollRequests();
 initialize().catch(error => { server = { state: 'bad', text: 'Offline' }; showStatus(); status(error.message); });

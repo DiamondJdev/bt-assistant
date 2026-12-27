@@ -125,3 +125,16 @@ def test_codex_paths_sit_beside_the_database(monkeypatch, tmp_path):
     assert config.codex_home == str(tmp_path / 'codex-home')
     assert config.codex_cwd == str(tmp_path / 'codex-work')
     assert config.codex_bin  # conftest points it at the blocked stub
+
+
+@pytest.mark.parametrize('blank', ['', '  '])
+def test_blank_paths_and_ollama_settings_mean_the_default(monkeypatch, blank):
+    import os
+    names = ('BT_DB_PATH', 'BT_MEMORY_DIR', 'BT_OLLAMA_URL', 'BT_OLLAMA_MODEL')
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    usual = Config()
+    for name in names:
+        monkeypatch.setenv(name, blank)
+    assert Config() == usual
+    assert usual.db_path == 'bt.sqlite3' and usual.codex_home == os.path.join(os.getcwd(), 'codex-home')

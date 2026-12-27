@@ -30,3 +30,16 @@ def test_dispatch_requires_args_and_drops_unknown(monkeypatch):
     assert asyncio.run(registry.dispatch_call('echo', '{}', ctx)) == 'echo requires query.'
     assert asyncio.run(registry.dispatch_call('echo', '{"query": "hi", "extra": 1}', ctx)) == 'got hi'
     assert ctx.used == ['echo']
+
+
+def test_the_log_never_says_what_a_tool_was_given_or_answered(monkeypatch, caplog):
+    caplog.set_level('DEBUG')
+    _with_tool(monkeypatch)
+    asyncio.run(registry.dispatch_call('echo', '{"query": "marmalade"}', _ctx()))
+    asyncio.run(registry.dispatch_call('echo', '{"query": "marmalade"', _ctx()))
+
+    async def refuses(ctx, query):
+        raise ValueError(f'cannot use {query}')
+    monkeypatch.setitem(registry._REGISTRY, 'refuses', registry.ToolSpec('refuses', '', {'query': {}}, (), refuses, None, 1.0))
+    assert 'cannot use marmalade' in asyncio.run(registry.dispatch_call('refuses', '{"query": "marmalade"}', _ctx()))
+    assert 'echo(query)' in caplog.text and 'marmalade' not in caplog.text

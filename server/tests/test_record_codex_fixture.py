@@ -1,6 +1,14 @@
+import asyncio
 import importlib.util
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
+
+import pytest
+
+from bt.approvals import APPROVALS
+from bt.llm import turns
+from bt.llm.provider import Failure, TurnFailed
 
 SCRIPT = Path(__file__).resolve().parent.parent / 'scripts' / 'record_codex_fixture.py'
 spec = importlib.util.spec_from_file_location('record_codex_fixture', SCRIPT)
@@ -45,3 +53,18 @@ def test_any_uuid_is_replaced_whatever_its_key():
 	text = json.dumps(recorder.to_fixture(tapped))
 	assert real not in text
 	assert '00000000-0000-7000-8000-' in text
+
+
+@pytest.mark.parametrize('scenario', ['text', 'interrupt'])
+def test_a_turn_that_fails_ends_the_recording(monkeypatch, scenario):
+	@asynccontextmanager
+	async def serving(tap):
+		yield
+
+	async def fails(*args):
+		raise TurnFailed(Failure('auth', 'no', False))
+	monkeypatch.setattr(recorder, 'serving', serving)
+	monkeypatch.setattr(turns, 'answer_turn', fails)
+	monkeypatch.setattr(APPROVALS, 'listen', lambda fn: None)  # it would answer other tests' requests
+	with pytest.raises(TurnFailed):  # so main() writes nothing
+		asyncio.run(asyncio.wait_for(recorder.record(scenario), 2))

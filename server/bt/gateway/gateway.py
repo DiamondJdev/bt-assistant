@@ -6,11 +6,10 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
-import httpx
 from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -81,11 +80,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 		sweeping.cancel()
 		await asyncio.gather(sweeping, return_exceptions=True)
 		app.state.voice_services = None
-		await APPROVALS.stop()
-		await llm_sessions.SESSIONS.close_all()
-		# Started on first use, never at boot; stopped with the server.
-		await codex_rpc.APP_SERVER.close()
-		store.close()
+		# Last in, first out, and one that fails doesn't leave the rest open.
+		async with AsyncExitStack() as closing:
+			closing.callback(store.close)
+			# Started on first use, never at boot; stopped with the server.
+			closing.push_async_callback(codex_rpc.APP_SERVER.close)
+			closing.push_async_callback(llm_sessions.SESSIONS.close_all)
+			closing.push_async_callback(APPROVALS.stop)
 
 
 app = FastAPI(lifespan=lifespan)
@@ -140,7 +141,7 @@ def health() -> dict[str, str]:
 @app.get("/ready", response_model=None)
 async def ready() -> dict | JSONResponse:
 	try:
-		await asyncio.to_thread(store.list_sessions)
+		await asyncio.to_thread(store.check)
 		key = CONFIG.active_provider
 		# Ollama is checked live, as before; Claude's check spawns a CLI, so it is cached.
 		current = await (ollama_status() if key == "ollama" else STATUS.get(key))
@@ -182,7 +183,10 @@ async def sessions(q: Annotated[str, Query(max_length=200)] = "", limit: Limit =
 
 @app.get("/memories")
 async def memories() -> list[dict[str, str]]:
-	index = await asyncio.to_thread(get_memory().index)
+	try:
+		index = await asyncio.to_thread(get_memory().index)
+	except OSError as exc:
+		raise HTTPException(503, "BT can't read its memory folder.") from exc
 	return [{"name": m.name, "description": m.description, "type": m.type, "updated": m.updated} for m in index]
 
 

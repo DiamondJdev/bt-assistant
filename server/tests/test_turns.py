@@ -1,4 +1,5 @@
 import asyncio
+import threading
 
 import pytest
 
@@ -143,3 +144,15 @@ def test_a_message_too_large_for_the_model_is_not_stored(monkeypatch):
     assert caught.value.failure.kind == 'too_large' and 'shorter' in caught.value.failure.message
     assert [t.text for t in db.history(sid)] == ['earlier']
     assert failure_reply(caught.value) == (caught.value.failure.message, {})
+
+
+def test_prepare_turn_reads_memories_and_skills_away_from_the_event_loop(monkeypatch):
+    from bt.llm import turns
+    from bt.transcript.store import TranscriptStore
+
+    threads = []
+    monkeypatch.setattr(turns, 'turn_note', lambda *args, **kwargs: threads.append(threading.current_thread()) or 'note')
+    store = TranscriptStore(':memory:')
+    asyncio.run(turns.prepare_turn(store.new_session(), 'hello', None, store=store))
+    assert threads and threading.main_thread() not in threads
+    store.close()

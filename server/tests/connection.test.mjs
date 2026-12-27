@@ -81,3 +81,21 @@ test('busy rejection after a drop keeps retrying until the old session clears', 
   assert.equal(sockets.length, 4);
   connection.stop();
 });
+
+test('a new start after a drop is told that voice is busy', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sockets = [];
+  const original = globalThis.WebSocket;
+  globalThis.WebSocket = class { constructor() { sockets.push(this); } close() {} };
+  t.after(() => { globalThis.WebSocket = original; });
+  const states = [];
+  const connection = new VoiceConnection(() => 'test', () => {}, (...state) => states.push(state));
+  connection.start();
+  sockets[0].onmessage({ data: '{"type":"ready"}' });
+  sockets[0].onclose({ code: 1006 });
+  connection.stop();
+  connection.start();
+  sockets[1].onclose({ code: 1013, reason: 'Another device is using voice' });
+  assert.deepEqual(states.at(-1), ['disconnected', 'Another device is using voice']);
+  assert.equal(connection.wanted, false);
+});

@@ -12,7 +12,7 @@ from uuid import uuid4
 from bt.approvals import APPROVALS
 from bt.llm.handoff import READ_MAX_COUNT, READ_TOOL, read_conversation
 from bt.llm.provider import Conversation, TurnIO
-from bt.tools.registry import ToolContext, ToolFailure, ToolSpec, load_builtins, run_tool, specs
+from bt.tools.registry import MissingArguments, ToolContext, ToolFailure, ToolSpec, check_required, load_builtins, run_tool, specs
 from bt.transcript.store import TranscriptStore, get_store
 
 SUMMARY_CHARS = 500
@@ -115,5 +115,9 @@ def summarize(name: str, args: dict[str, Any], first: tuple[str, ...] = ()) -> s
 async def run_for_agent(tool: CatalogTool, args: dict[str, Any]) -> str:
 	if not tool.needs_approval:
 		return await tool.run(args)
+	try:
+		check_required(tool, args)  # or the owner is asked about a call that can only fail
+	except MissingArguments as exc:
+		return ToolFailure(exc)
 	await APPROVALS.queue("mcp", tool.name, summarize(tool.name, args, tool.required), args)
 	return f"Queued for the owner's approval. BT runs {tool.name} if the owner accepts."

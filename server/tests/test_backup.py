@@ -1,5 +1,7 @@
+import os
 import sqlite3
 import sys
+import time
 
 import pytest
 
@@ -44,3 +46,17 @@ def test_main_keeps_the_seven_newest_copies(tmp_path, monkeypatch):
     assert len(kept) == 7
     assert 'bt-20261201T000000000000.sqlite3' not in kept
     assert 'bt-20261203T000000000000.sqlite3' not in kept
+
+
+def test_main_removes_what_a_killed_backup_left(tmp_path, monkeypatch):
+    source = tmp_path / 'live.sqlite3'
+    TranscriptStore(str(source)).close()
+    backups = tmp_path / 'backups'
+    backups.mkdir()
+    left, running = backups / 'tmpold.sqlite3.tmp', backups / 'tmpnew.sqlite3.tmp'
+    left.write_bytes(b'half')
+    running.write_bytes(b'half')
+    os.utime(left, (time.time() - 90_000,) * 2)
+    monkeypatch.setattr(sys, 'argv', ['bt.backup', str(source), str(backups)])
+    main()
+    assert not left.exists() and running.exists()  # one started by hand may still be going

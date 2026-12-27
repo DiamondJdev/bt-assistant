@@ -139,6 +139,7 @@ def test_a_running_turn_opens_memories_and_skills(ws):
 
 @pytest.mark.parametrize('tool, args, said', [
     ('memory_search', {}, 'requires query'), ('load_skill', {'name': 'nothing'}, 'no skill named nothing'),
+    ('memory_read', {'name': 'nothing'}, 'no memory named nothing'),
     ('load_skill', {'name': 'lab-report', 'file': 'nothing.md'}, 'nothing.md'),
 ])
 def test_what_could_not_be_opened_is_refused_so_the_app_shows_it_failed(ws, tool, args, said):

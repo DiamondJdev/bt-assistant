@@ -12,7 +12,7 @@ from bt.llm.tool_catalog import catalog
 from bt.personality import system_prompt
 from bt.skill_library import SkillLibrary
 from bt.tools import builtin
-from bt.tools.registry import ToolContext
+from bt.tools.registry import ToolContext, ToolFailure
 
 
 @pytest.fixture
@@ -66,6 +66,13 @@ def test_a_synced_skill_is_found_changed_and_removed_without_a_restart(root, ski
 	(folder / 'SKILL.md').unlink()
 	folder.rmdir()
 	assert _names(skills) == [] and 'no skill named' in _load(ctx, name='lab-report')
+
+
+def test_voice_cannot_open_a_skill_its_list_leaves_out(root, skills):
+	_add(root, 'lab-report', '---\ndescription: Formats lab reports.\nsurfaces: text\n---\n\nUse a table.\n')
+	said = _load(_ctx(skills, 'voice'), name='lab-report')
+	assert isinstance(said, ToolFailure) and 'Available skills: network-triage' in said
+	assert 'Use a table.' in _load(_ctx(skills), name='lab-report')
 
 
 def test_the_packaged_skill_is_still_there_without_a_folder(tmp_path):
@@ -251,6 +258,13 @@ def test_a_turn_that_matches_no_skill_still_gets_their_names(root, skills):
 	_add(root, 'lab-report')
 	note = system_prompt.turn_note('my wifi is down')
 	assert 'lab-report' in note and 'network-triage' in note and 'Formats' not in note
+
+
+def test_a_turn_reads_the_skills_once(root, skills, monkeypatch):
+	_add(root, 'lab-report')
+	scans, scan = [], skills.scan
+	monkeypatch.setattr(skills, 'scan', lambda: scans.append(1) or scan())
+	assert 'lab-report' in system_prompt.turn_note('my wifi is down') and len(scans) == 1
 
 
 def test_a_turn_without_tools_names_no_skills(root, skills, monkeypatch):

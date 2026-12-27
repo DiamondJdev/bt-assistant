@@ -314,6 +314,45 @@ def test_codex_check_failed_when_app_server_dies(codex_server, monkeypatch, tmp_
 	assert (s.installed, s.message) == (True, CODEX_CHECK_FAILED)
 
 
+def test_a_late_account_answer_leaves_running_turns_alone(codex_server, monkeypatch, tmp_path):
+	monkeypatch.setattr(status_mod, 'CLI_TIMEOUT_SECS', 1)
+	codex_server._timeout = 1
+	use_fixture(monkeypatch, tmp_path, [{'replay': 'expect', 'method': 'account/read'}])
+
+	async def go():
+		sink = object()
+		await codex_server.ensure()
+		codex_server.attach('t1', sink)  # a chat is on it
+		process = codex_server._process
+		try:
+			assert (await codex_status(FAKE_CODEX)).message == CODEX_CHECK_FAILED
+			assert codex_server._process is process and process.returncode is None
+			codex_server.detach('t1', sink)
+			await until(lambda: process.returncode is not None)  # a stuck one is replaced once no chat needs it
+		finally:
+			codex_server._sinks.clear()
+			await codex_server.close()
+	asyncio.run(go())
+
+
+def test_a_late_account_answer_ends_a_sign_in_it_stops(codex_server, monkeypatch, tmp_path):
+	monkeypatch.setattr(status_mod, 'CLI_TIMEOUT_SECS', 1)
+	codex_server._timeout = 1
+	use_fixture(monkeypatch, tmp_path, [{'replay': 'expect', 'method': 'account/read'}])
+
+	async def go():
+		exits = []
+		await codex_server.ensure()
+		codex_server.on_global(codex_rpc.EXITED, exits.append)  # as a sign-in waiting for its code does
+		try:
+			assert (await codex_status(FAKE_CODEX)).message == CODEX_CHECK_FAILED
+			await until(lambda: exits)
+			assert len(exits) == 1
+		finally:
+			await codex_server.close()
+	asyncio.run(go())
+
+
 def test_codex_signed_out_while_the_app_server_runs(codex_server, monkeypatch, tmp_path):
 	log = use_fixture(monkeypatch, tmp_path, [])
 
@@ -410,6 +449,34 @@ async def test_listener_hears_a_change_once(monkeypatch):
 	await board.get('claude')
 	await board.get('claude')
 	assert heard == [[_ready('claude')]]
+
+
+@pytest.mark.parametrize('ask', ['shown', 'all'])
+@sync
+async def test_a_slow_check_does_not_hold_up_the_other_provider(monkeypatch, ask):
+	board, claude_done = StatusBoard(), asyncio.Event()
+
+	async def check(key):
+		if key == 'codex':
+			await claude_done.wait()  # or this would never end
+		return _ready(key)
+
+	monkeypatch.setattr(board, '_check', check)
+	slow = asyncio.create_task(board.get('codex'))
+	await asyncio.sleep(0)
+	assert (await asyncio.wait_for(board.get('claude'), 1)).status == 'ready'
+	claude_done.set()
+	await slow
+
+	both = asyncio.Barrier(2)
+
+	async def together(key):
+		await both.wait()
+		return _ready(key)
+
+	board._cache.clear()
+	monkeypatch.setattr(board, '_check', together)
+	assert [s.key for s in await asyncio.wait_for(getattr(board, ask)(), 1)] == ['claude', 'codex']
 
 
 @sync

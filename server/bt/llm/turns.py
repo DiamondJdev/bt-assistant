@@ -175,7 +175,10 @@ async def prepare_turn(
 	store = store or get_store()
 	earlier = await asyncio.to_thread(store.as_chat_messages, session_id, HISTORY_TURNS - 1)
 	history = [*earlier, {"role": "user", "content": text}]
-	note = turn_note(recent_user_text(history), session_id=session_id, turns=_user_turns(history), context=context)
+	# It reads every skill, and compares the message with every memory.
+	note = await asyncio.to_thread(
+		turn_note, recent_user_text(history), session_id=session_id, turns=_user_turns(history), context=context
+	)
 	done = actions_note(await asyncio.to_thread(store.linked_actions, session_id))
 	note = f"{note}\n\n{done}" if done else note
 	room = _budget(conv or Conversation(session_id, None), text, note)

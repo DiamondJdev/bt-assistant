@@ -9,6 +9,7 @@ export class VoiceConnection {
   }
   start() {
     this.wanted = true;
+    this.attempt = 0; // or an earlier drop would make a busy server look like our own old session
     this.open();
   }
   open() {
