@@ -90,3 +90,5 @@ $B down --keep   # keeps the data, for a later `up`
 ```
 
 Always finish with `down`, after a failure too. Never quit BT by name: the owner may have their own open. If `down` says something is still running, look at that process before you stop it.
+
+`down` leaves the builds. `make clean-artifacts` previews those, and skips them while a run is up.

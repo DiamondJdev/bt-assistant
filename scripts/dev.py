@@ -3,6 +3,9 @@
 
 import argparse
 from collections import deque
+import contextlib
+import fcntl
+import functools
 import hashlib
 import json
 import os
@@ -23,6 +26,7 @@ MODES = {"debug": "Debug", "profile": "Release", "release": "Release"}
 # (bundle ID, app filename). Debug and profile are BT Dev, so they never open or quit the installed BT.
 PRODUCTION = ("com.diamondjdev.bt", "BT.app")
 DEVELOPMENT = ("com.diamondjdev.bt.dev", "BT Dev.app")
+LOCK = "in-use.lock"
 
 
 def app_query(bundle_id):
@@ -38,12 +42,32 @@ class DevError(Exception):
         self.code = code if code >= 0 else 128 - code
 
 
+def uses_artifacts(command):
+    @functools.wraps(command)
+    def locked(self, *args, **options):
+        with self.in_use():
+            return command(self, *args, **options)
+    return locked
+
+
 class Developer:
     def __init__(self, root):
         self.root = Path(root).resolve()
         checkout = hashlib.sha256(os.fsencode(self.root)).hexdigest()[:16]
         temporary = Path("/private/tmp" if sys.platform == "darwin" else "/tmp")
         self.cache = temporary / f"bt-dev-{os.getuid()}-{checkout}"
+
+    @contextlib.contextmanager
+    def in_use(self):
+        """Keep `make clean-artifacts` off this checkout. Commands share the lock; cleanup needs it alone."""
+        self.cache.mkdir(parents=True, exist_ok=True)
+        with (self.cache / LOCK).open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("Waiting for `make clean-artifacts` to finish.", flush=True)
+                fcntl.flock(lock, fcntl.LOCK_SH)
+            yield
 
     def require(self, *tools):
         for tool in tools:
@@ -123,6 +147,7 @@ class Developer:
         # One folder per mode, so profile and release never overwrite each other's app.
         return self.cache / f"derived-data-{mode}"
 
+    @uses_artifacts
     def build(self, mode):
         configuration = self.configuration(mode)
         bundle_id, filename = self.identity(mode)
@@ -152,6 +177,7 @@ class Developer:
         ])
         return self.app_path(mode)
 
+    @uses_artifacts
     def companion(self):
         self.mac_tools("uv", "git")
         destination = self.cache / "companion"
@@ -174,6 +200,7 @@ class Developer:
             raise DevError("Invalid running-app response; refusing to launch another build.")
         return pids
 
+    @uses_artifacts
     def launch(self, mode, relaunch):
         app = self.build(mode)
         if not app.is_dir():
@@ -220,12 +247,14 @@ class Developer:
             except OSError as error:
                 raise DevError(f"Cannot clear the hidden flag on {path}: {error}. Run `chflags nohidden` on it yourself.") from error
 
+    @uses_artifacts
     def server(self):
         command = self.server_command()
         if not (self.root / "server/.venv/bin/bt-dev").is_file():
             raise DevError("Missing bt-dev entry point. Explicit setup: `cd server && uv sync --python 3.14`.")
         self.run(command + ["bt-dev"], cwd=self.root / "server")
 
+    @uses_artifacts
     def test(self, suite, test_filter):
         if suite not in {"swift", "server", "all"}:
             raise DevError(f"Unknown SUITE={suite!r}; use swift, server, or all.")
@@ -302,7 +331,7 @@ def main():
         elif args.command == "logs":
             developer.logs(os.environ.get("CATEGORY", ""))
         else:
-            print("make run [MODE=debug|profile|release] [RELAUNCH=1]\nmake build MODE=debug|profile|release\nmake companion\nmake test [SUITE=swift|server|all] [FILTER=pattern]\nmake server\nmake logs [CATEGORY=category]\nSee docs/DEVELOPMENT.md.\nArtifacts: " + str(developer.cache))
+            print("make run [MODE=debug|profile|release] [RELAUNCH=1]\nmake build MODE=debug|profile|release\nmake companion\nmake test [SUITE=swift|server|all] [FILTER=pattern]\nmake server\nmake logs [CATEGORY=category]\nmake clean-artifacts [VENV=1] [APPLY=1]\nSee docs/DEVELOPMENT.md.\nArtifacts: " + str(developer.cache))
         return 0
     except DevError as error:
         print(f"Error: {error}", file=sys.stderr)

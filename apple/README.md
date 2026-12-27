@@ -11,12 +11,10 @@ Requires macOS 14 or later and Xcode with Swift 6 support. Open `BT.xcodeproj`, 
 From the repository root, build and launch with:
 
 ```sh
-xcodebuild -project apple/BT.xcodeproj -scheme BTMac -configuration Debug \
-  -destination 'platform=macOS' -derivedDataPath /tmp/bt-macos-build build
-open "/tmp/bt-macos-build/Build/Products/Debug/BT Dev.app"
+make run
 ```
 
-The app is sandboxed. BT asks for full calendar access the first time it launches. Pomodoro asks for permission to send notifications the first time a phase starts. It also asks to control Music (Automation) the first time it reads the playing track. The `com.apple.security.scripting-targets` entitlement limits it to Music's playback and library-read access groups. It requests outgoing network access to reach the BT server, and no microphone access yet.
+The installed app is sandboxed. `make run` opens BT Dev, which [isn't](../docs/DEVELOPMENT.md#bt-dev). BT asks for full calendar access the first time it launches. Pomodoro asks for permission to send notifications the first time a phase starts. It also asks to control Music (Automation) the first time it reads the playing track. The `com.apple.security.scripting-targets` entitlement limits it to Music's playback and library-read access groups. It requests outgoing network access to reach the BT server, and no microphone access yet.
 
 If you denied a prompt, re-enable it under System Settings › Notifications › BT, or under System Settings › Privacy & Security › Automation or Calendars.
 
@@ -49,10 +47,10 @@ For the selected project, the screen shows this week's time, the streak, the wee
 From the repository root:
 
 ```sh
-swift test --package-path apple/BTKit
+make test SUITE=swift
 ```
 
-If the repository is under `~/Documents`, codesigning the test bundle can fail with "resource fork, Finder information, or similar detritus not allowed". Run `xattr -cr apple/BTKit/.build` and try again, or pass `--scratch-path /tmp/btkit-build`.
+This builds in the checkout's own folder under `/private/tmp`. Running `swift test` directly in a repository under `~/Documents` can fail while codesigning the test bundle with "resource fork, Finder information, or similar detritus not allowed".
 
 Tests cover the screens' logic, the chat wire types and chat model, the Pomodoro state machine, the focus log totals, and the Pomodoro module's persistence, notifications, snapshot and tools. They also cover the context snapshot budget, tool routing and approvals in the chat model, calendar tool argument parsing and result lines, and the coding tracker's heartbeat parsing, sessions, inbox ingest, tools and snapshot. Calendar writes through EventKit are checked by hand. The tests do not launch the app. Test the VS Code extension with `node --test editors/vscode/*.test.mjs`. `BTKit` targets macOS 14 and iOS 17; there is no iOS app target yet.
 

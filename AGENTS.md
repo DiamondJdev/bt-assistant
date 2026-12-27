@@ -4,9 +4,9 @@ BT is a local-first personal assistant. The Python/FastAPI hub handles text chat
 
 See `README.md` for setup, `docs/DESIGN.md` for design context and `docs/DEPLOYMENT.md` for the live server on `firefly-pi`.
 
-Debug and profile builds are BT Dev, a separate app with its own data and the Mac 11 window; release is the installed BT. `make run`, `make build MODE=debug|profile|release`, `make companion`, `make test [SUITE=swift|server|all] [FILTER=...]`, `make server` and `make logs` wrap the build, test and log commands; see `docs/DEVELOPMENT.md`. Debug and profile builds compile in `BT_DIAGNOSTICS` (Developer → Diagnostics… in the Mac app); release does not. Keep diagnostics content-free: timings and counts, never message text or tool arguments.
+Debug and profile builds are BT Dev, a separate app with its own data and the Mac 11 window; release is the installed BT. `make run`, `make build MODE=debug|profile|release`, `make companion`, `make test [SUITE=swift|server|all] [FILTER=...]`, `make server`, `make logs` and `make clean-artifacts` wrap the build, test, log and cleanup commands; see `docs/DEVELOPMENT.md`. Debug and profile builds compile in `BT_DIAGNOSTICS` (Developer → Diagnostics… in the Mac app); release does not. Keep diagnostics content-free: timings and counts, never message text or tool arguments.
 
-This is a monorepo. The Python backend lives in `server/`; run `uv` and test commands from there. `apple/BTKit/` holds the shared Swift package (screens, tool modules and chat client); `apple/BTMac/` is the thin macOS app target in `apple/BT.xcodeproj`. Run package tests with `swift test --package-path apple/BTKit` from the repository root. `editors/vscode/` is the VS Code heartbeat extension for the Coding module (plain JavaScript, no dependencies); test it with `node --test editors/vscode/*.test.mjs` (a bare folder makes Node load `extension.js`). The Mac UI follows the "Sand Grid" design. Its spec and mockups are no longer in the tree; read them with `git show 0051080^:design/HANDOFF.md` (mockups in `design/screens/` at the same commit). The Mac 11 redesign, still in progress, replaces it: its spec, design system (`design/mac-11/system/`), mockups and developer handoff are in `design/mac-11/` (start with `design/mac-11/README.md`). Until the redesign lands, the shipped app still uses Sand Grid, whose tokens and shared components live in `apple/BTKit/Sources/BTKit/Design/`, the shared `AppStore` in `Store/`, and one folder per screen in `Screens/`. The BT screen talks to the server through `AppStore.chat` (`ChatModel`) once a server address is set in Settings (in BT Dev, `ChatModel` runs turns on the Mac instead), and shows sample threads until then. `docs/PLACEHOLDERS.md` lists what still runs on sample data. `docs/ROADMAP.md` orders the remaining work across the Mac plan and the provider and triage specs.
+This is a monorepo. The Python backend lives in `server/`; run `uv` and test commands from there. `apple/BTKit/` holds the shared Swift package (screens, tool modules and chat client); `apple/BTMac/` is the thin macOS app target in `apple/BT.xcodeproj`. Run package tests with `make test SUITE=swift` from the repository root. `editors/vscode/` is the VS Code heartbeat extension for the Coding module (plain JavaScript, no dependencies); test it with `node --test editors/vscode/*.test.mjs` (a bare folder makes Node load `extension.js`). The Mac UI follows the "Sand Grid" design. Its spec and mockups are no longer in the tree; read them with `git show 0051080^:design/HANDOFF.md` (mockups in `design/screens/` at the same commit). The Mac 11 redesign, still in progress, replaces it: its spec, design system (`design/mac-11/system/`), mockups and developer handoff are in `design/mac-11/` (start with `design/mac-11/README.md`). Until the redesign lands, the shipped app still uses Sand Grid, whose tokens and shared components live in `apple/BTKit/Sources/BTKit/Design/`, the shared `AppStore` in `Store/`, and one folder per screen in `Screens/`. The BT screen talks to the server through `AppStore.chat` (`ChatModel`) once a server address is set in Settings (in BT Dev, `ChatModel` runs turns on the Mac instead), and shows sample threads until then. `docs/PLACEHOLDERS.md` lists what still runs on sample data. `docs/ROADMAP.md` orders the remaining work across the Mac plan and the provider and triage specs.
 
 ## Module overview
 
@@ -73,6 +73,17 @@ If you can't run or click through the app, open the pull request as a draft with
 
 If a pull request has no UI change, write "UI change: no" in its test plan.
 
+## At handoff
+
+Each worktree's builds and Python environment take several gigabytes, so finish by checking what yours left behind:
+
+1. Save outputs worth keeping, such as screenshots, traces and measurements, in the workspace. Don't leave them only in `/private/tmp` or your scratchpad.
+2. Stop what you started: `bt-verify down`, `make server` and any builds.
+3. Run `make clean-artifacts VENV=1` in the finished checkout. It only previews. Put the total in your handoff.
+4. Delete with `APPLY=1` when the owner asks for it, or when your brief says to. Do it before `git worktree remove`: afterwards nothing links the build folder in `/private/tmp` to its checkout.
+
+Run it only for your own checkout, and never delete another worktree's builds by hand. Leave whatever it skips. `docs/DEVELOPMENT.md` has [what it covers](docs/DEVELOPMENT.md#cleaning-up).
+
 ## Learned mistakes/behaviors
 
 Mistakes that are easy to repeat because nothing near the code, in the tests or in `docs/` warns about them, or because repeating them is costly. Before adding an entry, try a code comment, a test or `docs/` first. Keep each one to a line or two, and remove it once it's covered elsewhere. Never include secrets or private transcripts.
@@ -81,7 +92,7 @@ Building and testing:
 
 - Text and voice use separate model paths. Check both when changing routing; editing the direct STT/TTS helpers doesn't change the Pipecat voice pipeline.
 - `No module named 'bt'`: macOS hid the venv's `.pth` files. Use the `make` commands, or run `chflags nohidden .venv/lib/python*/site-packages/*.pth` from `server/`, then `uv run python -m pytest -q`.
-- `swift test` failing in CodeSign with "detritus not allowed": build outside `~/Documents` with `--scratch-path /tmp/btkit-build`.
+- `swift test` failing in CodeSign with "detritus not allowed": use `make test SUITE=swift`, which builds outside `~/Documents` in this checkout's own folder. Never pass a fixed `--scratch-path` or `-derivedDataPath` such as `/tmp/btkit-build`: parallel worktrees would share it, and cleanup can't tell whose it is.
 - After editing Python that the Mac runtime uses, run `make companion`, or BT Dev runs the old copy. That runtime has no Pipecat or `openai`, so nothing it loads may import them at import time; `python3 -B -m unittest scripts.test_package_companion` checks, and `make test` doesn't run it.
 - Tests block the real `claude` and `codex`. Record fixtures with the scripts in `server/scripts/` and scrub them before committing.
 - In Swift tests, wait with `eventually`. `reconnect()` right after a fake server returns can join an older failed attempt, and `Task.yield()` doesn't fix the order of main-actor work.

@@ -10,6 +10,7 @@ Run these from the repository root. The wrappers in `scripts/dev.py` use only Py
 | `make test` | Runs the BTKit Swift tests. `SUITE=server` runs Python and server Node tests; `SUITE=all` adds the VS Code extension. |
 | `make server` | Runs `bt-dev`, BT Dev's test hub, in the foreground on port 8081. |
 | `make logs CATEGORY=chat` | Streams BT's unified logs. Leave out `CATEGORY` to see every category. |
+| `make clean-artifacts` | Shows what this checkout's builds take up, and deletes it with `APPLY=1`. See [Cleaning up](#cleaning-up). |
 | `make help` | Lists the commands and this checkout's artifact folder. |
 
 Unknown modes and suites fail before anything builds or runs.
@@ -202,17 +203,39 @@ make test SUITE=all
 
 `FILTER` goes to Swift's `--filter`, pytest's `-k` and Node's `--test-name-pattern`. A filtered runner may select no tests if another runner in the requested suite has a match. The command fails when none of the runners select tests. Test failures and runner errors still stop the suite immediately.
 
-The wrapper has its own tests, which mock every subprocess:
+The wrappers have their own tests. They run no real build, and the cleanup tests use throwaway folders:
 
 ```sh
-python3 -B -m unittest discover -s scripts -p 'test_dev.py'
+python3 -B -m unittest scripts/test_dev.py scripts/test_clean_artifacts.py
 ```
 
 ## Artifacts and logs
 
-Each checkout gets a stable folder at `/private/tmp/bt-dev-<uid>-<hash>/`, outside `~/Documents` to avoid the code-signing xattr problem. It holds `swift/` (test scratch), `derived-data-<mode>/` and `logs/`. Builds are incremental and nothing is cleaned automatically.
+Each checkout gets a stable folder at `/private/tmp/bt-dev-<uid>-<hash>/`, outside `~/Documents` to avoid the code-signing xattr problem. It holds `swift/` (test scratch), `derived-data-<mode>/`, `companion/`, `downloads/` and `logs/`. Builds are incremental and nothing is cleaned automatically.
 
 Every command prints the path of its full log. Output also streams to the terminal unchanged. Logs are kept until you delete them and can contain app output.
+
+## Cleaning up
+
+```sh
+make clean-artifacts                  # preview: paths and sizes, deletes nothing
+make clean-artifacts APPLY=1          # delete them
+make clean-artifacts VENV=1 APPLY=1   # delete server/.venv too
+```
+
+After deleting `server/.venv`, run `cd server && uv sync --python 3.14` before the next server command. `APPLY` and `VENV` count only on the command line, not as shell variables. The command needs macOS.
+
+It covers this checkout only:
+
+- `swift/`, `derived-data-<mode>/`, `companion/` and unfinished companion builds in the checkout's `/private/tmp` folder. Everything else there stays, including logs and the Python download.
+- `apple/BTKit/.build`.
+- Folders in `~/Library/Developer/Xcode/DerivedData` that Xcode recorded as built from this checkout. A custom Xcode location isn't searched.
+
+It never touches app data, `bt-verify` runs (use `bt-verify down`), Claude scratchpads, or shared folders such as `/tmp/btkit-build`.
+
+A path is skipped, with the reason, when it is a link, holds tracked files, was built for another checkout, or is in use. `make run`, `build`, `companion`, `test` and `server` hold a lock while they run, and so does `bt-verify` while it starts the app. Cleanup deletes nothing while one of them runs, and a command started during cleanup waits. For work started any other way, it checks which programs have files open in a path or name it in their arguments or environment. If it can't check, it deletes nothing.
+
+If a deletion stops halfway, run it again. Clean a worktree before you remove it, because the command only knows the checkout it runs in.
 
 ## Diagnostics
 
