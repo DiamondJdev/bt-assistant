@@ -80,10 +80,10 @@ public final class CodingModule: ToolModule, CodeActivitySource {
         return codingStats(sessions(from: first, to: end), days: days, endingOn: now, calendar: calendar)
     }
 
-    /// The latest session today if it ended within the idle cutoff.
+    /// The latest session if it ended within the idle cutoff, also when it started before midnight.
     var openSession: CodingSession? {
         let now = now()
-        guard let last = sessions(on: now).last, now.timeIntervalSince(last.end) <= codingIdleCutoff else { return nil }
+        guard let last = sessions(from: now - 24 * 60 * 60, to: now + 60).last, now.timeIntervalSince(last.end) <= codingIdleCutoff else { return nil }
         return last
     }
 

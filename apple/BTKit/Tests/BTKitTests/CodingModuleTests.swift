@@ -73,6 +73,15 @@ struct CodingModuleTests {
         #expect(module.snapshot == "Coding: 1h 10m today, now in bt-assistant (swift).")
     }
 
+    @Test func aSessionGoesOnPastMidnight() throws {
+        try seed(at(hour: 23), minutes: 64)
+        clock.now = at(dayOffset: 1, hour: 0, minute: 6)
+        // Its time counts on the day it started.
+        #expect(module.snapshot == "Coding: 0m today, now in bt-assistant (swift).")
+        clock.now = at(hour: 0, minute: 30)
+        #expect(module.snapshot == "Coding: none today.")
+    }
+
     @Test func getStatsDefaultsToSevenDays() async throws {
         try seed(at(hour: 9), minutes: 59)
         try seed(at(hour: 11), minutes: 29, project: "web", language: "typescript")
