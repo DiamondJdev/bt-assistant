@@ -979,7 +979,7 @@ def test_codex_runs_a_job_in_an_app_server_of_its_own(path, ledger, monkeypatch,
 	@sync
 	async def go():
 		rig = Rig(path, ledger, ready=('codex',))
-		rig.runner._provider = job_runner._provider
+		rig.runner._provider = job_runner.own_provider
 		async with rig:
 			job = rig.delegate(rig.chat('Hi'), 'Say hello', provider='codex')
 			await rig.reaches(job, 'completed')

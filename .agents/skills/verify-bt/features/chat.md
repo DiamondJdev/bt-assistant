@@ -7,6 +7,7 @@ Chat holds conversations with Claude or Codex. The Mac runs each turn, and the s
 - `chat-send`: a new conversation, a reply and a follow-up that remembers it.
 - `chat-several`: several chats that answer at once, with their statuses in the side list.
 - `chat-queue`: one message that waits for the reply before it.
+- `chat-title`: the name a new chat gets after its first reply.
 - `chat-model`: picking a model and reasoning effort.
 - `chat-recover`: quitting in the middle of a reply.
 - `chat-files`: attaching a file.
@@ -28,6 +29,7 @@ Preconditions: `$B ui press Chat` has opened the screen.
 - **Wait for the end.** `$B ui wait '"Stop"' --timeout 5`, then `$B ui wait '"Stop"' gone --timeout 60`.
 - **Follow up.** Send "What word did I ask you to remember?" the same way. The reply says lantern.
 - **Check what was saved.** `sqlite3 -readonly "$($B info db)" "select role, text from turns"` lists each message once.
+- **Title.** A second or two after a new chat's first reply, `sqlite3 -readonly "$($B info db)" "select label from sessions"` has a short title, and `$B logs` has one `title run` line. The app shows the title the next time it loads the list, such as after a restart. Later replies add no `title run` line.
 - **Come back later.** Run `$B restart both` and open Chat. It starts on a new chat. Press the conversation's name in the side list, check the heading, and ask for the word again.
 - **Quit in the middle.** Send "Write a 300 word story.", wait for Stop, then run `$B restart app` and open Chat. It says "BT was cut off before it could answer", keeps the earlier messages and accepts a new one.
 - **Several chats.** Send a long message, press New chat and send another. Each row in the side list says "Working" in place of its time. When a reply ends while another chat is open, its row says "Done" or "Failed" until you open it. Stop ends only the chat on screen. In chats with a folder, a row says "Approval" while its question waits, and Inbox lists the questions from all of them.

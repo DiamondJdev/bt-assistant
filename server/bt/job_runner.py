@@ -56,7 +56,7 @@ UNREADABLE = "Files in the conversation that you can't open here, because they'r
 
 
 @asynccontextmanager
-async def _provider(key: str) -> AsyncIterator[Provider]:
+async def own_provider(key: str) -> AsyncIterator[Provider]:
 	if key != "codex":
 		yield sessions.SESSIONS.provider(key)
 		return
@@ -72,7 +72,7 @@ async def _provider(key: str) -> AsyncIterator[Provider]:
 class JobRunner:
 	def __init__(
 		self, store: Callable[[], TranscriptStore] = get_store, actions: ActionRunner = APPROVALS.actions,
-		provider: Callable[[str], AbstractAsyncContextManager[Provider]] = _provider,
+		provider: Callable[[str], AbstractAsyncContextManager[Provider]] = own_provider,
 		status: Callable[[str], Awaitable[ProviderStatus]] = STATUS.get,
 	) -> None:
 		self._store = store
