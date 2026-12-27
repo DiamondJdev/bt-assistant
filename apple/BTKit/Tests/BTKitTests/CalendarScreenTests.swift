@@ -258,6 +258,17 @@ struct CalendarScreenTests {
         #expect(CalMonthMath.load(day: Self.at(5, 0), events: [allDay], cal: Self.cal) == 1)
     }
 
+    @Test func aMonthCellNamesEveryDeadline() {
+        let due = ["Lab report", "HW 6"].map {
+            CalendarEvent(title: $0, start: Self.at(23, 23, 59), end: Self.at(23, 23, 59), kind: .deadline, source: .blackboard)
+        }
+        #expect(CalMonthMath.dueTitle(due) == "Lab report +1")
+        #expect(CalMonthMath.dueTitle([due[0]]) == "Lab report")
+        #expect(CalMonthMath.dueTitle([]) == nil)
+        #expect(CalMonthMath.cellLabel(Self.at(23, 0), dues: due, allDay: [], itemCount: 2, cal: Self.cal)
+            == "Friday October 23, Lab report due, HW 6 due, 2 items")
+    }
+
     @Test func tickBarSplitsLoggedAndBooked() {
         #expect(CalMonthMath.ticks(logged: 26, booked: 13.75) == (26, 14))
         #expect(CalMonthMath.ticks(logged: 38, booked: 10) == (38, 2))

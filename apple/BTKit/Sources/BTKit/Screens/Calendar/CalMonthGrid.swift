@@ -44,8 +44,10 @@ private struct CalMonthCell: View {
         let isToday = cal.isDate(day, inSameDayAs: store.minute)
         let isSelected = inMonth && cal.isDate(day, inSameDayAs: store.calendarDate)
         let isPast = cal.startOfDay(for: day) < cal.startOfDay(for: store.minute)
-        let due = events.first { $0.kind == .deadline }
+        let dues = events.filter { $0.kind == .deadline }
         let items = events.filter { $0.kind != .deadline }
+        let shown = items.prefix(max(0, 3 - min(2, allDay.count)))
+        let hidden = items.count - shown.count + max(0, allDay.count - 2)
         let load = inMonth ? CalMonthMath.load(day: day, events: store.events(on: day), cal: cal) : 0
 
         Button {
@@ -59,8 +61,8 @@ private struct CalMonthCell: View {
                         .frame(minWidth: 28, minHeight: 28)
                         .background(Circle().fill(isToday ? Color.btAccent : .clear))
                     Spacer(minLength: 0)
-                    if inMonth, let due {
-                        Text(due.title).font(.inter(10, .semibold)).foregroundStyle(Color.btOnAccent).lineLimit(1)
+                    if inMonth, let due = CalMonthMath.dueTitle(dues) {
+                        Text(due).font(.inter(10, .semibold)).foregroundStyle(Color.btOnAccent).lineLimit(1)
                             .padding(.horizontal, 6).padding(.vertical, 2).background(Color.btAccent)
                     }
                 }
@@ -72,11 +74,15 @@ private struct CalMonthCell: View {
                     }
                 if inMonth {
                     ForEach(allDay.prefix(2)) { AllDayTag($0.title) }
-                    ForEach(items.prefix(max(0, 3 - min(2, allDay.count)))) { e in
+                    ForEach(shown) { e in
                         HStack(spacing: 6) {
                             CalSwatch(kind: e.kind)
                             Text(CalMonthMath.itemTitle(e)).font(.inter(11)).lineLimit(1)
                                 .foregroundStyle(isPast ? Color.btMuted : .btInk)
+                            if hidden > 0, e.id == shown.last?.id {
+                                Spacer(minLength: 0)
+                                Text("+\(hidden)").font(.inter(11)).foregroundStyle(Color.btMuted).fixedSize()
+                            }
                         }
                     }
                 }
@@ -94,15 +100,8 @@ private struct CalMonthCell: View {
         }
         .buttonStyle(.plain)
         .disabled(!inMonth)
-        .accessibilityLabel(accessibilityLabel(due: due, itemCount: items.count))
+        .accessibilityLabel(CalMonthMath.cellLabel(day, dues: dues, allDay: allDay, itemCount: items.count, cal: cal))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private func accessibilityLabel(due: CalendarEvent?, itemCount: Int) -> String {
-        let date = CalFormat.string(day, "EEEE MMMM d", store.calendar)
-        let dueText = due.map { ", \($0.title) due" } ?? ""
-        let allDayText = allDay.map { ", \($0.title) all day" }.joined()
-        return date + dueText + allDayText + ", \(itemCount) items"
     }
 
     private func background(inMonth: Bool, isToday: Bool, isSelected: Bool) -> Color {
