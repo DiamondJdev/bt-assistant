@@ -144,6 +144,22 @@ struct ChatModelTests {
         #expect(model.turns.last?.text == "Again" && model.isSending)
     }
 
+    @Test func aSendThatFailsAfterAnotherChatOpenedLeavesThatChatAlone() async throws {
+        let model = makeModel()
+        await model.select("s1")
+        factory.sends = .untilClosed
+        model.draft = "One"
+        let sending = Task { await model.send() }
+        try await waitUntil { factory.made.count == 1 }
+        await model.select("s2")
+        factory.sends = .work
+        model.draft = "Two"
+        await model.send()
+        await sending.value
+        #expect(model.isSending && model.errorMessage == nil && !factory.made[1].isClosed)
+        #expect(model.turns.last?.text == "Two" && model.draft == "One")
+    }
+
     @Test func aSlowRequestListDoesNotUndoNewerSocketFrames() async throws {
         api.pendingRequests = [Self.request]
         api.requestsDelay = .milliseconds(300)

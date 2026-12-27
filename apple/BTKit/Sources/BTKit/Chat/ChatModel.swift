@@ -319,7 +319,8 @@ public final class ChatModel {
         }
         if message == nil { currentDraft = ChatDraft() }
         let local = showSending(text, files)
-        if let direct { return await sendDirect(text, files: files, shownAs: SentTurn(view: view, turnID: local.id), over: direct) }
+        let sending = SentTurn(view: view, turnID: local.id)
+        if let direct { return await sendDirect(text, files: files, shownAs: sending, over: direct) }
         do {
             let fragments = modules.map(\.snapshot)
             let context = contextSnapshot(fragments)
@@ -338,11 +339,13 @@ public final class ChatModel {
             #endif
             try await connectedSocket(endpoints).send(frame)
         } catch {
+            // Opening another chat closed the connection. What that chat does now isn't this message's to end.
+            guard sending.view == view else { return takeBack(text, [], shownAs: sending) }
             #if BT_DIAGNOSTICS
             finishDiagnosticTurn(.failed)
             #endif
             dropSocket()
-            takeBack(text, [], shownAs: SentTurn(view: view, turnID: local.id))
+            takeBack(text, [], shownAs: sending)
             streamingText = nil
             errorMessage = Self.sendFailed
         }
