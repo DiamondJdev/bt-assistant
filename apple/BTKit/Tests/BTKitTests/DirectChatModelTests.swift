@@ -146,6 +146,22 @@ import Testing
         #expect(try model().draft == "the last words")
     }
 
+    @Test func aSlowProviderDoesNotHideTheOther() async throws {
+        let chat = try await connected()
+        var (asked, isOpen) = (0, false)
+        provider.onReport = {
+            asked += 1
+            guard asked == 1 else { return }
+            while !isOpen { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+        let loading = Task { await chat.loadLocalProviders() }
+        for _ in 0..<200 where chat.runtimes.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(chat.runtimes.count == 1)
+        isOpen = true
+        await loading.value
+        #expect(chat.runtimes.count == 2 && chat.providers.map(\.key) == ["claude", "codex"])
+    }
+
     #if BT_DIAGNOSTICS
     @Test func diagnosticsCountEveryUpdateOfTheText() async throws {
         let chat = try await connected()
