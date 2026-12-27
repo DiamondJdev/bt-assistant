@@ -428,14 +428,15 @@ struct ChatMessages: View {
     let router: Mac11Router?
 
     @State private var drawn = ThreadWindow()
+    @State private var reader = ReaderPlace()
 
     /// What BT proposed here, which can be decided under the newest message.
     private var pitch: InboxPitch? { store.inbox?.pitches.first { $0.id == chat.selectedSessionID } }
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView { thread }
-                .modifier(FollowsThread(store: store, chat: chat, proxy: proxy, drawn: $drawn))
+            ScrollView { thread.keeps(reader) }
+                .modifier(FollowsThread(store: store, chat: chat, proxy: proxy, reader: reader, drawn: $drawn))
                 .onChange(of: drawn) { if let kept = drawn.kept { proxy.scrollTo(kept.id, anchor: kept.place) } }
                 .onChange(of: chat.turns.first?.id) { drawn = drawn.pinned(in: chat.turns) }
                 .onChange(of: chat.editing?.id) { if let id = chat.editing?.id { proxy.scrollTo(id) } }
@@ -519,28 +520,33 @@ struct ChatMessages: View {
     }
 }
 
-/// Scrolls to what's new. A modifier, so the reply arriving doesn't draw the thread again.
+/// Scrolls to what's new, unless the reader has scrolled up. A modifier, so the reply arriving doesn't draw the thread again.
 private struct FollowsThread: ViewModifier {
     let store: AppStore
     let chat: ChatModel
     let proxy: ScrollViewProxy
+    let reader: ReaderPlace
     @Binding var drawn: ThreadWindow
 
     func body(content: Content) -> some View {
         // Not a bottom scroll anchor, which would also push a short thread down. One handler, because a chat
         // and the message to show in it can arrive together.
         content.onChange(of: [
-            chat.target,
-            chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last.map(ChatText.step),
+            chat.target, chat.selectedSessionID, chat.streamingText,
             store.inbox?.jobs.last { $0.sessionID == chat.selectedSessionID }?.id,
+            chat.turns.last?.id, chat.errorMessage, chat.activity.last.map(ChatText.step),
             store.inbox?.pitches.first { $0.id == chat.selectedSessionID }?.actions.last?.id,
             chat.asks.last?.id,
         ], initial: true) { old, new in
             if let target = chat.target {
                 drawn = drawn.showing(target, in: chat.turns)
                 proxy.scrollTo(target, anchor: .top)
+                reader.isAtEnd = false
                 chat.target = nil
             } else if old == new || old.dropFirst() != new.dropFirst() {
+                // Opening a chat, sending a message and handing over a job all go to the end.
+                if old == new || old[1] != new[1] || (old[2] == nil && new[2] != nil) || old[3] != new[3] { reader.isAtEnd = true }
+                guard reader.isAtEnd else { return }
                 BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
         }

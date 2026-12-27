@@ -3,6 +3,7 @@ import SwiftUI
 /// Columns 2–3: the selected thread's messages over the composer.
 struct BTConversation: View {
     @Bindable var store: AppStore
+    @State private var reader = ReaderPlace()
 
     private var thread: ChatThread? { store.thread(store.selectedThreadID) }
 
@@ -25,10 +26,17 @@ struct BTConversation: View {
     private var messages: some View {
         let shown = shown
         return ScrollViewReader { proxy in
-            ScrollView { messageList(shown) }
+            ScrollView { messageList(shown).keeps(reader) }
                 .defaultScrollAnchor(.bottom)
-            // Text too, so a streaming reply keeps the bottom in view.
-            .onChange(of: [shown.last?.id, shown.last?.text, store.chat?.pendingApprovals.last?.id]) {
+            // Text too, so a streaming reply keeps the bottom in view, unless the reader has scrolled up.
+            .onChange(of: [
+                store.selectedThreadID, store.chat?.selectedSessionID,
+                shown.last?.id, shown.last?.text, store.chat?.pendingApprovals.last?.id,
+            ]) { old, new in
+                // Opening a chat and sending a message go to the end. A sent message brings the reply's own row at once.
+                let isSent = old[2] != new[2] && (new[2] == BTLive.streamingID || !store.btIsLive)
+                if isSent || old[0] != new[0] || old[1] != new[1] { reader.isAtEnd = true }
+                guard reader.isAtEnd else { return }
                 BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
         }

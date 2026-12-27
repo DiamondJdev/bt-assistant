@@ -67,3 +67,32 @@ struct DrawsEarlier: ViewModifier {
         }
     }
 }
+
+/// Whether the reader is at the end of a chat, where a reply that arrives is followed.
+/// Not observed, because it changes with every frame of a scroll.
+@MainActor final class ReaderPlace {
+    /// Set when BT itself goes to the end or to another message.
+    var isAtEnd = true
+    private var offset: CGFloat = 0
+
+    /// `distance` is how much of the chat is below what's shown.
+    func moved(to offset: CGFloat, below distance: CGFloat) {
+        // The thread's own padding stays below the end it scrolls to. A longer distance without a scroll up is a piece
+        // of the reply that hasn't been scrolled to yet.
+        if distance <= 40 { isAtEnd = true } else if offset < self.offset { isAtEnd = false }
+        self.offset = offset
+    }
+}
+
+extension View {
+    /// On what a scroll view scrolls.
+    func keeps(_ reader: ReaderPlace) -> some View {
+        onGeometryChange(for: CGPoint?.self) { geometry in
+            guard let shown = geometry.bounds(of: .scrollView)?.height else { return nil }
+            let frame = geometry.frame(in: .scrollView)
+            return CGPoint(x: -frame.minY, y: frame.maxY - shown)
+        } action: { place in
+            if let place { reader.moved(to: place.x, below: place.y) }
+        }
+    }
+}
