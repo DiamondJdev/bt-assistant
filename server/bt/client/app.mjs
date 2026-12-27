@@ -12,7 +12,7 @@ const REQUESTS_POLL_SENDING_MS = 1000;
 let sessionId = localStorage.getItem('bt-session');
 let playback, micContext, micStream, talking = false, voiceReady = false, sending = false;
 let openTurn = null, server = { state: 'warn', text: 'Checking…' }, voiceState = 'disconnected';
-let talkStarted = 0, timerId = null;
+let talkStarted = 0, timerId = null, historyLoad = 0;
 // The open conversation's provider; `picked` is the owner's switch not yet sent.
 let defaultProvider = null, providerStatuses = [], conversation = { provider: null, fallbackFrom: null }, picked = null;
 
@@ -99,8 +99,10 @@ async function refreshSessions() {
 async function restoreHistory() {
   openTurn = null;
   welcome();
+  const load = ++historyLoad;
   if (!sessionId) return;
   const history = await api(`/history?session_id=${encodeURIComponent(sessionId)}`);
+  if (load !== historyLoad) return; // one was opened meanwhile, maybe this one again
   for (const item of history) turn(item.role, item.text, item);
 }
 
