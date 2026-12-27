@@ -232,6 +232,7 @@ $('chat').onsubmit = async event => {
   if (!text) return;
   sending = true;
   controls();
+  historyLoad += 1; // a history still loading would land under this message; it comes with the reply
   turn('user', text);
   turn('bt', '');
   $('message').value = '';
