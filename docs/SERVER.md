@@ -92,6 +92,17 @@ BT Dev answers on the Mac and has its own rules: it never switches by itself. Se
 
 Claude runs without your own Claude Code settings, and without its file and command tools. On the server it can use only BT's tools and those the Mac app offers. The program also runs in a folder of its own, `BT_CLAUDE_CWD`.
 
+### Chat titles
+
+After a new chat's first reply, the server asks the provider that wrote it for a short title. It uses that provider's lightest model, `haiku` or `gpt-6-luna`, with no tools and no saved session. The question holds the start and end of the first message and of the reply, and counts toward your plan's usage.
+
+- **Each chat gets one title run at most.** If the run fails or takes longer than 45 seconds, the chat keeps its first words as its title.
+- **A chat you named never gets one**, and a title you give during the run stays.
+- **Only new chats get one.** A chat that began before the server last started keeps its first words. That includes a chat still waiting for its first reply when the server restarts.
+- **`BT_LOCAL=1` turns titles off**, and temporary chats never reach the server.
+
+An app renames a chat with the `rename_conversation` command, and hears about every title through the change feed, as `chat`. The `title run` line in the server's log has the provider, the outcome and the time, never the title.
+
 ### Sign in to Codex
 
 Codex needs a ChatGPT plan and the exact version BT was tested with:

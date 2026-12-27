@@ -57,7 +57,7 @@ The [phase 2 plan](superpowers/plans/2026-12-22-mac-11-phase-2.md) covers all of
 - [x] List the steps BT took under the results of Firefly jobs. The owner dropped spoken replies on 2026-12-26: the server's voice runs nowhere, and the iPhone app will send speech as text, whose replies already have steps.
 - [x] Hold Claude and Codex to one shared test suite. [T3 step 5](superpowers/plans/2026-12-24-t3-code-adoption.md#5-one-provider-contract-suite)
 - [ ] Answer several chats at once, with one queued follow-up in each. [T3 step 7](superpowers/plans/2026-12-24-t3-code-adoption.md#7-several-chats-at-once-and-a-queued-follow-up)
-- [ ] Name chats from what they're about, and add renaming. [T3 step 8](superpowers/plans/2026-12-24-t3-code-adoption.md#8-chat-titles)
+- [ ] Name chats from what they're about, and add renaming. The server names them; renaming in the app is left. [T3 step 8](superpowers/plans/2026-12-24-t3-code-adoption.md#8-chat-titles)
 
 ### Proactive Inbox
 

@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from bt import skill_drafts
 from bt.config import get_config
 from bt.skill_library import SkillError
-from bt.transcript import actions, branches, changes, deletions, jobs, memory_edits
+from bt.transcript import actions, branches, changes, deletions, jobs, memory_edits, titles
 from bt.transcript.direct import DirectError
 from bt.transcript.store import TranscriptStore
 
@@ -89,6 +89,22 @@ class DeleteConversation(CommandArgs):
 def _delete_conversation(conn: sqlite3.Connection, profile_id: str, args: DeleteConversation) -> dict[str, Any]:
 	deletions.erase(conn, args.session_id)
 	return {"session_id": args.session_id}
+
+
+class RenameConversation(CommandArgs):
+	session_id: Annotated[str, Field(min_length=1, max_length=128)]
+	title: Annotated[str, Field(min_length=1, max_length=titles.LONGEST)]
+
+	@field_validator("title", mode="before")
+	@classmethod
+	def _on_one_line(cls, title: Any) -> Any:
+		return " ".join(title.split()) if isinstance(title, str) else title
+
+
+def _rename_conversation(conn: sqlite3.Connection, profile_id: str, args: RenameConversation) -> dict[str, Any]:
+	if not titles.set_title(conn, args.session_id, args.title):
+		raise DirectError("not_found", "BT doesn't have that conversation.")
+	return {"session_id": args.session_id, "title": args.title}
 
 
 class Delegate(CommandArgs):
@@ -192,6 +208,7 @@ COMMANDS: dict[str, Command] = {
 	"decide": Command(Decide, _decide),
 	"fork_conversation": Command(ForkConversation, _fork),
 	"delete_conversation": Command(DeleteConversation, _delete_conversation, deletions.sweeping),
+	"rename_conversation": Command(RenameConversation, _rename_conversation),
 	"delegate": Command(Delegate, _delegate),
 	"draft_skill": Command(DraftSkill, _draft_skill),
 	"propose_skill_deletion": Command(ProposeSkillDeletion, _propose_skill_deletion),
