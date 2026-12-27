@@ -29,9 +29,9 @@ import Testing
     }
 
     @Test func readingBackDrawsAFewMore() {
-        let all = turns(0..<30)
+        let all = turns(0..<(ThreadWindow.opening + ThreadWindow.step + 4))
         let once = ThreadWindow().earlier(in: all)
-        #expect(once.start(in: all) == 10 - ThreadWindow.step && once.reads == 1)
+        #expect(once.start(in: all) == 4 && once.reads == 1)
         let twice = once.earlier(in: all)
         #expect(twice.start(in: all) == 0 && twice.reads == 2)
         #expect(ThreadWindow().earlier(in: []) == ThreadWindow())
@@ -88,7 +88,7 @@ import Testing
         #expect(try abs(app.offset - place) < 2)
 
         // Back at the end, the reply is followed again.
-        try await app.jumpThrough(steps: 1)
+        try await app.scrollToTheEnd()
         try await say(paragraph)
         #expect(try app.isAtBottom)
         provider.finish(FakeRuntime.ended(["text": .string("Done.")]))
@@ -121,6 +121,20 @@ import Testing
         await sending.value
         for _ in 0..<5 { try await app.settle() }
         #expect(try abs(app.offset - place) < 2)
+    }
+
+    @MainActor @Test func aSearchResultFromLongAgoIsScrolledTo() async throws {
+        let app = try await BenchmarkApp(turns: 80, session: "s-long")
+        defer { app.close() }
+        app.router.select(.chat)
+        await app.chat.select("s-long")
+        for _ in 0..<5 { try await app.settle() }
+        app.chat.target = app.chat.turns[10].id
+        for _ in 0..<5 { try await app.settle() }
+        #expect(app.chat.target == nil)
+        let below = try app.height - app.offset
+        _ = try await app.scrollToTheFirstMessage()
+        #expect(try abs(below / app.height - 70 / 80) < 0.05)
     }
 
     @MainActor @Test func aSmallerWindowKeepsTheNewestMessageInView() async throws {

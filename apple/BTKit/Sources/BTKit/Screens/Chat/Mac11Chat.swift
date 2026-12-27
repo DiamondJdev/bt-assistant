@@ -548,7 +548,8 @@ private struct FollowsThread: ViewModifier {
         ], initial: true) { old, new in
             if let target = chat.target {
                 drawn = drawn.showing(target, in: chat.turns)
-                proxy.scrollTo(target, anchor: .top)
+                // Once it is drawn. Until then there is nothing to scroll to.
+                DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
                 reader.isAtEnd = false
                 chat.target = nil
             } else if old == new || old.dropFirst() != new.dropFirst() {

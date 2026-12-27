@@ -70,6 +70,21 @@ struct ChatModelTests {
         #expect(factory.made.isEmpty)
     }
 
+    @Test func anAnswerThatFailsLeavesOutWhatSomeoneElseAnsweredMeanwhile() async throws {
+        api.pendingRequests = [Self.request]
+        let model = makeModel()
+        try await waitUntil { model.serverRequests.count == 1 }
+        let socket = await sendHi(model)
+        socket.sends = .untilClosed
+        let answering = Task { await model.answer("r1", "accept") }
+        try await waitUntil { model.serverRequests.isEmpty }
+        socket.push(.requestResolved(id: "r1"))
+        try await Task.sleep(for: .milliseconds(50))
+        socket.close()
+        await answering.value
+        #expect(model.serverRequests.isEmpty)
+    }
+
     @Test func anAnswerThatFailsKeepsTheCard() async throws {
         let other = ServerRequest(id: "r2", conversationID: "s1", provider: "claude", kind: "Bash", summary: "Bash {}", createdAt: 2)
         api.pendingRequests = [Self.request, other]

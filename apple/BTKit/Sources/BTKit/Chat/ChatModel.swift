@@ -133,6 +133,8 @@ public final class ChatModel {
     public private(set) var serverRequests: [ServerRequest] = []
     /// Bumped by every socket frame about requests, so an older HTTP list never overwrites them.
     private var requestFrames = 0
+    /// Answers on their way, for requests nobody else has answered yet.
+    private var decisionsSending: Set<String> = []
     private enum LoadPart { case sessions, memories, providers, requests }
     /// Numbers each load and check.
     private var lastAsk = 0
@@ -377,6 +379,8 @@ public final class ChatModel {
         let (asked, place) = (endpoints, serverRequests.firstIndex { $0.id == id })
         let request = place.map { serverRequests.remove(at: $0) }
         requestFrames += 1
+        decisionsSending.insert(id)
+        defer { decisionsSending.remove(id) }
         let frame = ClientFrame.decision(requestID: id, decision: decision, feedback: nil)
         if let socket {
             guard await !reply(frame, on: socket) else { return }
@@ -390,7 +394,7 @@ public final class ChatModel {
             }
         }
         // The server is still waiting for this one.
-        guard let request, let place, endpoints == asked, !serverRequests.contains(where: { $0.id == id }) else { return }
+        guard let request, let place, endpoints == asked, decisionsSending.contains(id), !serverRequests.contains(where: { $0.id == id }) else { return }
         serverRequests.insert(request, at: min(place, serverRequests.count))
     }
 
@@ -508,6 +512,7 @@ public final class ChatModel {
             if selectedSessionID == nil { selectedSessionID = id }
             requestFrames += 1
             serverRequests = requests
+            decisionsSending.formIntersection(requests.map(\.id))
             // A message sent before this frame already named its provider.
             if framed.provider == nil { framed = (provider, fallbackFrom) }
             if !providers.isEmpty { self.providers = providers }
@@ -522,6 +527,7 @@ public final class ChatModel {
         case .requestResolved(let id):
             requestFrames += 1
             serverRequests.removeAll { $0.id == id }
+            decisionsSending.remove(id)
         case .delta(let text):
             #if BT_DIAGNOSTICS
             if isSending, !text.isEmpty, let diagnosticTurnID { DiagnosticsRecorder.shared.event(.firstText, turnID: diagnosticTurnID) }

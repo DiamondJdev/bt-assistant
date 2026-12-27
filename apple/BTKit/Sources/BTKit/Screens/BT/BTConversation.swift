@@ -140,6 +140,9 @@ enum MarkdownCache {
         return cache
     }()
 
+    /// A chat that isn't saved mustn't outlive its closing in here.
+    static func clear() { entries.removeAllObjects() }
+
     /// `make` must give the same answer for the same source and style.
     static func text(_ source: String, style: String, make: () -> AttributedString) -> AttributedString {
         let key = "\(style) \(source)" as NSString
