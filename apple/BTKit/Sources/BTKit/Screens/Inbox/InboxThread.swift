@@ -106,8 +106,9 @@ final class InboxVisit {
     func end() async {
         chat.leaveEdit(forAnotherChat: true)
         chat.draftBeforeVisit = nil  // first, or it's saved twice when it goes back in the box
-        guard before != pitchID, chat.selectedSessionID == pitchID else { return }
-        if chat.isSending || chat.turns.contains(where: { $0.role == "user" }) {
+        guard before != pitchID else { return }
+        // Another chat was opened over this one, or the pitch is one now: the box keeps what's in it, with the draft.
+        if chat.selectedSessionID != pitchID || chat.isSending || chat.turns.contains(where: { $0.role == "user" }) {
             chat.currentDraft = chat.currentDraft.joined(with: draft)
             return
         }
