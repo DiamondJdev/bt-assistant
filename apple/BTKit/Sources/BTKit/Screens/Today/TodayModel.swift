@@ -68,14 +68,20 @@ enum TodayFormat {
     /// "Fall · Week 9". Terms start the Monday of Jan 12, Jun 1 or Aug 24.
     // ponytail: fixed term start dates; read them from the school calendar when there is one.
     static func termLabel(_ date: Date, _ calendar: Calendar) -> String {
+        let term = term(date, calendar)
+        return "\(term.name) · Week \(term.week)"
+    }
+
+    /// The term and its 1-based week. A term lasts until the next one starts, so early January is still Fall.
+    static func term(_ date: Date, _ calendar: Calendar) -> (name: String, week: Int) {
         let year = calendar.component(.year, from: date)
-        let month = calendar.component(.month, from: date)
-        let (name, startMonth, startDay) = month >= 8 ? ("Fall", 8, 24) : month >= 6 ? ("Summer", 6, 1) : ("Spring", 1, 12)
-        let anchor = calendar.date(from: DateComponents(year: year, month: startMonth, day: startDay))!
-        let termWeek = calendar.dateInterval(of: .weekOfYear, for: anchor)!.start
         let thisWeek = calendar.dateInterval(of: .weekOfYear, for: date)!.start
-        let weeks = calendar.dateComponents([.weekOfYear], from: termWeek, to: thisWeek).weekOfYear ?? 0
-        return "\(name) · Week \(weeks + 1)"
+        let terms = [("Fall", year - 1, 8, 24), ("Spring", year, 1, 12), ("Summer", year, 6, 1), ("Fall", year, 8, 24)].map { name, year, month, day in
+            let start = calendar.date(from: DateComponents(year: year, month: month, day: day))!
+            return (name: name, start: calendar.dateInterval(of: .weekOfYear, for: start)!.start)
+        }
+        let term = terms.last { $0.start <= thisWeek } ?? terms[0]
+        return (term.name, (calendar.dateComponents([.weekOfYear], from: term.start, to: thisWeek).weekOfYear ?? 0) + 1)
     }
 
     /// "MATH 26103 · Discrete Math" → "Discrete Math".

@@ -70,7 +70,7 @@ Each item below says what still runs on fixed data and what has to change to mak
 
 - To-dos come from `SampleData.todos` (`Screens/BT/BTSampleData.swift`). To make them real, the server needs a to-do store with a list endpoint (like `GET /memories`) and a tool that adds to it. Then `AppStore.todos` loads from `ChatModel` the way `shownMemories` does.
 - The greeting uses the fixed name in `TodayFormat.ownerName`. Read the name from Settings, or from the macOS account with `NSFullUserName()`.
-- The term label uses fixed start dates (Jan 12, Jun 1, Aug 24) in `TodayModel.termLabel`. Add a term start setting and read it here and in `CodeTermWeek`.
+- The term label uses fixed start dates (Jan 12, Jun 1, Aug 24) in `TodayFormat.term`, which Code uses too. Add a term start setting and read it there.
 - The Code time cell measures against a fixed 4h goal (`CodeTimeSummary.goalSeconds`, shown as "Goal 4h"). Keep it in `SavedPlans`, or derive it from the projects' weekly goals.
 - BT's booking sentence and its "Book" slot come from a local rule (`todayProposal` and `todayBookingSlot` in `TodayModel.swift`), not from the server.
 
@@ -96,7 +96,7 @@ Each item below says what still runs on fixed data and what has to change to mak
 
 - Roadmap target dates are not editable, and progress is entered by the owner or through approved BT updates, not inferred from commits or GitHub issues. Existing dates are kept when a roadmap is edited.
 - There are no commit counts, because heartbeats carry only a project name. Have the VS Code extension send the workspace path, store it on the project, and run `git log --since` there.
-- The fall term start for week numbers is fixed in `CodeTermWeek.termStart`; see the term setting under Today.
+- Week numbers use the fixed term starts; see the term setting under Today.
 - The "BT suggests" rows come from local rules in `CodeSuggestions` (book a block, set a weekly goal, make the next task a Focus goal). The 3h default weekly goal and the 10 AM weekend block are fixed there.
 
 ### BT

@@ -28,6 +28,17 @@ struct TodayScreenTests {
         #expect(TodayFormat.shortTitle("MATH 26103 · Discrete Math") == "Discrete Math")
     }
 
+    /// A term lasts until the next one starts, and Code counts the same weeks.
+    @Test(arguments: [
+        (2027, 1, 1, "Fall · Week 19"), (2027, 1, 11, "Spring · Week 1"), (2027, 2, 3, "Spring · Week 4"),
+        (2026, 8, 10, "Summer · Week 11"), (2026, 8, 24, "Fall · Week 1"),
+    ])
+    func termWeeks(year: Int, month: Int, day: Int, label: String) {
+        let date = Calendar.bt.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
+        #expect(TodayFormat.termLabel(date, .bt) == label)
+        #expect(label.hasSuffix("Week \(CodeTermWeek.number(now: date, calendar: .bt))"))
+    }
+
     @Test func agendaStartsWithNowAndSkipsPastEvents() {
         let rows = makeStore().todayAgenda
         #expect(rows.first?.time == "NOW")
