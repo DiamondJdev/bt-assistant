@@ -69,7 +69,7 @@ struct Mac11Inbox: View {
         let blocked = filter == .all ? inbox.blockedJobs(query: query) : []
         return VStack(spacing: 0) {
             if !inbox.isCurrent {
-                Mac11Warning(label: InboxText.age(inbox.lastHeard, now: store.now, calendar: store.calendar))
+                Mac11Warning(label: InboxText.age(inbox.lastHeard, now: store.minute, calendar: store.calendar))
                     .padding(.horizontal, 32).padding(.top, 12)
             }
             ScrollViewReader { proxy in
@@ -87,7 +87,7 @@ struct Mac11Inbox: View {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { index, pitch in
                             VStack(alignment: .leading, spacing: 12) {
                                 if InboxText.startsNewTime(at: index, in: shown) {
-                                    Text(ChatText.time(Date(timeIntervalSince1970: pitch.createdAt), now: store.now, calendar: store.calendar))
+                                    Text(ChatText.time(Date(timeIntervalSince1970: pitch.createdAt), now: store.minute, calendar: store.calendar))
                                         .mac11(.small).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity)
                                 }
                                 InboxItem(pitch: pitch, inbox: inbox) { discussing = Discussed(id: pitch.id) }

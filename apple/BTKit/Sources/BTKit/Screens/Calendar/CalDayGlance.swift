@@ -20,7 +20,7 @@ struct CalDayGlance: View {
         let b = CalHoursBreakdown(day: store.calendarDate, events: store.events(on: store.calendarDate), cal: cal)
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(cal.isDate(store.calendarDate, inSameDayAs: store.now) ? "Today’s hours" : "Hours").monoLabel()
+                Text(cal.isDate(store.calendarDate, inSameDayAs: store.minute) ? "Today’s hours" : "Hours").monoLabel()
                 Spacer()
                 Text("9a – 11p").monoLabel()
             }
@@ -55,18 +55,18 @@ struct CalDayGlance: View {
     }
 
     private var dueSoon: some View {
-        let items = CalDueSoon.list(now: store.now, events: store.events)
+        let items = CalDueSoon.list(now: store.minute, events: store.events)
         return VStack(alignment: .leading, spacing: 12) {
             Text("Due soon").monoLabel()
             if items.isEmpty { Text("Nothing due.").foregroundStyle(Color.btMuted) }
             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
-                let left = item.deadline.end.timeIntervalSince(store.now)
+                let left = item.deadline.end.timeIntervalSince(store.minute)
                 Button { store.open(.calendar(.day, date: item.deadline.start)) } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline) {
                             Text(item.deadline.title).font(.inter(17, .medium)).lineLimit(1)
                             Spacer(minLength: 8)
-                            Text(CalFormat.countdown(from: store.now, to: item.deadline.end))
+                            Text(CalFormat.countdown(from: store.minute, to: item.deadline.end))
                                 .interStyle(26, .medium, tracking: -0.03)
                                 .foregroundStyle(left < 86400 ? Color.btAccentText : .btInk)
                         }

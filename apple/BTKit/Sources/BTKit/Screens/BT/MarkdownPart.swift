@@ -42,6 +42,20 @@ struct MarkdownPart {
         endPart()
         return parts
     }
+
+    /// The same, with prose also cut before each run of empty lines, which starts the next piece. One line break
+    /// belongs between two pieces. While a reply arrives, only its last piece changes.
+    static func paragraphs(_ text: String) -> [MarkdownPart] {
+        split(text).flatMap { part in
+            guard !part.isCode else { return [part] }
+            var pieces: [[Substring]] = [[]]
+            for line in part.text.split(separator: "\n", omittingEmptySubsequences: false) {
+                if line.isEmpty, pieces.last?.last?.isEmpty == false { pieces.append([]) }
+                pieces[pieces.count - 1].append(line)
+            }
+            return pieces.map { MarkdownPart(text: $0.joined(separator: "\n"), isCode: false) }
+        }
+    }
 }
 
 /// The line that opens a code block: three or more backticks or tildes, then an optional language.
@@ -51,13 +65,15 @@ private struct Fence {
     let listMarker: Substring?
     let info: Substring
     private let marks: Substring
+    /// Kept, because making one takes far longer than matching a line. Nothing changes it, so any thread may read it.
+    private nonisolated(unsafe) static let opening = /((?:[\s>]|[-*+]\s|\d{1,9}[.)]\s)*)(`{3,}|~{3,})(.*)/
     private let quotes: Int
     private let indent: Int
 
     init?(opening line: Substring) {
         // Cheap check first: a streaming reply is read again with every delta.
-        guard line.contains("```") || line.contains("~~~"),
-              let match = line.wholeMatch(of: /((?:[\s>]|[-*+]\s|\d{1,9}[.)]\s)*)(`{3,}|~{3,})(.*)/) else { return nil }
+        guard line.utf8.contains(where: { $0 == UInt8(ascii: "`") || $0 == UInt8(ascii: "~") }), line.contains("```") || line.contains("~~~"),
+              let match = line.wholeMatch(of: Self.opening) else { return nil }
         let (_, lead, marks, info) = match.output
         // "```x``` text" is inline code.
         guard marks.first == "~" || !info.contains("`") else { return nil }

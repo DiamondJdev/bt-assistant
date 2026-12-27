@@ -19,7 +19,7 @@ struct CalMonthPanel: View {
 
     private var selectedDay: some View {
         let day = store.calendarDate
-        let isToday = cal.isDate(day, inSameDayAs: store.now)
+        let isToday = cal.isDate(day, inSameDayAs: store.minute)
         let items = CalLayers.visible(store.calendarScreen.planningEvents(store.events(on: day)), showing: store.calendarScreen.monthLayers)
         let timed = items.filter { $0.kind != .deadline }
         let dues = items.filter { $0.kind == .deadline }
@@ -67,7 +67,7 @@ struct CalMonthPanel: View {
     }
 
     private var study: some View {
-        let s = CalMonthMath.study(month: store.calendarDate, now: store.now, events: store.events, cal: cal)
+        let s = CalMonthMath.study(month: store.calendarDate, now: store.minute, events: store.events, cal: cal)
         let t = CalMonthMath.ticks(logged: s.logged, booked: s.booked)
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -90,9 +90,9 @@ struct CalMonthPanel: View {
 
     private var lookAhead: some View {
         let drafted = !store.calendarScreen.monthDraftIDs.isEmpty
-        let monday = CalMonthMath.nextWeekStart(now: store.now, cal: cal)
+        let monday = CalMonthMath.nextWeekStart(now: store.minute, cal: cal)
         let span = CalFormat.span(monday, cal.date(byAdding: .day, value: 4, to: monday)!, cal, separator: "–")
-        let counts = CalMonthMath.nextWeekCounts(now: store.now, events: store.events, cal: cal)
+        let counts = CalMonthMath.nextWeekCounts(now: store.minute, events: store.events, cal: cal)
         return VStack(alignment: .leading, spacing: 12) {
             Text("BT · looking ahead").monoLabel(10, color: .btAccentDeep)
             Group {

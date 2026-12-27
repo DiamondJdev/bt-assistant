@@ -244,7 +244,7 @@ private struct ChatSideList: View {
 
     private func row(_ session: ChatSessionSummary) -> some View {
         ChatSideRow(
-            session: session, words: words, time: ChatText.time(Date(timeIntervalSince1970: session.updatedAt), now: store.now, calendar: store.calendar),
+            session: session, words: words, time: ChatText.time(Date(timeIntervalSince1970: session.updatedAt), now: store.minute, calendar: store.calendar),
             isSelected: session.id == chat.selectedSessionID && store.temporary?.isShown != true,
             open: { router.open(session) }, delete: chat.direct == nil ? nil : { deleting = session }
         )
@@ -418,26 +418,20 @@ struct ChatMessages: View {
     let chat: ChatModel
     let router: Mac11Router?
 
+    @State private var drawn = ThreadWindow()
+
     /// What BT proposed here, which can be decided under the newest message.
     private var pitch: InboxPitch? { store.inbox?.pitches.first { $0.id == chat.selectedSessionID } }
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView { thread }
-                // Not a bottom scroll anchor, which would also push a short thread down. One handler, because a chat
-                // and the message to show in it can arrive together.
-                .onChange(of: [
-                    chat.target,
-                    chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last.map(ChatText.step),
-                    store.inbox?.jobs.last { $0.sessionID == chat.selectedSessionID }?.id, pitch?.actions.last?.id,
-                    chat.asks.last?.id,
-                ], initial: true) { old, new in
-                    if let target = chat.target {
-                        proxy.scrollTo(target, anchor: .top)
-                        chat.target = nil
-                    } else if old == new || old.dropFirst() != new.dropFirst() {
-                        BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
-                    }
+            ScrollView { thread.background { KeepsPlace(drawn: drawn) } }
+                .modifier(FollowsThread(store: store, chat: chat, proxy: proxy, drawn: $drawn))
+                .onChange(of: chat.turns.first?.id) { drawn = drawn.pinned(in: chat.turns) }
+                .task(id: chat.turns.first?.id) {
+                    // Long enough for the scroll above to be on screen.
+                    try? await Task.sleep(for: .milliseconds(200))
+                    if !Task.isCancelled, !chat.turns.isEmpty { drawn = drawn.opened() }
                 }
                 .onChange(of: chat.editing?.id) { if let id = chat.editing?.id { proxy.scrollTo(id) } }
         }
@@ -447,7 +441,8 @@ struct ChatMessages: View {
     private var thread: some View {
         VStack(alignment: .leading, spacing: 20) {
             let turns = chat.turns
-            if turns.isEmpty, chat.streamingText == nil, chat.errorMessage == nil {
+            let start = drawn.start(in: turns)
+            if turns.isEmpty, !chat.isStreaming, chat.errorMessage == nil {
                 Text(chat.selectedSessionID == nil ? "Ask BT anything. It can read your calendar, focus and projects." : "Loading this conversation…")
                     .mac11(.read).foregroundStyle(.mac11(.muted))
                 if chat.selectedSessionID == nil, store.inbox != nil {
@@ -455,23 +450,23 @@ struct ChatMessages: View {
                         .mac11(.body).foregroundStyle(.mac11(.muted)).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if chat.hasEarlier {
+            if chat.hasEarlier, start == 0 {
                 Button(chat.isLoadingEarlier ? "Loading…" : "Show earlier messages") { Task { await chat.loadEarlier() } }
                     .buttonStyle(.mac11(.ghost))
                     .disabled(chat.isLoadingEarlier || chat.isSending)
                     .frame(maxWidth: .infinity)
             }
-            ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
-                if let time = ChatText.timeLabel(before: index, in: turns, now: store.now, calendar: store.calendar) {
+            ForEach(Array(zip(turns.indices, turns).dropFirst(start)), id: \.1.id) { index, turn in
+                if let time = ChatText.timeLabel(before: index, in: turns, now: store.minute, calendar: store.calendar) {
                     Text(time).mac11(.small).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity)
                 }
-                if turn.id == chat.editing?.id { ChatMessageEditor(chat: chat) } else { message(turn) }
+                if turn.id == chat.editing?.id { ChatMessageEditor(chat: chat) } else {
+                    message(turn).modifier(DrawsEarlier(isWatched: drawn.hasOpened && index == start && start > 0) {
+                        drawn = drawn.earlier(in: chat.turns)
+                    })
+                }
             }
-            if let text = chat.streamingText {
-                let shows = ChatText.hasSomethingToShow(text)
-                ChatActivityView(steps: chat.activity, isThinking: !shows)
-                if shows { ChatBubble(text: text, isOwner: false, note: nil) }
-            }
+            if chat.isStreaming { ArrivingReply(text: { chat.streamingText }, activity: { chat.activity }) }
             ForEach(chat.asks) { PermissionCard(ask: $0, chat: chat) }
             ForEach(chat.serverRequests.filter { store.inbox?.holds($0.id) != true }) { ChatRequestCard(request: $0, chat: chat) }
             if let inbox = store.inbox {
@@ -519,19 +514,65 @@ struct ChatMessages: View {
     }
 }
 
+/// Scrolls to what's new. A modifier, so the reply arriving doesn't draw the thread again.
+private struct FollowsThread: ViewModifier {
+    let store: AppStore
+    let chat: ChatModel
+    let proxy: ScrollViewProxy
+    @Binding var drawn: ThreadWindow
+
+    func body(content: Content) -> some View {
+        // Not a bottom scroll anchor, which would also push a short thread down. One handler, because a chat
+        // and the message to show in it can arrive together.
+        content.onChange(of: [
+            chat.target,
+            chat.turns.last?.id, chat.streamingText, chat.errorMessage, chat.activity.last.map(ChatText.step),
+            store.inbox?.jobs.last { $0.sessionID == chat.selectedSessionID }?.id,
+            store.inbox?.pitches.first { $0.id == chat.selectedSessionID }?.actions.last?.id,
+            chat.asks.last?.id,
+        ], initial: true) { old, new in
+            if let target = chat.target {
+                drawn = drawn.showing(target, in: chat.turns)
+                proxy.scrollTo(target, anchor: .top)
+                chat.target = nil
+            } else if old == new || old.dropFirst() != new.dropFirst() {
+                BTPerformance.measure(.scroll) { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+        }
+    }
+}
+
+/// Apart from the thread, so a new piece of the reply draws only this again.
+struct ArrivingReply: View {
+    let text: () -> String?
+    var activity: () -> [ActivityStep] = { [] }
+
+    var body: some View {
+        if let text = text() {
+            let shows = ChatText.hasSomethingToShow(text)
+            VStack(alignment: .leading, spacing: 20) {
+                ChatActivityView(steps: activity(), isThinking: !shows)
+                if shows { ChatBubble(text: text, isOwner: false, note: nil, isArriving: true) }
+            }
+        }
+    }
+}
+
 struct ChatBubble: View {
     let text: String
     let isOwner: Bool
     let note: String?
     /// The owner's words are only outlined, as nothing keeps them.
     var isTemporary = false
+    /// Still being written. Its paragraphs are then drawn apart, so new words lay out only the last one.
+    var isArriving = false
     @ScaledMetric(relativeTo: .body) private var size = Mac11.TypeRole.read.size
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Mac11.Radius.xl, style: .continuous)
         let isOutlined = isOwner && isTemporary
         VStack(alignment: isOwner ? .trailing : .leading, spacing: 4) {
-            Text(isOwner ? AttributedString(text) : Self.markdown(text, size: size))
+            words
                 .mac11(.read, weight: isOwner ? 500 : 400)
                 .lineSpacing(4)
                 .foregroundStyle(.mac11(isOwner && !isOutlined ? .ground : .ink))
@@ -551,15 +592,30 @@ struct ChatBubble: View {
         .frame(maxWidth: .infinity, alignment: isOwner ? .trailing : .leading)
     }
 
+    @ViewBuilder private var words: some View {
+        if isArriving {
+            // As far apart as lines are, so nothing moves when the finished reply becomes one text.
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(MarkdownPart.paragraphs(text).enumerated()), id: \.offset) { _, part in
+                    Text(part.isCode ? BTMessageView.codeBlock(part.text) : Self.markdown(part.text, size: size))
+                }
+            }
+        } else {
+            Text(isOwner ? AttributedString(text) : Self.markdown(text, size: size))
+        }
+    }
+
     /// Links are underlined, because cobalt is too faint for text.
     static func markdown(_ text: String, size: CGFloat) -> AttributedString {
-        var styled = BTMessageView.markdown(text)
-        for run in styled.runs where run.link != nil { styled[run.range].underlineStyle = .single }
-        // The variable font has no bold for the system to switch to.
-        for run in styled.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
-            styled[run.range].font = Mac11.font(.read, weight: 700, size: size)
+        MarkdownCache.text(text, style: "mac11 \(size)") {
+            var styled = BTMessageView.markdown(text)
+            for run in styled.runs where run.link != nil { styled[run.range].underlineStyle = .single }
+            // The variable font has no bold for the system to switch to.
+            for run in styled.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
+                styled[run.range].font = Mac11.font(.read, weight: 700, size: size)
+            }
+            return styled
         }
-        return styled
     }
 }
 

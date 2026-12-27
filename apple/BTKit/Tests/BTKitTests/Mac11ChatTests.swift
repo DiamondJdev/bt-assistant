@@ -476,3 +476,24 @@ private final class SlowRuntime: DirectRuntime {
     func answerTool(id: String, ok: Bool, content: String) async {}
     func answerPermission(id: String, allow: Bool, reason: String?, always: Bool) async {}
 }
+
+@MainActor
+@Suite struct ArrivingReplyTests {
+    @Test(arguments: [
+        ("One line", ["One line"]),
+        ("a\n\nb", ["a", "\nb"]),
+        ("a\nb\n\n\nc\n\nd", ["a\nb", "\n\nc", "\nd"]),
+        ("a\n\n", ["a", "\n"]),
+        ("\n\na", ["\n\na"]),
+        ("", [""]),
+    ])
+    func aReplyIsCutAtItsEmptyLines(text: String, pieces: [String]) {
+        let cut = MarkdownPart.paragraphs(text).map(\.text)
+        #expect(cut == pieces && cut.joined(separator: "\n") == text)
+    }
+
+    @Test func codeKeepsItsEmptyLines() {
+        let parts = MarkdownPart.paragraphs("a\n```\nb\n\nc\n```\n\nd")
+        #expect(parts.map(\.text) == ["a", "b\n\nc", "\nd"] && parts.map(\.isCode) == [false, true, false])
+    }
+}

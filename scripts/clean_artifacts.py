@@ -46,7 +46,7 @@ class Process:
 
 def find(developer: Developer) -> list[Artifact]:
     root, cache = developer.root, developer.cache
-    names = ["swift", *(developer.derived_data(mode).name for mode in MODES), "companion"]
+    names = ["swift", "bench", *(developer.derived_data(mode).name for mode in MODES), "companion"]
     found = [Artifact(cache / name) for name in names]
     if cache.is_dir():
         found += [Artifact(path) for path in sorted(cache.iterdir()) if is_staging(path)]

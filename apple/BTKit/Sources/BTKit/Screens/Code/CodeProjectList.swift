@@ -6,14 +6,14 @@ struct CodeProjectList: View {
     let edit: (Project) -> Void
 
     var body: some View {
-        let weeks = store.projects.map { CodeWeek(activity: $0.activity, now: store.now, calendar: store.calendar) }
+        let weeks = store.projects.map { CodeWeek(activity: $0.activity, now: store.minute, calendar: store.calendar) }
         let total = weeks.reduce(0) { $0 + $1.weekMinutes }
         VStack(alignment: .leading, spacing: 0) {
             CodeAllProjects(
                 total: total,
                 lastWeek: weeks.reduce(0) { $0 + $1.lastWeekMinutes },
                 goalHours: store.code.allProjectsGoalHours,
-                week: CodeTermWeek.number(now: store.now, calendar: store.calendar)
+                week: CodeTermWeek.number(now: store.minute, calendar: store.calendar)
             )
             .padding(.horizontal, BTMetrics.cellPadding)
             .padding(.bottom, 18)

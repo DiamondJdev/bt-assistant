@@ -11,7 +11,7 @@ struct HomeBriefing: View {
             Cell(icon: HomeIcon.priorities, count: nil, name: "priorities"),
             Cell(icon: HomeIcon.events, count: store.home.eventsToday, name: "events"),
             Cell(icon: HomeIcon.mail, count: nil, name: "important"),
-            Cell(icon: HomeIcon.projects, count: HomeProject.active(store.projects, now: store.now, calendar: store.calendar).count, name: "projects"),
+            Cell(icon: HomeIcon.projects, count: HomeProject.active(store.projects, now: store.minute, calendar: store.calendar).count, name: "projects"),
             Cell(icon: HomeIcon.weather, count: nil, name: "weather"),
         ]
     }
@@ -109,7 +109,7 @@ struct HomeLatestBox: View {
         case .updates(let updates):
             HomeUpdates(title: "Done in the background", none: "", updates: updates, gap: store.homeUpdatesGap, router: router)
         case let .chat(chat, isStale):
-            HomeChatBox(chat: chat, isStale: isStale, now: store.now, model: store.chat) { router.open(.chat(sessionID: chat.id)) }
+            HomeChatBox(chat: chat, isStale: isStale, now: store.minute, model: store.chat) { router.open(.chat(sessionID: chat.id)) }
         case .nothing(let why):
             HomeBox(number: nil, title: "Latest conversation", spoken: why, action: { router.open(.chat()) }) {
                 HomeRows(rows: [.init(id: "why", text: why, isNote: true)])

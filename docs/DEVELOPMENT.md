@@ -8,6 +8,7 @@ Run these from the repository root. The wrappers in `scripts/dev.py` use only Py
 | `make build MODE=profile` | Builds without launching. Modes are `debug` (default), `profile` and `release`. |
 | `make companion` | Packages the Mac app's text-only Python runtime into this checkout's artifact folder. See [Companion runtime](#companion-runtime). |
 | `make test` | Runs the BTKit Swift tests. `SUITE=server` runs Python and server Node tests; `SUITE=all` adds the VS Code extension. |
+| `make bench` | Measures the Mac 11 window's main-thread time in an optimized build, over fakes. Prints the median, lowest and highest of 5 rounds (`ROUNDS=9` for more). Run it alone, because other work changes the numbers. |
 | `make server` | Runs `bt-dev`, BT Dev's test hub, in the foreground on port 8081. |
 | `make logs CATEGORY=chat` | Streams BT's unified logs. Leave out `CATEGORY` to see every category. |
 | `make clean-artifacts` | Shows what this checkout's builds take up, and deletes it with `APPLY=1`. See [Cleaning up](#cleaning-up). |
@@ -211,7 +212,7 @@ python3 -B -m unittest scripts/test_dev.py scripts/test_clean_artifacts.py
 
 ## Artifacts and logs
 
-Each checkout gets a stable folder at `/private/tmp/bt-dev-<uid>-<hash>/`, outside `~/Documents` to avoid the code-signing xattr problem. It holds `swift/` (test scratch), `derived-data-<mode>/`, `companion/`, `downloads/` and `logs/`. Builds are incremental and nothing is cleaned automatically.
+Each checkout gets a stable folder at `/private/tmp/bt-dev-<uid>-<hash>/`, outside `~/Documents` to avoid the code-signing xattr problem. It holds `swift/` (test scratch), `bench/` (the benchmark's build), `derived-data-<mode>/`, `companion/`, `downloads/` and `logs/`. Builds are incremental and nothing is cleaned automatically.
 
 Every command prints the path of its full log. Output also streams to the terminal unchanged. Logs are kept until you delete them and can contain app output.
 
@@ -227,7 +228,7 @@ After deleting `server/.venv`, run `cd server && uv sync --python 3.14` before t
 
 It covers this checkout only:
 
-- `swift/`, `derived-data-<mode>/`, `companion/` and unfinished companion builds in the checkout's `/private/tmp` folder. Everything else there stays, including logs and the Python download.
+- `swift/`, `bench/`, `derived-data-<mode>/`, `companion/` and unfinished companion builds in the checkout's `/private/tmp` folder. Everything else there stays, including logs and the Python download.
 - `apple/BTKit/.build`.
 - Folders in `~/Library/Developer/Xcode/DerivedData` that Xcode recorded as built from this checkout. A custom Xcode location isn't searched.
 

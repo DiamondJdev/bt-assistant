@@ -9,7 +9,7 @@ struct CalDayAgenda: View {
     private var cal: Calendar { store.calendar }
 
     var body: some View {
-        let sections = CalDaySections(day: store.calendarDate, now: store.now, events: store.calVisibleEvents, cal: cal)
+        let sections = CalDaySections(day: store.calendarDate, now: store.minute, events: store.calVisibleEvents, cal: cal)
         let allDay = store.allDayEvents(on: store.calendarDate)
         ScrollViewReader { proxy in
             ScrollView {
@@ -39,7 +39,7 @@ struct CalDayAgenda: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .onAppear {
-                if cal.isDate(store.calendarDate, inSameDayAs: store.now), let first = sections.upcoming.first {
+                if cal.isDate(store.calendarDate, inSameDayAs: store.minute), let first = sections.upcoming.first {
                     proxy.scrollTo(first.id, anchor: .top)
                 }
             }
@@ -57,7 +57,7 @@ struct CalDayAgenda: View {
         case let .event(event, isPast): eventRow(event, isPast: isPast)
         case .now:
             HStack(spacing: 12) {
-                Text("NOW · " + CalFormat.string(store.now, "h:mm a", cal)).monoLabel(color: .btAccentDeep)
+                Text("NOW · " + CalFormat.string(store.minute, "h:mm a", cal)).monoLabel(color: .btAccentDeep)
                 Rectangle().fill(Color.btAccent).frame(height: 1)
             }
             .padding(.vertical, 8)

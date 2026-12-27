@@ -85,7 +85,7 @@ struct Mac11StatusBar: View {
                 .layoutPriority(-1)  // truncates before anything else in the bar
             }
             if !compact {
-                Text(store.now, format: .dateTime.weekday(.abbreviated).hour().minute())
+                Text(store.minute, format: .dateTime.weekday(.abbreviated).hour().minute())
                     .mac11(.meta)
                     .foregroundStyle(.mac11(.muted))
                     .lineLimit(1)

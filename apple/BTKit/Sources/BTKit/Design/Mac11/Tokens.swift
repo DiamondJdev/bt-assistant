@@ -106,14 +106,21 @@ public enum Mac11 {
     }
 
     @MainActor static func font(_ role: TypeRole, weight: Double, size: CGFloat) -> Font {
-        BTFont.register()
-        return Font(ctFont(role, weight: weight, size: size)).monospacedDigit()
+        font(weight: weight, width: role.isNumeral ? 75 : 100, opticalSize: role.isNumeral ? 96 : nil, size: size)
     }
 
     @MainActor static func font(weight: Double, width: Double, opticalSize: Double?, size: CGFloat) -> Font {
+        let key = FontKey(weight: weight, width: width, opticalSize: opticalSize, size: size)
+        if let made = fonts[key] { return made }
         BTFont.register()
-        return Font(ctFont(weight: weight, width: width, opticalSize: opticalSize, size: size)).monospacedDigit()
+        let font = Font(ctFont(weight: weight, width: width, opticalSize: opticalSize, size: size)).monospacedDigit()
+        fonts[key] = font
+        return font
     }
+
+    private struct FontKey: Hashable { let weight, width: Double, opticalSize: Double?, size: CGFloat }
+    /// Finding a font by its axes is slow, and every text on screen asks for one of the same few.
+    @MainActor private static var fonts: [FontKey: Font] = [:]
 
     /// Controls take 150ms, popovers and sheets 200ms, and nothing moves under Reduce Motion.
     public static func animation(panel: Bool, reduceMotion: Bool) -> Animation? {

@@ -9,6 +9,8 @@ public final class AppStore {
     // MARK: Clock and navigation
 
     public private(set) var now: Date
+    /// `now` when its minute began. For clock times, ages and dates, so the views that show them aren't drawn every second.
+    public private(set) var minute: Date
     public var calendar: Calendar
     public var route: AppRoute = .today {
         didSet { onRoute?(route) }
@@ -118,6 +120,7 @@ public final class AppStore {
         self.liveDataOnly = liveDataOnly
         self.clock = clock
         self.now = start
+        self.minute = Self.minute(of: start)
         self.calendar = calendar
         self.calendarDate = start
         let saved = savedPlans.flatMap(SavedPlans.load)
@@ -187,6 +190,8 @@ public final class AppStore {
     /// Called once a second by the app shell.
     public func tick() {
         now = clock()
+        let minute = Self.minute(of: now)
+        if minute != self.minute { self.minute = minute }
         if let pomodoro {
             pomodoro.tick()
             syncFocus()
@@ -202,6 +207,10 @@ public final class AppStore {
             focusedTodaySeconds += 1
             if focus.remainingSeconds == 0 { endFocusSegment() }
         }
+    }
+
+    private static func minute(of date: Date) -> Date {
+        Date(timeIntervalSinceReferenceDate: (date.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
     }
 
     // MARK: Focus
@@ -282,16 +291,20 @@ public final class AppStore {
         let planned = active ? state.phaseDuration : pomodoro.durations.duration(of: state.phase)
         let remaining = pomodoro.remaining() ?? planned
         let done = state.completedWorkPhases
-        focus.mode = state.phase == .work ? .focus : .break
-        focus.plannedSeconds = Int(planned)
-        focus.remainingSeconds = Int(remaining.rounded(.up))
-        focus.isPaused = !state.isRunning
-        focus.number = state.phase == .work ? done + 1 : max(1, done)
-        focus.plannedCount = max(pomodoro.durations.longBreakEvery, focus.number)
-        focus.startedAt = state.startedAt ?? now
+        var synced = focus
+        synced.mode = state.phase == .work ? .focus : .break
+        synced.plannedSeconds = Int(planned)
+        synced.remainingSeconds = Int(remaining.rounded(.up))
+        synced.isPaused = !state.isRunning
+        synced.number = state.phase == .work ? done + 1 : max(1, done)
+        synced.plannedCount = max(pomodoro.durations.longBreakEvery, synced.number)
+        synced.startedAt = state.startedAt ?? minute
+        // Only when something changed: an idle timer would otherwise redraw every view that shows it each second.
+        if synced != focus { focus = synced }
         let running = state.phase == .work ? planned - remaining : 0
         // ponytail: reads the focus log every tick; cache per day if it shows up in profiles.
-        focusedTodaySeconds = Int(pomodoro.todayFocused + running)
+        let focused = Int(pomodoro.todayFocused + running)
+        if focused != focusedTodaySeconds { focusedTodaySeconds = focused }
     }
 
     /// Writes the focus time so far to Calendar and switches to a break.

@@ -12,10 +12,10 @@ public struct CodeScreen: View {
             CodeProjectList(store: store, edit: { sheet = .details($0) })
                 .gridCell(0, 0, rows: 3)
             if let project = store.project(store.selectedProjectID) ?? store.projects.first {
-                let week = CodeWeek(activity: project.activity, now: store.now, calendar: store.calendar)
+                let week = CodeWeek(activity: project.activity, now: store.minute, calendar: store.calendar)
                 CodeHeadCell(project: project, week: week, edit: { sheet = .details(project) })
                     .gridCell(1, 0, columns: 3)
-                CodeRoadmapCell(project: project, now: store.now, calendar: store.calendar, askBT: {
+                CodeRoadmapCell(project: project, now: store.minute, calendar: store.calendar, askBT: {
                     if project.stages.isEmpty {
                         Task { await store.draftRoadmap(projectID: project.id) }
                     } else {
@@ -60,7 +60,7 @@ public struct CodeHeaderContext: View {
     public init(store: AppStore) { self.store = store }
 
     public var body: some View {
-        Text(CodeTermWeek.label(now: store.now, calendar: store.calendar))
+        Text(CodeTermWeek.label(now: store.minute, calendar: store.calendar))
     }
 }
 

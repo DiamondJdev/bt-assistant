@@ -15,10 +15,7 @@ struct TemporaryChatPane: View {
             }
             ScrollViewReader { proxy in
                 ScrollView { TemporaryThread(temporary: temporary, store: store) }
-                    .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
-                    .onChange(of: [temporary.turns.last?.id, temporary.streamingText, temporary.errorMessage]) {
-                        proxy.scrollTo("bottom", anchor: .bottom)
-                    }
+                    .modifier(FollowsTemporaryThread(temporary: temporary, proxy: proxy))
                     .onChange(of: temporary.editing?.id) { if let id = temporary.editing?.id { proxy.scrollTo(id) } }
             }
             .frame(maxHeight: .infinity)
@@ -50,6 +47,18 @@ struct TemporaryChatPane: View {
     }
 }
 
+/// A modifier, so the reply arriving doesn't draw the thread again.
+private struct FollowsTemporaryThread: ViewModifier {
+    let temporary: TemporaryChat
+    let proxy: ScrollViewProxy
+
+    func body(content: Content) -> some View {
+        content.onChange(of: [temporary.turns.last?.id, temporary.streamingText, temporary.errorMessage], initial: true) {
+            proxy.scrollTo("bottom", anchor: .bottom)
+        }
+    }
+}
+
 /// Apart from its scroll view, so it can be drawn offscreen.
 struct TemporaryThread: View {
     let temporary: TemporaryChat
@@ -60,7 +69,7 @@ struct TemporaryThread: View {
             let turns = temporary.turns
             if turns.isEmpty { about }
             ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
-                if let time = ChatText.timeLabel(before: index, in: turns, now: store.now, calendar: store.calendar) {
+                if let time = ChatText.timeLabel(before: index, in: turns, now: store.minute, calendar: store.calendar) {
                     Text(time).mac11(.small).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity)
                 }
                 if turn.id == temporary.editing?.id {
@@ -71,11 +80,7 @@ struct TemporaryThread: View {
                     } actions: { actions(turn).shows($0) }
                 }
             }
-            if let text = temporary.streamingText {
-                let shows = ChatText.hasSomethingToShow(text)
-                ChatActivityView(steps: [], isThinking: !shows)
-                if shows { ChatBubble(text: text, isOwner: false, note: nil) }
-            }
+            if temporary.isSending { ArrivingReply(text: { temporary.streamingText }) }
             if let error = temporary.errorMessage { ChatProblem(text: error) {} }
             Color.clear.frame(height: 1).id("bottom")
         }
