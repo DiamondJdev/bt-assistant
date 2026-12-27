@@ -519,15 +519,20 @@ class CodexProvider:
 		await server.ensure()
 		cfg = get_config()
 		sandbox, policy, reviewer = CODEX_MODES[conv.files.mode if conv.files else "read-only"]
-		config = thread_config(conv.tool_server if cfg.direct else (cfg.mcp_url, TOKENS.issue(conv.session_id)))
+		if conv.instructions:
+			config = thread_config(None)
+		else:
+			config = thread_config(conv.tool_server if cfg.direct else (cfg.mcp_url, TOKENS.issue(conv.session_id)))
 		params: dict[str, Any] = {
 			"cwd": conv.files.folder if conv.files else cfg.codex_cwd,
 			"sandbox": sandbox,
 			"approvalPolicy": policy,
 			"approvalsReviewer": reviewer,
-			"baseInstructions": render_system_prompt(surface="text", provider="codex"),
+			"baseInstructions": conv.instructions or render_system_prompt(surface="text", provider="codex"),
 			"config": files_config(config) if conv.files else config,
 		}
+		if conv.instructions:
+			params["ephemeral"] = True
 		if model := conv.model or cfg.codex_model:
 			params["model"] = model
 		if resume_ref is None:

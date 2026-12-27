@@ -66,9 +66,16 @@ def _load_request(conn: sqlite3.Connection, request_id: str) -> dict[str, Any] |
 	return dict(zip((column[0] for column in cursor.description), row)) if row else None
 
 
+# A chat that has a title. An older server may have deleted it without saying so here.
+def _load_chat(conn: sqlite3.Connection, session_id: str) -> dict[str, Any] | None:
+	row = conn.execute("SELECT label FROM sessions WHERE id = ?", (session_id,)).fetchone()
+	return {"title": row[0]} if row else None
+
+
 # A new kind of shared object adds its loader here and calls record() wherever it is written.
 LOADERS: dict[str, Loader] = {
 	"branch": _load_branch,
+	"chat": _load_chat,
 	"request": _load_request,
 	"pitch": pitches.load_pitch,
 	"action": pitches.load_action,

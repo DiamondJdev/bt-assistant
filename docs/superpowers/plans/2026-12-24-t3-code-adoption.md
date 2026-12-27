@@ -132,11 +132,11 @@ A conversation still has one open turn at a time, as the owner decided for Phase
 
 ## 8. Chat titles
 
-A chat is named by the first 80 characters of its first message.
+The [chat titles plan](2026-12-27-chat-titles.md) has the approved design. The server part is built. Renaming in the app comes after step 7.
 
 - [ ] After the first saved reply, ask the chat's own provider for a short title with its lightest model and no tools, on Firefly. Allow 45 seconds and one attempt. If it fails, keep the first words.
 - [ ] Never replace a title the owner typed. Add renaming if it isn't there by then.
-- [ ] Skip temporary chats, which never reach the server.
+- [x] Skip temporary chats, which never reach the server.
 
 ## 9. Replies that outlive a dropped connection
 

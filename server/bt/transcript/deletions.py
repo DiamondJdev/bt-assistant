@@ -30,6 +30,7 @@ _JOBS = "SELECT id FROM jobs WHERE session_id = :id"
 _SHARED = {
 	"branch": f"SELECT id || '/{branches.MAIN_BRANCH}' FROM sessions WHERE id = :id "
 	"UNION ALL SELECT session_id || '/' || branch_id FROM branches WHERE session_id = :id",
+	"chat": "SELECT object_id FROM changes WHERE kind = 'chat' AND object_id = :id",
 	"request": "SELECT id FROM requests WHERE conversation_id = :id",
 	"pitch": "SELECT id FROM pitches WHERE id = :id",
 	"action": _ACTIONS,

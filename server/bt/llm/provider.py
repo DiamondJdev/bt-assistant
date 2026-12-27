@@ -167,6 +167,8 @@ class Conversation:
 	# Set for a temporary chat: the only folder its CLI may keep files in, removed after the turn.
 	private_dir: str | None = None
 	files: FileAccess | None = None  # unset leaves the CLI without file or command tools
+	# Replaces BT's system prompt for one question that no chat keeps. The CLI saves no session. Set `tools` to () with it.
+	instructions: str | None = None
 
 
 class Session(Protocol):
