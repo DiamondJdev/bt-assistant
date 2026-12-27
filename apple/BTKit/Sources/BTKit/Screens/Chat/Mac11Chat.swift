@@ -425,10 +425,14 @@ struct ChatMessages: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView { thread }
+            ScrollView { thread.background { KeepsPlace(drawn: drawn) } }
                 .modifier(FollowsThread(store: store, chat: chat, proxy: proxy, drawn: $drawn))
-                .onChange(of: drawn) { if let kept = drawn.kept { proxy.scrollTo(kept.id, anchor: kept.place) } }
                 .onChange(of: chat.turns.first?.id) { drawn = drawn.pinned(in: chat.turns) }
+                .task(id: chat.turns.first?.id) {
+                    // Long enough for the scroll above to be on screen.
+                    try? await Task.sleep(for: .milliseconds(200))
+                    if !Task.isCancelled, !chat.turns.isEmpty { drawn = drawn.opened() }
+                }
                 .onChange(of: chat.editing?.id) { if let id = chat.editing?.id { proxy.scrollTo(id) } }
         }
         .frame(maxHeight: .infinity)
@@ -457,8 +461,8 @@ struct ChatMessages: View {
                     Text(time).mac11(.small).foregroundStyle(.mac11(.muted)).frame(maxWidth: .infinity)
                 }
                 if turn.id == chat.editing?.id { ChatMessageEditor(chat: chat) } else {
-                    message(turn).modifier(DrawsEarlier(isWatched: index == start && start > 0) {
-                        drawn = drawn.earlier(in: chat.turns, keeping: $0)
+                    message(turn).modifier(DrawsEarlier(isWatched: drawn.hasOpened && index == start && start > 0) {
+                        drawn = drawn.earlier(in: chat.turns)
                     })
                 }
             }

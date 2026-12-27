@@ -20,13 +20,21 @@ import Testing
         #expect(drawn.start(in: turns(500..<700)) == 200 - ThreadWindow.opening)
     }
 
-    @Test func readingBackDrawsAFewMoreAndKeepsThePlace() {
+    @Test func nothingEarlierIsDrawnUntilTheChatHasOpened() {
+        let all = turns(0..<200)
+        let opened = ThreadWindow().pinned(in: all).opened()
+        #expect(!ThreadWindow().pinned(in: all).hasOpened && opened.hasOpened)
+        #expect(opened.earlier(in: all).hasOpened && opened.pinned(in: turns(0..<202)).hasOpened)
+        #expect(!opened.pinned(in: turns(500..<700)).hasOpened)
+    }
+
+    @Test func readingBackDrawsAFewMore() {
         let all = turns(0..<30)
-        let once = ThreadWindow().earlier(in: all, keeping: .top)
-        #expect(once.start(in: all) == 10 - ThreadWindow.step && once.kept?.id == "m-10" && once.kept?.place == .top)
-        let twice = once.earlier(in: all, keeping: .top)
-        #expect(twice.start(in: all) == 0 && twice.kept?.id == "m-4")
-        #expect(ThreadWindow().earlier(in: [], keeping: .top) == ThreadWindow())
+        let once = ThreadWindow().earlier(in: all)
+        #expect(once.start(in: all) == 10 - ThreadWindow.step && once.reads == 1)
+        let twice = once.earlier(in: all)
+        #expect(twice.start(in: all) == 0 && twice.reads == 2)
+        #expect(ThreadWindow().earlier(in: []) == ThreadWindow())
     }
 
     @Test func aMessageToShowIsDrawn() {

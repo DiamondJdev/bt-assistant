@@ -9,61 +9,75 @@ struct ThreadWindow: Equatable {
 
     /// The oldest message drawn, or nil for only the newest ones.
     private(set) var first: ChatTurn.ID?
-    /// Where the message that was the oldest one drawn has to stay, now that others are above it.
-    private(set) var kept: Kept?
-
-    struct Kept: Equatable {
-        let id: ChatTurn.ID
-        let place: UnitPoint
-    }
+    /// How often older messages were drawn because the reader got near them.
+    private(set) var reads = 0
+    /// Whether the chat has scrolled to where it opens. Before that it is laid out from its top, which isn't the reader getting near.
+    private(set) var hasOpened = false
 
     func start(in turns: [ChatTurn]) -> Int {
         turns.firstIndex { $0.id == first } ?? max(0, turns.count - Self.opening)
     }
 
     /// Keeps its place while messages are added below.
-    func pinned(in turns: [ChatTurn]) -> ThreadWindow { ThreadWindow(first: turns.isEmpty ? nil : turns[start(in: turns)].id) }
+    func pinned(in turns: [ChatTurn]) -> ThreadWindow {
+        guard !turns.isEmpty else { return ThreadWindow() }
+        return ThreadWindow(first: turns[start(in: turns)].id, reads: reads, hasOpened: hasOpened && turns.contains { $0.id == first })
+    }
 
-    func earlier(in turns: [ChatTurn], keeping place: UnitPoint) -> ThreadWindow {
+    func opened() -> ThreadWindow { ThreadWindow(first: first, reads: reads, hasOpened: true) }
+
+    func earlier(in turns: [ChatTurn]) -> ThreadWindow {
         guard !turns.isEmpty else { return self }
-        let start = start(in: turns)
-        return ThreadWindow(first: turns[max(0, start - Self.step)].id, kept: Kept(id: turns[start].id, place: place))
+        return ThreadWindow(first: turns[max(0, start(in: turns) - Self.step)].id, reads: reads + 1, hasOpened: hasOpened)
     }
 
     /// Reaches back to a message the reader asked for.
     func showing(_ id: ChatTurn.ID, in turns: [ChatTurn]) -> ThreadWindow {
         guard let index = turns.firstIndex(where: { $0.id == id }), index < start(in: turns) else { return self }
-        return ThreadWindow(first: turns[index].id)
+        return ThreadWindow(first: turns[index].id, reads: reads, hasOpened: hasOpened)
     }
 }
 
-/// Calls `draw` when the oldest message drawn comes within a screen of being read. `draw` gets the anchor that scrolls
-/// that message back to where it is, once older ones are above it.
+/// Calls `draw` when the oldest message drawn comes within a screen of being read.
 struct DrawsEarlier: ViewModifier {
     let isWatched: Bool
-    let draw: (UnitPoint) -> Void
-    @State private var place = Place()
-
-    /// Not observed, because it changes with every frame of a scroll.
-    @MainActor private final class Place { var anchor: UnitPoint? }
+    let draw: () -> Void
 
     func body(content: Content) -> some View {
-        content.onGeometryChange(for: UnitPoint?.self) { geometry in
-            guard isWatched, let shown = geometry.bounds(of: .scrollView)?.height else { return nil }
-            let top = geometry.frame(in: .scrollView).minY
-            guard top > -shown else { return nil }
-            let room = shown - geometry.size.height
-            return UnitPoint(x: 0, y: top / (abs(room) < 1 ? 1 : room))
-        } action: { anchor in
-            let isWaiting = place.anchor != nil
-            place.anchor = anchor
-            guard anchor != nil, !isWaiting else { return }
-            // A chat that opens is laid out from its top before it scrolls to its end.
-            DispatchQueue.main.async {
-                guard let anchor = place.anchor else { return }
-                place.anchor = nil
-                draw(anchor)
-            }
+        content.onGeometryChange(for: Bool.self) { geometry in
+            guard isWatched, let shown = geometry.bounds(of: .scrollView)?.height else { return false }
+            return geometry.frame(in: .scrollView).minY > -shown
+        } action: { isNear in
+            // Not during layout, which can't change what is drawn.
+            if isNear { DispatchQueue.main.async(execute: draw) }
+        }
+    }
+}
+
+/// Behind the thread. When older messages are drawn above the reader, it scrolls by the height they added, in the same
+/// layout, so nothing on screen moves. Scrolling back to a message instead is a frame late while the reader scrolls.
+struct KeepsPlace: NSViewRepresentable {
+    let drawn: ThreadWindow
+
+    func makeNSView(context: Context) -> Backing { Backing() }
+
+    func updateNSView(_ view: Backing, context: Context) {
+        if view.reads != drawn.reads { view.isWaiting = drawn.reads > 0 }
+        view.reads = drawn.reads
+    }
+
+    final class Backing: NSView {
+        var reads = 0
+        var isWaiting = false
+
+        override func setFrameSize(_ size: NSSize) {
+            let added = size.height - frame.height
+            super.setFrameSize(size)
+            guard isWaiting, added > 0, let scroll = enclosingScrollView else { return }
+            isWaiting = false
+            let clip = scroll.contentView
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + added))
+            scroll.reflectScrolledClipView(clip)
         }
     }
 }

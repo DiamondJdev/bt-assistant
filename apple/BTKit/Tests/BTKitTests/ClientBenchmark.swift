@@ -41,6 +41,9 @@ import Testing
             #expect(shown >= Self.turns)
             try #expect(app.isAtBottom, "the chat didn't open at its newest message")
 
+            try await Task.sleep(for: .milliseconds(250))  // then it's ready to draw older messages
+            try await app.settle()
+            try #expect(app.isAtBottom, "it left its newest message")
             // Fast for reading: 120 points a frame is 7,200 a second. The messages come into view for the first time.
             try await record("scroll up in it, per frame", per: 60) { try await app.scroll(by: -120, frames: 60) }
             try await record("jump through it, ten messages a step", per: 20) { try await app.jumpThrough(steps: 20) }
