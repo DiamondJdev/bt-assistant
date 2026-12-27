@@ -64,6 +64,12 @@ struct FocusTimerTests {
         #expect(store.focusedTodaySeconds == 100)
     }
 
+    @Test func aLongBreakSaysHowLongItIs() {
+        pomodoro.start(.longBreak)
+        store.tick()
+        #expect(FocusSummary(store).sessionLabel == "Break · 15 min")
+    }
+
     @Test func menuBarPauseShowsOnTheFocusScreen() {
         store.toggleFocusPause()
         pomodoro.pause()

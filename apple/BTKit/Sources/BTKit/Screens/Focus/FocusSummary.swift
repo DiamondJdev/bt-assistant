@@ -61,7 +61,7 @@ struct FocusSummary {
     // MARK: Ring
 
     var sessionLabel: String {
-        isBreak ? "Break · \(ActiveFocusSession.breakLength / 60) min" : "Session \(session.number) of \(session.plannedCount)"
+        isBreak ? "Break · \(session.plannedSeconds / 60) min" : "Session \(session.number) of \(session.plannedCount)"
     }
 
     var taskLabel: String { isBreak ? "Stand up, water, no phone" : session.taskTitle }

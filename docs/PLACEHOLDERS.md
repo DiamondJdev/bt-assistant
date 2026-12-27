@@ -77,7 +77,6 @@ Each item below says what still runs on fixed data and what has to change to mak
 ### Focus
 
 - The daily goal is a fixed two hours in `AppStore.focusGoalSeconds`. Add it to `SavedPlans` with a control on Focus to change it.
-- The break label reads `ActiveFocusSession.breakLength` (5 min), not the Pomodoro durations. `syncFocus` should copy the real break length into the session.
 - Now Playing shows a sample track labeled "Sample" when Apple Music isn't available. Spotify or other players need their own `NowPlayingSource`.
 - Nothing on Focus changes the Pomodoro lengths or opens Music. `PomodoroModule.durations` and `NowPlayingSource.openMusic()` still work and need controls.
 - The BT note (`FocusSummary.btNote`) is fixed copy. It says BT will fade the music at the break, but the app stops the player instead. "Leave by" is always 10 minutes before the next event (`FocusSummary.leadMinutes`), whatever the location.
