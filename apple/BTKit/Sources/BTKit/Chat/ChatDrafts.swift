@@ -83,6 +83,11 @@ extension ChatModel {
         }
         // Not into an edit made since: it goes under that, with the draft.
         let back = ChatDraft(text: text, files: files)
+        if !isShown, let chats = draftBeforeVisit {
+            // The box is Inbox's, and closing it puts this one back.
+            draftBeforeVisit = back.joined(with: chats)
+            return saveDraft()
+        }
         if editing == nil { currentDraft = back.joined(with: currentDraft) } else { draftBeforeEdit = back.joined(with: draftBeforeEdit) }
     }
 
@@ -92,6 +97,7 @@ extension ChatModel {
         let new = Dictionary(uniqueKeysWithValues: zip(missing.map(\.id), files.renew(missing)))
         draftFiles = draftFiles.map { new[$0.id] ?? $0 }
         draftBeforeEdit.files = draftBeforeEdit.files.map { new[$0.id] ?? $0 }
+        if let chats = draftBeforeVisit { draftBeforeVisit?.files = chats.files.map { new[$0.id] ?? $0 } }
         uploadDraftFiles()
     }
 
