@@ -27,7 +27,7 @@ async def main(key: str) -> int:
 	if key == "switch":
 		from codex_live import serving
 
-		async with serving():
+		async with serving(claude=True):
 			return await switch()
 	if key != "codex":
 		return await smoke(key, PROMPT)
@@ -86,8 +86,8 @@ async def switch() -> int:
 	sizes: list[int] = []
 	measure = turns._handoff
 
-	async def measured(store, session_id, key):
-		preamble = await measure(store, session_id, key)
+	async def measured(*args):
+		preamble = await measure(*args)
 		sizes.append(len(preamble.encode()) if preamble else 0)
 		return preamble
 
@@ -105,6 +105,8 @@ async def switch() -> int:
 				return 1
 			print(f"asked={provider} answered={result.compute} preamble_bytes={sizes[-1]} "
 				f"elapsed={time.monotonic() - started:.1f}s")
+			if result.compute != provider:  # it fell back, so this didn't test the provider
+				return 1
 	finally:
 		await SESSIONS.close_all()
 	return 0
