@@ -271,7 +271,7 @@ def _steps(conn: sqlite3.Connection, job_id: str) -> tuple[dict[str, Any], ...]:
 	became = dict(_own(conn, job_id))
 
 	def shown(name: str, worked: bool | None, action: str | None) -> dict[str, Any]:
-		match became.get(action) if action else None:
+		match became.get(action, "uncertain") if action else None:
 			case None:
 				return {"kind": "tool", "name": name, "worked": worked}
 			case "declined":

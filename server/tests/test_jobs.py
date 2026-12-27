@@ -664,6 +664,23 @@ def test_a_cancelled_job_lists_a_change_nobody_can_confirm(path, ledger):
 	restarted()
 
 
+@sync
+async def test_a_change_whose_record_is_gone_is_not_called_done(path, ledger):
+	async with Rig(path, ledger) as rig:
+		script(rig, calls(rig, LEDGER), reply('Done.'))
+		sid = rig.chat('Hi')
+		job = rig.delegate(sid)
+		await rig.reaches(job, 'paused')
+		with rig.store.conversation(sid):  # the result waits for this to end
+			rig.decide('decline', rig.actions('proposed')[0].id)
+			await rig.reaches(job, 'completed')
+			with rig.store.transaction() as conn:
+				conn.execute('DELETE FROM actions WHERE job_id = ?', (job,))
+		rig.runner.kick()
+		await rig.until(lambda: rig.job(job)['result_turn_id'])
+		assert steps(rig, job) == [('unconfirmed', 'ledger', None)]
+
+
 def test_a_job_from_before_steps_still_finishes(path, ledger):
 	rig = Rig(path, ledger)
 	job = rig.delegate(rig.chat('Hi'))
