@@ -29,9 +29,9 @@ import Testing
     }
 
     @Test func readingBackDrawsAFewMore() {
-        let all = turns(0..<30)
+        let all = turns(0..<(ThreadWindow.opening + ThreadWindow.step + 4))
         let once = ThreadWindow().earlier(in: all)
-        #expect(once.start(in: all) == 10 - ThreadWindow.step && once.reads == 1)
+        #expect(once.start(in: all) == 4 && once.reads == 1)
         let twice = once.earlier(in: all)
         #expect(twice.start(in: all) == 0 && twice.reads == 2)
         #expect(ThreadWindow().earlier(in: []) == ThreadWindow())
