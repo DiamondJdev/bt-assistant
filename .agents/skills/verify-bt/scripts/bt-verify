@@ -1,0 +1,427 @@
+#!/usr/bin/env python3
+"""Run, drive and profile an isolated copy of BT Dev and its test server for this checkout. See ../SKILL.md."""
+
+import argparse
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.dont_write_bytecode = True
+from dev import DevError, Developer  # noqa: E402
+
+DEV = Developer(ROOT)
+CHECKOUT = DEV.cache.name.rsplit("-", 1)[1]
+RUN = Path(f"/private/tmp/bt-verify-{os.getuid()}-{CHECKOUT}")
+STATE, EVIDENCE, RECORD, SIGNED_OUT_HOME = RUN / "state", RUN / "evidence", RUN / "run.json", RUN / "home"
+# A copy with its own bundle ID, because macOS keeps preferences by bundle ID. RuntimeProfile.swift gives it its own data too.
+BUNDLE_ID = f"com.diamondjdev.bt.dev.verify-{CHECKOUT}"
+# Unique, because xctrace finds an app by its program's name: with BT Dev's name it opened the owner's.
+PROGRAM = f"BT Verify {CHECKOUT[:8]}"
+APP = RUN / f"{PROGRAM}.app"
+SERVER = str(ROOT / "server/.venv/bin/bt-dev")
+EXECUTABLE = APP / "Contents/MacOS" / PROGRAM
+API_KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
+
+
+class Stop(Exception):
+    pass
+
+
+def output(*command):
+    result = subprocess.run(command, capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def record():
+    if not RECORD.is_file():
+        raise Stop("nothing is up for this checkout; run `bt-verify up`")
+    return json.loads(RECORD.read_text())
+
+
+def save(**changes):
+    current = json.loads(RECORD.read_text()) if RECORD.is_file() else {}
+    RECORD.write_text(json.dumps(current | changes, indent=2))
+    RECORD.chmod(0o600)  # it holds the run's /mcp token
+
+
+def app_home():
+    return SIGNED_OUT_HOME if record()["signed_out"] else Path.home()
+
+
+def app_data():
+    return app_home() / "Library/Application Support" / f"BT Verify {CHECKOUT}"
+
+
+def command_of(pid):
+    return output("ps", "-ww", "-o", "command=", "-p", str(pid)) if pid else ""
+
+
+def app_pids():
+    rows = (line.strip().partition(" ") for line in output("ps", "-axww", "-o", "pid=,command=").splitlines())
+    return {int(pid) for pid, _, command in rows if command.strip().startswith(str(EXECUTABLE))}
+
+
+def app_pid():
+    record()
+    pid = next(iter(app_pids()), None)
+    if pid is None:
+        raise Stop("the app isn't running; `bt-verify restart` opens it again, `bt-verify logs` may say why it quit")
+    return pid
+
+
+def server_running(pid):
+    return SERVER in command_of(pid)  # a PID can be reused
+
+
+def until(check, seconds, what):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if value := check():
+            return value
+        time.sleep(0.2)
+    raise Stop(f"{what} after {seconds} s")
+
+
+def get(path, timeout=20):
+    url = f"http://127.0.0.1:{record()['port']}{path}"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        return json.load(error)
+    except OSError:
+        return None
+
+
+def driver():
+    source = HERE / "btui.swift"
+    binary = RUN / "btui"
+    if not binary.is_file() or binary.stat().st_mtime < source.stat().st_mtime:
+        # Only a file called main.swift may have top-level code beside @MainActor types.
+        folder = RUN / "btui-build"
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.copy(source, folder / "main.swift")
+        built = subprocess.run(["swiftc", "-O", str(folder / "main.swift"), "-o", str(binary)], capture_output=True, text=True)
+        if built.returncode:
+            raise Stop(f"btui.swift did not compile:\n{built.stderr}")
+    return str(binary)
+
+
+def start_server():
+    if not Path(SERVER).is_file():
+        raise Stop("server/.venv is missing: cd server && uv sync --python 3.14")
+    DEV.unhide_pth_files()
+    run = record()
+    env = {name: value for name, value in os.environ.items() if not name.startswith("BT_") and name not in API_KEYS}
+    env |= {
+        "BT_PORT": str(run["port"]), "BT_DB_PATH": str(STATE / "bt.sqlite3"), "BT_MEMORY_DIR": str(STATE / "memory"),
+        "BT_CLAUDE_CWD": str(STATE / "claude-home"), "BT_SKILLS_DIR": str(STATE / "skills"),
+        "BT_MCP_TOKEN": run["token"], "BT_DEVUI": "1",
+    }
+    with open(RUN / "server.log", "a") as log:
+        server = subprocess.Popen(
+            [SERVER], cwd=ROOT / "server", env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+        )
+    save(server=server.pid, served=time.time())
+    until(lambda: server.poll() is not None or get("/health"), 30, f"no answer from the server; see {RUN / 'server.log'}")
+    if server.poll() is not None:
+        raise Stop(f"the server quit; see {RUN / 'server.log'}")
+
+
+def copy_app(mode):
+    built = DEV.app_path(mode)
+    if not built.is_dir():
+        raise Stop(f"no {mode} build in this checkout; add --build, or run make build MODE={mode}")
+    if APP.is_dir():
+        shutil.rmtree(APP)
+    subprocess.run(["cp", "-Rc", str(built), str(APP)], check=True)
+    (APP / "Contents/MacOS/BT Dev").rename(EXECUTABLE)
+    for key, value in (("CFBundleIdentifier", BUNDLE_ID), ("CFBundleExecutable", PROGRAM), ("CFBundleName", "BT Verify"), ("CFBundleDisplayName", "BT Verify")):
+        subprocess.run(["plutil", "-replace", key, "-string", value, str(APP / "Contents/Info.plist")], check=True)
+    # The runtime inside keeps its own signature.
+    signed = subprocess.run(
+        ["codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements,flags", str(APP)], capture_output=True, text=True,
+    )
+    if signed.returncode:
+        raise Stop(f"could not sign the copy: {signed.stderr}")
+    save(copied=time.time())
+
+
+def launch_options(run):
+    """The environment and arguments every launch needs. Arguments override saved settings without writing them."""
+    env = ["--env", f"CFFIXED_USER_HOME={SIGNED_OUT_HOME}"] if run["signed_out"] else []
+    return env, ["-serverAddress", f"http://127.0.0.1:{run['port']}", *(["-BTNow", run["now"]] if run["now"] else [])]
+
+
+def start_app():
+    run = record()
+    copy_app(run["mode"])
+    env, arguments = launch_options(run)
+    subprocess.run(["open", "-n", "-F", *([] if run["front"] else ["-g"]), str(APP), *env, "--args", *arguments], check=True)
+    pid = until(lambda: next(iter(app_pids()), None), 15, "BT Dev did not start")
+    until(lambda: output(driver(), str(pid), "tree", "Home"), 20, "BT Dev opened no window")
+
+
+def stop_app():
+    if pids := app_pids():
+        for pid in pids:
+            if (RUN / "btui").is_file():
+                subprocess.run([str(RUN / "btui"), str(pid), "quit"], check=False)
+        try:
+            until(lambda: not app_pids(), 10, "BT Dev is still running")
+        except Stop:
+            for pid in app_pids():
+                os.kill(pid, signal.SIGTERM)
+            until(lambda: not app_pids(), 10, "BT Dev ignored SIGTERM")
+
+
+def stop_server():
+    pid = record().get("server")
+    if server_running(pid):
+        os.kill(pid, signal.SIGTERM)
+        until(lambda: not server_running(pid), 20, f"the server (PID {pid}) is still stopping")
+    save(server=None)
+
+
+def up(args):
+    if app_pids() or RECORD.is_file() and server_running(record().get("server")):
+        raise Stop("this checkout already has a run; use it, or `bt-verify down` first")
+    if args.build:
+        DEV.companion()
+        DEV.build(args.mode)
+    for folder in (STATE / "memory", STATE / "claude-home", EVIDENCE):
+        folder.mkdir(parents=True, exist_ok=True)
+    RUN.chmod(0o700)
+    allowed = subprocess.run([driver(), "0", "access"], capture_output=True, text=True)
+    if allowed.returncode:
+        raise Stop(allowed.stderr.strip())
+    if args.signed_out:
+        SIGNED_OUT_HOME.mkdir(exist_ok=True)
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    save(mode=args.mode, port=port, now=args.now, front=args.front, signed_out=args.signed_out, token=secrets.token_urlsafe(32), server=None)
+    try:
+        start_server()
+        start_app()
+    except BaseException:  # Ctrl-C too
+        try:
+            stop_app()
+        finally:
+            stop_server()
+        raise
+    doctor(args)
+
+
+def restart(args):
+    record()
+    if args.what in ("app", "both"):
+        stop_app()
+    if args.what in ("server", "both"):
+        stop_server()
+        start_server()
+    if args.what in ("app", "both"):
+        start_app()
+    doctor(args)
+
+
+def edited_since(when, *folders):
+    changed = output("git", "-C", str(ROOT), "ls-files", "-mo", "--exclude-standard", *folders).splitlines()
+    return [name for name in changed if (ROOT / name).is_file() and (ROOT / name).stat().st_mtime > when]
+
+
+def doctor(_):
+    run, problems = record(), []
+
+    def check(name, good, detail):
+        print(f"{'ok  ' if good else 'FAIL'} {name}: {detail}")
+        if not good:
+            problems.append(name)
+
+    access = subprocess.run([driver(), "0", "access"], capture_output=True, text=True)
+    check("macOS access", access.returncode == 0, access.stderr.strip() or "Accessibility and Screen Recording")
+    try:
+        pid = app_pid()
+        check("app", True, f"PID {pid}, {run['mode']}")
+        tree = subprocess.run([driver(), str(pid), "tree"], capture_output=True, text=True)
+        check("accessibility", tree.returncode == 0, tree.stderr.strip() or f"{len(tree.stdout.splitlines())} elements in the window")
+    except Stop as error:
+        check("app", False, str(error))
+    built = output("/usr/libexec/PlistBuddy", "-c", "Print :BTBuildSHA", str(APP / "Contents/Info.plist"))
+    head = output("git", "-C", str(ROOT), "rev-parse", "HEAD")
+    check("build", built == head, f"{built[:12]}, HEAD {head[:12]}")
+    build = DEV.app_path(run["mode"]) / "Contents/_CodeSignature/CodeResources"
+    built = build.stat().st_mtime if build.is_file() else 0
+    newer = [*edited_since(built, "apple", "server/bt", "server/companion"),
+             *edited_since(run.get("served", 0), "server/bt")]
+    detail = f"rebuild and restart both, for {', '.join(dict.fromkeys(newer))}" if newer else "all in the build and the server"
+    check("edits", not newer, detail)
+    current = run.get("copied", 0) >= built > 0
+    check("copy", current, "of the latest build" if current else "of an older build; run `bt-verify restart`")
+    owner = output("lsof", "-nP", "-t", f"-iTCP:{run['port']}", "-sTCP:LISTEN")
+    check("port", owner == str(run.get("server")), f"{run['port']} held by PID {owner or 'nobody'}")
+    ready = get("/ready") or {}
+    providers = ", ".join(f"{p['key']} {p['status']}" for p in ready.get("providers", []))
+    check("server", ready.get("status") == "ready", providers or "no answer")
+    if problems:
+        raise Stop(f"not ready: {', '.join(problems)}")
+
+
+def ui(args):
+    raise SystemExit(subprocess.run([driver(), str(app_pid()), *args.words]).returncode)
+
+
+def trace(args):
+    name = re.sub(r"\W+", "-", args.template.lower()).strip("-")
+    target = EVIDENCE / f"{time.strftime('%H%M%S')}-{name}.trace"
+    run = record()
+    command = ["xctrace", "record", "--template", args.template, "--instrument", "os_signpost", "--time-limit", f"{args.seconds}s", "--output", str(target), "--no-prompt"]
+    if args.launch:
+        stop_app()
+        env, arguments = launch_options(run)
+        command += [*env, "--launch", "--", str(EXECUTABLE), *arguments]
+    else:
+        command += ["--attach", str(app_pid())]
+    print(f"recording {args.seconds} s; {'the app is starting' if args.launch else 'drive the app now'}", flush=True)
+    recorded = subprocess.run(command)
+    if args.launch:
+        opened = output("xctrace", "export", "--input", str(target), "--toc")
+        for pid in app_pids():  # xctrace may leave the app it launched
+            os.kill(pid, signal.SIGTERM)
+        until(lambda: not app_pids(), 10, "the traced app is still running")
+        start_app()
+        if target.exists() and f'path="{APP}' not in opened.replace("/private/tmp", "/tmp").replace("/tmp", "/private/tmp"):
+            raise Stop(f"xctrace opened another app; find it with `pgrep -fl 127.0.0.1:{run['port']}` and stop it. Don't use {target}")
+    if not target.exists():
+        raise Stop(f"no trace was saved (xctrace exit code {recorded.returncode})")
+    subprocess.run([sys.executable, "-B", str(HERE / "trace-report"), str(target)], check=True)
+
+
+def logs(args):
+    run = record()
+    print("== app", flush=True)
+    subprocess.run([
+        "/usr/bin/log", "show", "--last", args.last, "--info", "--debug", "--style", "compact", "--predicate",
+        f'processID == {next(iter(app_pids()), 0)} AND (subsystem BEGINSWITH "BT" OR subsystem == "com.diamondjdev.bt")',
+    ])
+    print(f"== server ({RUN / 'server.log'})", flush=True)
+    subprocess.run(["tail", "-n", "40", str(RUN / "server.log")])
+
+
+def seed(args):
+    if args.what == "coding":
+        inbox = app_data() / "inbox"
+        now = time.time()
+        beats = [
+            {"ts": now - minute * 60, "editor": "verify", "project": args.text or "verify-project", "language": "swift"}
+            for minute in range(60)
+        ]
+        draft = inbox / "verify.tmp"
+        draft.write_text("".join(json.dumps(beat) + "\n" for beat in beats))
+        draft.rename(inbox / "verify.jsonl")  # as the editor extension's file appears
+        print(f"dropped {len(beats)} heartbeats for {beats[0]['project']} in {inbox}")
+        return
+    run = record()
+    call = {
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "memory_write", "arguments": {
+            "name": "verify-pitch", "description": args.text or "A verification pitch.", "body": args.text or "Safe to accept or decline.",
+        }},
+    }
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{run['port']}/mcp", json.dumps(call).encode(),
+        {"Authorization": f"Bearer {run['token']}", "Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        print(response.read().decode())
+
+
+def info(args):
+    run = record()
+    values = {
+        "pid": app_pid() if args.name in (None, "pid") else None, "url": f"http://127.0.0.1:{run['port']}", "db": STATE / "bt.sqlite3",
+        "data": app_data(), "evidence": EVIDENCE, "server-log": RUN / "server.log",
+    }
+    print(values[args.name] if args.name else "\n".join(f"{name}: {value}" for name, value in values.items()))
+
+
+def down(args):
+    run = record()
+    stop_app()
+    stop_server()
+    left = [line for line in output("ps", "-axww", "-o", "pid=,command=").splitlines() if line.strip().partition(" ")[2].strip().startswith(str(RUN))]
+    if left:
+        raise Stop("still running, so its data was kept:\n" + "\n".join(left))
+    if not args.keep:
+        # A kept run may have used the other home, so always clear the real one. SIGNED_OUT_HOME goes whole.
+        library = Path.home() / "Library"
+        data = library / "Application Support" / f"BT Verify {CHECKOUT}"
+        temporary = Path(tempfile.gettempdir()) / f"bt-temporary-mac-dev-{CHECKOUT}"
+        ours = [data, temporary, library / "Caches" / BUNDLE_ID, library / "HTTPStorages" / BUNDLE_ID, SIGNED_OUT_HOME, STATE, APP]
+        # The Claude CLI files its transcripts and logs under the folder it ran in, with every symbol as a dash.
+        for folder in (data, STATE):
+            name = re.sub(r"[^A-Za-z0-9]", "-", str(folder))
+            for kept in (Path.home() / ".claude/projects", library / "Caches/claude-cli-nodejs"):
+                ours += [kept / name, *kept.glob(f"{name}-*")]
+        for folder in ours:
+            shutil.rmtree(folder, ignore_errors=not folder.exists())
+        subprocess.run(["defaults", "delete", BUNDLE_ID], capture_output=True)
+        (Path.home() / f"Library/Preferences/{BUNDLE_ID}.plist").unlink(missing_ok=True)
+        RECORD.unlink()
+    print(f"stopped. Evidence: {EVIDENCE}")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="bt-verify", description=__doc__)
+    commands = parser.add_subparsers(required=True)
+
+    def add(name, run, text):
+        command = commands.add_parser(name, help=text)
+        command.set_defaults(run=run)
+        return command
+
+    command = add("up", up, "start a server and BT Dev with their own data")
+    command.add_argument("--build", action="store_true", help="package the runtime and build first")
+    command.add_argument("--mode", choices=["debug", "profile"], default="debug")
+    command.add_argument("--now", help="ISO 8601 time Home should show")
+    command.add_argument("--front", action="store_true", help="open in front of the owner's apps")
+    command.add_argument("--signed-out", action="store_true", help="give the app an empty home, where no provider is signed in")
+    add("doctor", doctor, "check that this run is worth driving")
+    add("restart", restart, "quit and reopen, keeping the data").add_argument("what", nargs="?", choices=["app", "server", "both"], default="app")
+    add("ui", ui, "drive the app; see SKILL.md").add_argument("words", nargs=argparse.REMAINDER)
+    command = add("trace", trace, "record an Instruments trace and summarize it")
+    command.add_argument("template")
+    command.add_argument("--seconds", type=int, default=10)
+    command.add_argument("--launch", action="store_true", help="restart the app and record from its first instruction")
+    command = add("logs", logs, "recent app and server logs")
+    command.add_argument("--last", default="5m")
+    command = add("seed", seed, "add an Inbox pitch or coding activity the way outside tools do")
+    command.add_argument("what", choices=["pitch", "coding"])
+    command.add_argument("text", nargs="?")
+    add("info", info, "PID, URL and paths").add_argument("name", nargs="?", choices=["pid", "url", "db", "data", "evidence", "server-log"])
+    add("down", down, "stop everything and delete the data, keeping evidence").add_argument("--keep", action="store_true", help="keep the data")
+    args = parser.parse_args()
+    try:
+        args.run(args)
+    except (Stop, DevError, subprocess.CalledProcessError) as error:
+        print(f"bt-verify: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

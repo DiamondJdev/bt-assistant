@@ -71,6 +71,10 @@ The BT Dev menu bar shows a local glance and links to Inbox, Calendar and Settin
 
 Settings can use `LoginLaunch().start(register: false)` to read the current state, `start(register: true)` on explicit enable and `stop()` on disable. The app's Dock and menu entry points share `LoginWindowLaunch.openMainWindow()`.
 
+### Verification copies
+
+`.agents/skills/verify-bt/scripts/bt-verify up` runs a copy of this checkout's BT Dev beside your own, for agents to test with. The copy is called BT Verify. Its bundle ID is `com.diamondjdev.bt.dev.verify-<checkout>`, which gives it its own preferences and data folder (`RuntimeProfile.swift`), and it uses its own server on a free port. `bt-verify down` stops both and deletes their data. The [skill](../.agents/skills/verify-bt/SKILL.md) has the commands.
+
 ## Companion runtime
 
 BT Dev runs Claude and Codex turns through its own copy of BT's Python code, without this repository or an installed Python. `make companion` builds that copy: a pinned arm64 CPython 3.14, the packages locked in `server/companion/uv.lock`, and `server/bt`. It leaves out the voice and local-model packages.

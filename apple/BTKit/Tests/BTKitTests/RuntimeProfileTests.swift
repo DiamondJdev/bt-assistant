@@ -37,6 +37,27 @@ private let prodID = "com.diamondjdev.bt"
         #expect(dev.inboxDirectory?.path.hasPrefix(dev.root.path + "/") == true)
     }
 
+    /// `bt-verify` runs a renamed copy of BT Dev, which must never open the owner's data or BT Dev's.
+    @Test func aVerificationCopyKeepsItsOwnData() throws {
+        let dev = try RuntimeProfile.resolve(bundleID: devID, support: support)
+        let copy = try RuntimeProfile.resolve(bundleID: devID + ".verify-1a2b", support: support)
+        let other = try RuntimeProfile.resolve(bundleID: devID + ".verify-3c4d", support: support)
+        #expect(copy.isDev)
+        #expect(Set([dev.root, copy.root, other.root]).count == 3)
+        // Temporary chats keep their folder under this name, and each launch clears it.
+        #expect(Set([dev.id, copy.id, other.id]).count == 3)
+        #expect(!copy.root.path.hasPrefix(dev.root.path + "/"))
+        #expect(copy.storeURL?.path.hasPrefix(copy.root.path + "/") == true)
+        #expect(throws: RuntimeProfile.WrongBuild.self) { try copy.checked(buildMode: "release") }
+        #expect(RuntimeProfile.isDevBundle(devID) && RuntimeProfile.isDevBundle(devID + ".verify-1a2b"))
+        #expect(!RuntimeProfile.isDevBundle(prodID))
+        for id in [devID + ".verify-", devID + ".verify-../x", devID + ".other"] {
+            #expect(throws: RuntimeProfile.UnknownBundle.self, "\(id)") {
+                try RuntimeProfile.resolve(bundleID: id, support: support)
+            }
+        }
+    }
+
     /// A diagnostic build under the production ID would open production data.
     @Test func buildModeMustMatchTheIdentity() throws {
         for mode in ["debug", "profile"] {
