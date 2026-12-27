@@ -257,11 +257,11 @@ def _own(conn: sqlite3.Connection, job_id: str) -> Sequence[tuple[str, str]]:
 
 
 def _step(conn: sqlite3.Connection, job: Job, tool: str, action_id: str | None = None) -> int:
-	at = conn.execute("SELECT json_array_length(step_log) FROM jobs WHERE id = ?", (job.id,)).fetchone()[0]
-	conn.execute(
-		"UPDATE jobs SET steps = steps + 1, last_tool = ?, step_log = json_insert(step_log, '$[#]', json(?)) WHERE id = ?",
+	[at] = conn.execute(
+		"""UPDATE jobs SET steps = steps + 1, last_tool = ?, step_log = json_insert(step_log, '$[#]', json(?)) WHERE id = ?
+			RETURNING json_array_length(step_log) - 1""",
 		(tool, json.dumps({"name": tool, "worked": None, "action": action_id}), job.id),
-	)
+	).fetchone()
 	_write(conn, job)
 	return at
 
