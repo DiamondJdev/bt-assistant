@@ -191,7 +191,7 @@ private struct HomeChatBox: View {
             : [BTLive.providerName(provider), peek?.count].compactMap { $0 }.joined(separator: " · ")
         HomeBox(
             number: age.number, unit: age.unit, title: chat.label.isEmpty ? "Untitled" : chat.label, titleLines: 2,
-            spoken: [said, meta].compactMap { $0 }.joined(separator: ", "), action: action
+            spoken: [said, meta, model?.renameProblem].compactMap { $0 }.joined(separator: ", "), action: action, rename: model?.renaming(chat)
         ) {
             VStack(alignment: .leading, spacing: 0) {
                 HomeLine()
@@ -204,6 +204,9 @@ private struct HomeChatBox: View {
                     .help(said)
                 }
                 HomeMeta(text: meta).padding(.top, 8)
+                if let problem = model?.renameProblem {
+                    Text(problem).home(13).lineLimit(3).foregroundStyle(.mac11(.warn)).padding(.top, 8)
+                }
             }
         }
         .task(id: "\(chat.id) \(chat.updatedAt)") {

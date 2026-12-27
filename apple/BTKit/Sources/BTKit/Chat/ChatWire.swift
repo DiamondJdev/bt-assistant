@@ -269,7 +269,7 @@ public enum ClientFrame: Encodable, Equatable, Sendable {
 
 public struct ChatSessionSummary: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
-    public let label: String
+    public var label: String
     public let updatedAt: Double
     /// Nil until the conversation has a stored provider (older servers send neither).
     public var provider: String? = nil

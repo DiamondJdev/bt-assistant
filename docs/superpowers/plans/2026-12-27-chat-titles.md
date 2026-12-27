@@ -1,6 +1,6 @@
 # Chat titles and renaming
 
-**Status:** Approved by the owner on December 27, 2026. The server part is built. The app part waits for several chats at once. This details [step 8](2026-12-24-t3-code-adoption.md#8-chat-titles) of the T3 Code plan.
+**Status:** Approved by the owner on December 27, 2026. Both parts are built. This details [step 8](2026-12-24-t3-code-adoption.md#8-chat-titles) of the T3 Code plan.
 
 **Goal:** A new chat gets a short name a few seconds after its first reply, from one title run. The owner renames a chat by double-clicking its title.
 
@@ -31,7 +31,7 @@ A restart ends the wait for any chat that hasn't had its first reply, so that ch
 - Double-clicking a title in any of those edits it in place. Return or clicking elsewhere saves. Esc or an empty name keeps the old one.
 - In the list, the first click still opens the chat at once. On Home, a single click on the title's words waits 0.35 s, because the first click would otherwise leave the screen.
 - Rename… is also in the right-click menu, for the keyboard and VoiceOver.
-- Renaming needs the server. If it fails, the old name stays and the reason shows above the list.
+- Renaming needs the server. If it fails, the old name stays and the reason shows above the list, or above the message box when the list is hidden. On Home it shows in the box.
 
 ## What the prototypes showed
 
@@ -60,12 +60,12 @@ Not tried: a Codex title through BT itself, because Codex is signed out in test 
 ## Order
 
 1. **Server pull request.** It ships first.
-2. **App pull request.** It waits for [several chats at once](2026-12-24-t3-code-adoption.md#7-several-chats-at-once-and-a-queued-follow-up), which changes the same list row and `ChatModel`.
+2. **App pull request.** It came after [several chats at once](2026-12-24-t3-code-adoption.md#7-several-chats-at-once-and-a-queued-follow-up), which changes the same list row and `ChatModel`.
 
 ## Proof
 
 - [x] Server tests, each failing first: every case in the table, a timeout, a deletion during the run, a repeated rename command and `BT_LOCAL=1`.
 - [x] Provider tests: a title session has no tools, no BT prompt and no saved session, for Claude and Codex.
-- [ ] Swift tests: a title from the feed reaches each place that shows it, and a refused rename keeps the old name.
+- [x] Swift tests: a title from the feed reaches each place that shows it, and a refused rename keeps the old name.
 - [ ] One real title from each provider on Firefly, with its time and the pod's peak memory.
-- [ ] In BT Dev: watch a new chat get its name, double-click to rename it in the list, a search result, the heading and Home, restart, and find it by its new name. Then rename with the server stopped.
+- [x] In BT Dev: watch a new chat get its name, double-click to rename it in the list, a search result, the heading and Home, restart, and find it by its new name. Then rename with the server stopped.

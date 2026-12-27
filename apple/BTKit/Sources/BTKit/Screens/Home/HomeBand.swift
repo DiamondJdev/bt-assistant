@@ -58,13 +58,18 @@ struct HomeBox<Detail: View>: View {
     var spoken = ""
     /// Nil when there is nothing to open yet.
     var action: (() -> Void)?
+    /// For a title the owner can change with a double-click.
+    var rename: ((String) -> Void)?
     @ViewBuilder let detail: Detail
+    @State private var isRenaming = false
     @State private var hovering = false
     @Environment(\.homeScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if let action {
+        if isRenaming {
+            face
+        } else if let action {
             Button(action: action) { face }
                 .buttonStyle(.plain)
                 .onHover { hovering = $0 }
@@ -115,9 +120,24 @@ struct HomeBox<Detail: View>: View {
                 Text(unit).home(24 * scale.x, 600, width: 85).foregroundStyle(.mac11(.muted))
             }
             .fixedSize()
-            Text(title).home(19, 600).lineLimit(titleLines).multilineTextAlignment(.leading).help(title)
-                .fixedSize(horizontal: false, vertical: true)
+            if isRenaming {
+                TitleField(title: title) { name in
+                    isRenaming = false
+                    if let name { rename?(name) }
+                }
+                .home(19, 600)
+            } else if rename != nil {
+                // The words hold a single click back until it can't become a double one. The rest of the box doesn't.
+                words.onTapGesture(count: 2) { (hovering, isRenaming) = (false, true) }.onTapGesture { action?() }
+            } else {
+                words
+            }
         }
+    }
+
+    private var words: some View {
+        Text(title).home(19, 600).lineLimit(titleLines).multilineTextAlignment(.leading).help(title)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var arrow: some View {
