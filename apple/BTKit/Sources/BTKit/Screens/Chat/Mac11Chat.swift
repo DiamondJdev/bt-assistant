@@ -441,7 +441,7 @@ struct ChatMessages: View {
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
                     if reader.isAtEnd { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
-                .onChange(of: chat.turns.first?.id) { drawn = drawn.pinned(in: chat.turns) }
+                .onChange(of: chat.turns.first?.id, initial: true) { drawn = drawn.pinned(in: chat.turns) }
                 .task(id: chat.turns.first?.id) {
                     // Long enough for the scroll above to be on screen.
                     try? await Task.sleep(for: .milliseconds(200))
