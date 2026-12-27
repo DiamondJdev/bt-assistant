@@ -469,7 +469,7 @@ window.addEventListener('pagehide', disconnect);
 window.addEventListener('online', checkServer);
 window.addEventListener('offline', checkServer);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseTalk(); else checkServer(); });
-setInterval(checkServer, READY_POLL_MS);
+setInterval(() => { if (!document.hidden) checkServer(); }, READY_POLL_MS);
 checkServer();
 pollRequests();
 initialize().catch(error => { server = { state: 'bad', text: 'Offline' }; showStatus(); status(error.message); });
