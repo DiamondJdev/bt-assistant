@@ -210,6 +210,7 @@ class DeveloperCommandsTests(unittest.TestCase):
             self.wrapper.test("swift", "CalendarTests/testSave")
         command = self.commands[0][0]
         self.assertEqual(command[:2], ["swift", "test"])
+        self.assertIn("--disable-xctest", command)
         self.assertEqual(command[-2:], ["--filter", "CalendarTests/testSave"])
         self.assertIn(str(self.wrapper.cache / "swift"), command)
 
