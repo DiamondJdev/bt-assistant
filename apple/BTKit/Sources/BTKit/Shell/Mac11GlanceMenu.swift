@@ -96,12 +96,9 @@ public struct Mac11GlanceMenu: View {
             heroText(name)
             openButton("Open Project", target: item.target)
         case let .deadline(event):
-            let date = event.isAllDay ? event.end : event.start
-            let seconds = Int(date.timeIntervalSince(now))
-            let hours = Double(seconds) / 3600
-            if hours < 1 { countdown("\(max(1, Int(ceil(hours * 60))))", unit: "min until due") }
-            else if hours < 24 { countdown("\(Int(ceil(hours)))", unit: "hr until due") }
-            else { countdown("\(Int(ceil(hours / 24)))", unit: "days until due") }
+            // Home's own countdown, so the two never disagree.
+            let left = HomeState.countdown(to: event, now: now)
+            countdown(left.number, unit: "\(left.unit) until due")
             heroText(event.title, detail: event.start.formatted(event.isAllDay ? .dateTime.weekday(.wide) : .dateTime.weekday(.wide).hour().minute()))
             openButton("Open in Calendar", target: item.target)
         }

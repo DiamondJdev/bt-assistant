@@ -93,7 +93,9 @@ struct HomeState {
         return (period == .morning && isToday ? next : due ?? next).map(countdown)
     }
 
-    private func countdown(to event: CalendarEvent) -> Lead {
+    private func countdown(to event: CalendarEvent) -> Lead { Self.countdown(to: event, now: now) }
+
+    static func countdown(to event: CalendarEvent, now: Date) -> Lead {
         let minutes = Int((event.due.timeIntervalSince(now) / 60).rounded(.up))
         let (hours, rest) = (minutes / 60, minutes % 60)
         if hours == 0 { return Lead(event: event, number: "\(minutes)", unit: minutes == 1 ? "minute" : "minutes") }
