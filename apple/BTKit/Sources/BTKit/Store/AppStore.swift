@@ -423,7 +423,7 @@ public final class AppStore {
         loadedWindow = window
         calendarSyncedAt = now
         calendarWasRead = calendarSource?.hasAccess == true
-        if let id = selectedEventID, event(id) == nil { selectedEventID = nil }
+        if let id = selectedEventID, event(id) == nil, !allDayEvents.contains(where: { $0.id == id }) { selectedEventID = nil }
     }
 
     private func loggedFocusEvents(_ pomodoro: PomodoroModule, in window: DateInterval) -> [CalendarEvent] {

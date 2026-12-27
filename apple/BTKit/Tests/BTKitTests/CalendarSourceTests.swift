@@ -74,6 +74,21 @@ struct CalendarSourceTests {
         #expect(store.events.isEmpty)
     }
 
+    @Test func aSelectedAllDayEventStaysSelectedWhenTheCalendarReloads() {
+        var holiday = event("ek:h@1", hour: 0)
+        holiday.isAllDay = true
+        let source = FakeCalendarSource([holiday])
+        let store = makeStore(source)
+        store.selectedEventID = holiday.id
+        source.changeToken += 1
+        store.tick()
+        #expect(store.selectedEventID == holiday.id)
+        source.events = []
+        source.changeToken += 1
+        store.tick()
+        #expect(store.selectedEventID == nil)
+    }
+
     @Test func draftsStayLocalAndSurviveAReload() {
         let source = FakeCalendarSource([])
         let store = makeStore(source)
