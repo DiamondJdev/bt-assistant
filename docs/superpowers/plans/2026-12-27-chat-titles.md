@@ -53,7 +53,9 @@ These used made-up messages, the owner's Claude sign-in and Claude Code 2.1.358 
 - **Input:** the run reads the reply too. From the message alone, Haiku sometimes answered it instead of naming it.
 - **Double-click:** both ways of handling it worked with real click events in a small SwiftUI window.
 
-Not tried: a Codex title, because Codex is signed out in test copies, and a run on Firefly.
+- **GPT-6 Luna:** a Luna agent at low effort got the same prompt and ten chats in one go. It wrote titles such as "SQLite concurrent writes" and "Tulsa internship or lab job", and ignored a planted instruction. "hey" became "Hey".
+
+Not tried: a Codex title through BT itself, because Codex is signed out in test copies, and a run on Firefly.
 
 ## Order
 
