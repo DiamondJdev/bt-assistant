@@ -63,7 +63,7 @@ async def _provider(key: str) -> AsyncIterator[Provider]:
 	# The shared app-server can run commands, and those could read BT's whole database.
 	server = AppServer(partial(default_argv, locked=True), locked=True)
 	try:
-		yield CodexProvider(server)
+		yield CodexProvider(server, server)
 	finally:
 		await server.close()
 

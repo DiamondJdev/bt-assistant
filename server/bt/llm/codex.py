@@ -442,7 +442,7 @@ class CodexProvider:
 		self.controls = Controls()  # the app-server doesn't list what it supports
 		self.observed = Observed(self._read_limits)
 		self.sign_ins = 0
-		for server in (app_server, files_server):
+		for server in {app_server, files_server}:  # a job has one for both
 			server.on_global("account/rateLimits/updated", self._merge_limits)
 		# A sign-in or sign-out changes what the status check would say.
 		app_server.on_global("account/updated", self._account_updated)

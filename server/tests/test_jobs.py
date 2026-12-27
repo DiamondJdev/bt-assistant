@@ -20,7 +20,7 @@ from bt.llm import turns
 from bt.llm.claude import ask_owner
 from bt.llm.claude_tools import bt_mcp_server
 from bt.llm.codex import CodexSession
-from bt.llm.codex_rpc import APP_SERVER, default_argv
+from bt.llm.codex_rpc import APP_SERVER, FILES_SERVER, default_argv
 from bt.llm.provider import Conversation, Failure, TextDelta, TurnEnd, TurnIO
 from bt.llm.status import ProviderStatus
 from bt.llm.tokens import TOKENS, Caller
@@ -970,6 +970,8 @@ def test_codex_runs_a_job_in_an_app_server_of_its_own(path, ledger, monkeypatch,
 	log = use_fixture(monkeypatch, tmp_path, 'text')
 	monkeypatch.setattr(config, '_config', replace(config.get_config(), codex_bin=FAKE_CODEX, codex_home=str(tmp_path / 'home'), codex_cwd=str(tmp_path / 'cwd')))
 
+	hooks = [len(fns) for server in (APP_SERVER, FILES_SERVER) for fns in server._globals.values()]
+
 	@sync
 	async def go():
 		rig = Rig(path, ledger, ready=('codex',))
@@ -980,5 +982,7 @@ def test_codex_runs_a_job_in_an_app_server_of_its_own(path, ledger, monkeypatch,
 			assert rig.job(job)['outcome']
 			assert not APP_SERVER._running()
 	go()
+	# Nothing of the attempt stays behind on the servers that outlive it.
+	assert [len(fns) for server in (APP_SERVER, FILES_SERVER) for fns in server._globals.values()] == hooks
 	[started] = sent(log, 'turn/start')
 	assert 'Say hello' in started['params']['input'][0]['text']
