@@ -10,6 +10,10 @@ struct CalendarReadOnly: LocalizedError {
     var errorDescription: String? { "BT Dev can read your calendar but not change it." }
 }
 
+struct CalendarEventGone: LocalizedError {
+    var errorDescription: String? { "this event isn't in Calendar any more" }
+}
+
 /// The only type that touches `EKEventStore`. Other modules read events through
 /// `events(from:to:)` and `nextEvent(after:)` and observe `changeToken`.
 @MainActor

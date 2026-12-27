@@ -104,6 +104,31 @@ struct CalendarSourceTests {
         #expect(store.calendarStatus == "Calendar couldn’t save: read-only")
     }
 
+    @Test(arguments: ["update", "add", "delete"])
+    func aWriteThatWorksClearsTheLastFailure(write: String) {
+        let source = FakeCalendarSource([event("ek:a@1", hour: 9)])
+        let store = makeStore(source)
+        source.failSaves = true
+        store.updateEvent(store.events[0])
+        #expect(store.calendarError != nil)
+        source.failSaves = false
+        switch write {
+        case "update": store.updateEvent(store.events[0])
+        case "add": store.addEvent(event("new", hour: 15))
+        default: store.deleteEvent("ek:a@1")
+        }
+        #expect(store.calendarError == nil)
+    }
+
+    /// Neither may reach a real calendar, so this store has no access.
+    @Test func anEditOfAnEventThatIsGoneMakesNoCopy() {
+        let store = CalendarStore(readOnly: true, authorization: { .denied })
+        #expect(throws: CalendarEventGone.self) { try store.update(event("ek:gone@1", hour: 9)) }
+        // Undo puts a deleted event back this way, and BT's own events may be new to Calendar.
+        #expect(throws: ToolError.self) { try store.save(event("ek:gone@1", hour: 9)) }
+        #expect(throws: ToolError.self) { try store.update(event("draft-1", hour: 9)) }
+    }
+
     @Test func noAccessSaysSo() {
         let source = FakeCalendarSource([])
         source.hasAccess = false

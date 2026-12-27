@@ -58,7 +58,7 @@ public final class AppStore {
     public let inbox: InboxModel?
     /// EventKit. Without one, `events` are sample data kept in memory.
     public let calendarSource: (any CalendarSource)?
-    /// The last calendar write that failed, until the next successful reload.
+    /// The last calendar write that failed, until one works or Calendar changes.
     public private(set) var calendarError: String?
     public private(set) var calendarSyncedAt: Date?
     /// False until events were read with access on. EventKit returns none, not an error, while it's off.
@@ -359,14 +359,14 @@ public final class AppStore {
 
     @discardableResult
     public func addEvent(_ event: CalendarEvent) -> CalendarEvent? {
-        guard let saved = written(event) else { return nil }
+        guard let saved = written(event, isNew: true) else { return nil }
         events.append(saved)
         return saved
     }
 
     @discardableResult
     public func updateEvent(_ event: CalendarEvent) -> CalendarEvent? {
-        guard let i = events.firstIndex(where: { $0.id == event.id }), let saved = written(event) else { return nil }
+        guard let i = events.firstIndex(where: { $0.id == event.id }), let saved = written(event, isNew: false) else { return nil }
         events[i] = saved
         if selectedEventID == event.id { selectedEventID = saved.id }
         return saved
@@ -378,6 +378,7 @@ public final class AppStore {
         if let calendarSource, !Self.localKinds.contains(events[i].kind) {
             do {
                 try calendarSource.delete(events[i])
+                calendarError = nil
             } catch {
                 return calendarWriteFailed(error)
             }
@@ -390,10 +391,12 @@ public final class AppStore {
     static let localKinds: Set<EventKind> = [.btDraft, .focusLogged]
 
     /// The event as the source stored it, or nil when the write failed.
-    private func written(_ event: CalendarEvent) -> CalendarEvent? {
+    private func written(_ event: CalendarEvent, isNew: Bool) -> CalendarEvent? {
         guard let calendarSource, !Self.localKinds.contains(event.kind) else { return event }
         do {
-            return try calendarSource.save(event)
+            let saved = try isNew ? calendarSource.save(event) : calendarSource.update(event)
+            calendarError = nil
+            return saved
         } catch {
             return calendarWriteFailed(error)
         }
