@@ -90,7 +90,14 @@ struct Driver {
     }
 
     init(pid: pid_t) throws {
-        guard NSRunningApplication(processIdentifier: pid)?.bundleIdentifier?.hasPrefix("com.diamondjdev.bt.dev.verify-") == true else {
+        // macOS now and then has no answer for a moment.
+        var bundleID: String?
+        for _ in 0..<10 {
+            bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+            if bundleID != nil { break }
+            usleep(100_000)
+        }
+        guard bundleID?.hasPrefix("com.diamondjdev.bt.dev.verify-") == true else {
             throw Failure(description: "PID \(pid) is not a bt-verify copy; refusing to drive it")
         }
         self.pid = pid
