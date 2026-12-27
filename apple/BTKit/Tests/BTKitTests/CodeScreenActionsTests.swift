@@ -93,6 +93,20 @@ struct CodeScreenActionsTests {
         #expect(store.code.accepted["waypave"]?[0] == nil)
     }
 
+    @Test func aBlockAfterThisWeekendIsNotCalledThisWeekend() {
+        let p = store.project("waypave")!
+        let saturday = CodeSuggestions.booking(for: p, week: CodeWeek(activity: [], now: date(24, 14), calendar: .bt), booked: 0)
+        #expect(saturday.title == "Book 1h next Saturday")
+        #expect(CodeSuggestions.booking(for: p, week: CodeWeek(activity: [], now: date(24, 9), calendar: .bt), booked: 0).title == "Book 1h this weekend")
+    }
+
+    /// This week's goal is over by Monday.
+    @Test func onSundayMondaysBlockCountsTowardTheNewWeek() {
+        let p = store.project("bt-client")!
+        let book = CodeSuggestions.booking(for: p, week: CodeWeek(activity: p.activity, now: date(25, 12), calendar: .bt), booked: 540)
+        #expect(book.title.hasPrefix("Book Mon ") && book.title.hasSuffix(" for the 10h goal"))
+    }
+
     @Test func trackRepoAddsAndSelectsPlaceholder() {
         #expect(!store.trackRepo(path: "   "))
         #expect(store.trackRepo(path: "~/dev/notes/"))
