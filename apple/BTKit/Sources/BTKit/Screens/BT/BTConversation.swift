@@ -23,8 +23,9 @@ struct BTConversation: View {
     }
 
     private var messages: some View {
-        ScrollViewReader { proxy in
-            ScrollView { messageList }
+        let shown = shown
+        return ScrollViewReader { proxy in
+            ScrollView { messageList(shown) }
                 .defaultScrollAnchor(.bottom)
             // Text too, so a streaming reply keeps the bottom in view.
             .onChange(of: [shown.last?.id, shown.last?.text, store.chat?.pendingApprovals.last?.id]) {
@@ -33,9 +34,8 @@ struct BTConversation: View {
         }
     }
 
-    var messageList: some View {
+    private func messageList(_ messages: [Message]) -> some View {
         VStack(alignment: .leading, spacing: 22) {
-            let messages = shown
             if messages.isEmpty { emptyState }
             ForEach(messages) { message in
                 BTMessageView(store: store, message: message)
