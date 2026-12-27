@@ -11,6 +11,12 @@ extension ChatModel {
         set { (draft, draftFiles) = (newValue.text, newValue.files) }
     }
 
+    /// Chat's own draft, also while the box holds a queued message.
+    var ownDraft: ChatDraft {
+        get { draftBeforeFollowUp ?? currentDraft }
+        set { if isEditingFollowUp { draftBeforeFollowUp = newValue } else { currentDraft = newValue } }
+    }
+
     func attach(_ sources: [ComposerFiles.Source]) async {
         guard let files, canAttach else { return }
         let space = ChatFile.maxPerMessage - draftFiles.count
@@ -33,15 +39,17 @@ extension ChatModel {
         attachProblem = problems.isEmpty ? nil : problems.joined(separator: " ")
     }
 
-    /// Whose draft is in the box: Chat's, an edit's or an Inbox reply's.
-    private var boxOwner: [String?] { [editing?.id, draftBeforeVisit == nil ? nil : "inbox"] }
+    /// Whose draft is in the box: Chat's, an edit's, a queued message's or an Inbox reply's.
+    private var boxOwner: [String?] { [editing?.id, isEditingFollowUp ? followUp?.id : nil, draftBeforeVisit == nil ? nil : "inbox"] }
 
     /// Takes a file off the draft. An upload still running then counts for nothing.
     func remove(_ file: ChatFile) {
         draftFiles.removeAll { $0.id == file.id }
         attachProblem = nil
-        // An edited message still shows its own files.
-        files?.forget(file, deletingCopy: !turns.contains { $0.files.contains(file) } && editing?.files.contains(file) != true)
+        // A message being edited, sent or queued, still has its own files if the edit is cancelled.
+        let isNeeded = editing?.files.contains(file) == true || followUp?.files.contains(file) == true
+        guard !isNeeded else { return }
+        files?.forget(file, deletingCopy: !turns.contains { $0.files.contains(file) })
     }
 
     func retry(_ file: ChatFile) { files?.upload([file]) }
@@ -49,15 +57,20 @@ extension ChatModel {
     /// Why the draft can't go yet because of its files.
     var filesProblem: String? {
         if isReadingFiles { return "Wait until BT has read your files." }
-        guard let files, !draftFiles.isEmpty else { return nil }
-        for file in draftFiles {
+        // A queued message keeps its model.
+        return filesProblem(of: draftFiles, for: isEditingFollowUp ? followUp?.choice : choice)
+    }
+
+    func filesProblem(of wanted: [ChatFile], for choice: ModelChoice?) -> String? {
+        guard let files, !wanted.isEmpty else { return nil }
+        for file in wanted {
             switch files.uploads[file.id] {
             case .ready?: continue
             case .failed?: return "A file didn't upload. Try it again or remove it."
             case .waiting?, .sending?, nil: return "Wait until the files are uploaded."
             }
         }
-        return imageProblem(draftFiles, for: choice)
+        return imageProblem(wanted, for: choice)
     }
 
     /// Why a model can't take these images. Nil while its record isn't known: the runtime still refuses before anything is stored.
@@ -88,7 +101,7 @@ extension ChatModel {
             draftBeforeVisit = back.joined(with: chats)
             return saveDraft()
         }
-        if editing == nil { currentDraft = back.joined(with: currentDraft) } else { draftBeforeEdit = back.joined(with: draftBeforeEdit) }
+        if editing == nil { ownDraft = back.joined(with: ownDraft) } else { draftBeforeEdit = back.joined(with: draftBeforeEdit) }
     }
 
     /// Uploads a taken-back message's files again under new ids, wherever the message ended up.
@@ -97,6 +110,7 @@ extension ChatModel {
         let new = Dictionary(uniqueKeysWithValues: zip(missing.map(\.id), files.renew(missing)))
         draftFiles = draftFiles.map { new[$0.id] ?? $0 }
         draftBeforeEdit.files = draftBeforeEdit.files.map { new[$0.id] ?? $0 }
+        if let own = draftBeforeFollowUp { draftBeforeFollowUp?.files = own.files.map { new[$0.id] ?? $0 } }
         if let chats = draftBeforeVisit { draftBeforeVisit?.files = chats.files.map { new[$0.id] ?? $0 } }
         uploadDraftFiles()
     }
@@ -107,17 +121,18 @@ extension ChatModel {
     func restoreDraft(keeping pending: [ChatFile]?) {
         guard let files else { return }
         currentDraft = files.loadDraft()
+        attachProblem = followUps?.problem
         // Nil means the unsent message can't be read, so its files can't be told apart.
-        if let pending { files.keepOnly(draftFiles + pending) }
+        if let pending, let followUps, followUps.problem == nil { files.keepOnly(draftFiles + pending + followUps.files) }
     }
 
     func uploadDraftFiles() {
-        files?.upload(draftFiles + draftBeforeEdit.files + (draftBeforeVisit?.files ?? []))
+        files?.upload(draftFiles + draftBeforeEdit.files + (draftBeforeVisit?.files ?? []) + (draftBeforeFollowUp?.files ?? []) + (followUps?.files(on: direct?.server) ?? []))
     }
 
     /// Everything typed and not yet on its way, in one draft. An edit comes back as ordinary text.
     private var unsent: ChatDraft {
-        (replies.map(\.outgoing) + [isEditUntouched ? nil : currentDraft, draftBeforeEdit, draftBeforeVisit])
+        (replies.map(\.outgoing) + [isEditUntouched ? nil : ownDraft, draftBeforeEdit, draftBeforeVisit])
             .compactMap(\.self).reduce(ChatDraft()) { $0.joined(with: $1) }
     }
 
@@ -141,6 +156,7 @@ extension ChatModel {
 
     func saveDraft() {
         savingDraft?.cancel()
+        saveFollowUpEdit()
         do { try files?.save(unsent) } catch { attachProblem = "BT couldn't save your draft on this Mac: \(error.localizedDescription)" }
     }
 }

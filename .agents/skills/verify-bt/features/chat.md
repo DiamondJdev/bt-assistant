@@ -6,6 +6,7 @@ Chat holds conversations with Claude or Codex. The Mac runs each turn, and the s
 
 - `chat-send`: a new conversation, a reply and a follow-up that remembers it.
 - `chat-several`: several chats that answer at once, with their statuses in the side list.
+- `chat-queue`: one message that waits for the reply before it.
 - `chat-model`: picking a model and reasoning effort.
 - `chat-recover`: quitting in the middle of a reply.
 - `chat-files`: attaching a file.
@@ -30,6 +31,8 @@ Preconditions: `$B ui press Chat` has opened the screen.
 - **Come back later.** Run `$B restart both` and open Chat. It starts on a new chat. Press the conversation's name in the side list, check the heading, and ask for the word again.
 - **Quit in the middle.** Send "Write a 300 word story.", wait for Stop, then run `$B restart app` and open Chat. It says "BT was cut off before it could answer", keeps the earlier messages and accepts a new one.
 - **Several chats.** Send a long message, press New chat and send another. Each row in the side list says "Working" in place of its time. When a reply ends while another chat is open, its row says "Done" or "Failed" until you open it. Stop ends only the chat on screen. In chats with a folder, a row says "Approval" while its question waits, and Inbox lists the questions from all of them.
+- **Queue a follow-up.** While a reply runs, write in the box and press "Queue message". A dashed bubble named "Queued message, not sent" appears last in the thread, and goes out when the reply is saved. "Edit queued message" moves it into the box, where the button becomes "Update queued message". With an empty box while BT answers there is only Stop.
+- **Pause it.** Press Stop, or run `$B restart app`, with a message queued. It stays, "Send now" shows under it, and the button beside the empty box is "Resume". A new message goes first, and the queued one follows by itself.
 - **Attach a file.** `$B ui press "Attach files"`, then the file panel steps in [SKILL.md](../SKILL.md#drive). "note.txt, Ready" shows above the message box. Ask something only the file answers.
 - **Work in a folder.** Make a scratch folder. `$B ui press "Files and permissions"`, `$B ui press "Choose a folder"`, then the panel steps, ending with Choose. The button reads "Read-only · " and the folder's name. Ask for a new file. "Allow this change?" appears. Press "Allow once" and read the file on disk. Repeat with Deny and check there's no file.
 - **Temporary chat.** `$B ui press "Temporary chat"`. The heading reads "Temporary chat" with "Not saved". Send a message, press "Close and discard", and check that `turns` has no new row.

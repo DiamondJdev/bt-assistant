@@ -134,8 +134,6 @@ public final class DirectTurnCoordinator {
         let records = turns.compactMap(\.record)
         return records.count == turns.count ? records.flatMap(\.files) : nil
     }
-    /// What a conversation's running turn shows.
-    func active(in sessionID: String) -> Active? { turns.compactMap(\.active).first { $0.sessionID == sessionID } }
 
     public convenience init(runtime: any DirectRuntime, dispatcher: LocalToolDispatcher, profile: RuntimeProfile) {
         self.init(

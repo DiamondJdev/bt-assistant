@@ -159,7 +159,7 @@ import Testing
 
     @Test func unknownUsageStaysUnknown() async throws {
         let chat = try await connected()
-        #expect(chat.capabilities(of: "claude") == nil && chat.chosenModel?.context == nil)
+        #expect(chat.capabilities(of: "claude") == nil && chat.model(for: chat.choice)?.context == nil)
         provider.capabilities = Self.record(61)
         await chat.loadLocalProviders()
         #expect(chat.capabilities(of: "claude")?.session?.usedPercent == 61 && chat.capabilities(of: "claude")?.week == nil)

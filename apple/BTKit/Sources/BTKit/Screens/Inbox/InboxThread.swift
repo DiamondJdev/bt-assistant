@@ -57,16 +57,15 @@ struct InboxThread: View {
     private var hasReply: Bool { chat.selectedSessionID == pitchID && chat.turns.contains { $0.role == "user" } }
 
     private var composer: some View {
-        let isElsewhere = chat.isSending && chat.streamingText == nil
-        return VStack(alignment: .leading, spacing: 8) {
-            if let note = isElsewhere ? ChatText.answeringInAnotherVersion : hasReply ? chat.notice : "Your first reply adds this conversation to Chat." {
+        VStack(alignment: .leading, spacing: 8) {
+            if let note = chat.busyNote ?? (hasReply ? chat.notice : "Your first reply adds this conversation to Chat.") {
                 Text(note).mac11(.meta).foregroundStyle(.mac11(.muted))
             }
             VStack(spacing: 0) {
                 ConversationComposer(
-                    text: Bindable(chat).draft, chat: chat, placeholder: chat.asks.isEmpty ? "Reply to BT…" : ChatText.answerWithWords,
-                    problem: !chat.asks.isEmpty ? chat.answerProblem : chat.isSending ? "BT is still answering." : chat.selectedSessionID == pitchID ? chat.filesProblem : "Loading this conversation…",
-                    focusID: pitchID, stop: chat.canStop ? { Task { await chat.stop() } } : nil, send: send
+                    text: Bindable(chat).draft, chat: chat, placeholder: chat.placeholder ?? "Reply to BT…",
+                    problem: chat.selectedSessionID == pitchID ? chat.composerProblem : "Loading this conversation…",
+                    focusID: chat.boxFocus(pitchID), action: chat.composerAction, stop: chat.canStop ? { Task { await chat.stop() } } : nil, send: send
                 )
                 ComposerTray(chat: chat, router: router)
             }
@@ -92,6 +91,7 @@ final class InboxVisit {
     init(chat: ChatModel, pitchID: String) {
         (self.chat, self.pitchID) = (chat, pitchID)
         chat.leaveEdit(forAnotherChat: true)
+        if chat.selectedSessionID != pitchID { chat.leaveFollowUpEdit() }
         (before, draft) = (chat.selectedSessionID, chat.currentDraft)
     }
 
@@ -108,9 +108,11 @@ final class InboxVisit {
         let draft = chat.draftBeforeVisit ?? draft  // a message that failed meanwhile is in it
         chat.draftBeforeVisit = nil  // first, or it's saved twice when it goes back in the box
         guard before != pitchID else { return }
+        chat.leaveFollowUpEdit()
         // Another chat was opened over this one, or the pitch is one now: the box keeps what's in it, with the draft.
         if chat.selectedSessionID != pitchID || chat.isSending || chat.turns.contains(where: { $0.role == "user" }) {
             chat.currentDraft = chat.currentDraft.joined(with: draft)
+            chat.openFollowUpEdit()
             return
         }
         chat.currentDraft = draft

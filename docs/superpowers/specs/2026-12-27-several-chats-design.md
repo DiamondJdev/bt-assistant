@@ -19,7 +19,7 @@ Taken from T3 Code's source at `e4e601e6` (December 27, 2026) and pictures of it
 
 **The queued message** is the last thing in the conversation: a dashed, unfilled bubble on the right, with its buttons under it.
 
-- **Send now** (⇧⌘↵) appears once no reply is running. T3 also hides it when the provider can't take a message in the middle of a reply, which BT can't do.
+- **Send now** appears once no reply is running. ⇧⌘↵ does the same while the box is empty. With words in the box, that shortcut still sends them to Firefly. T3 also hides it when the provider can't take a message in the middle of a reply, which BT can't do.
 - **The pencil** (⌥↑) opens the message in the box. The bubble turns blue and says "Editing in the box", with Cancel. The draft that was in the box comes back afterwards. The edit belongs to its chat, so another chat still shows the draft.
 - **The X** removes it.
 
@@ -89,9 +89,13 @@ struct OutgoingMessage {
 /// The one message that waits in a conversation.
 struct FollowUp: Codable {
     let id: String                        // becomes the turn's request ID
-    let sessionID: String, branchID: String
-    var text: String, files: [ChatFile], choice: ModelChoice
+    let sessionID: String
+    let server: URL?                      // only this server's chats show or send it
+    var branchID: String                  // the version with the last reply
+    var text: String, files: [ChatFile]
+    let provider: String, choice: ModelChoice?
     var isHeld: Bool                      // paused by Stop, a failure or a restart
+    var edit: ChatDraft?                  // the owner's changes so far, which a restart keeps
 }
 ```
 

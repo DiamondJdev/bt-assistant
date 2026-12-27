@@ -102,6 +102,10 @@ public final class ChatModel {
     /// Why the last file couldn't be attached.
     var attachProblem: String?
     @ObservationIgnored var savingDraft: Task<Void, Never>?
+    /// Every chat's queued message. Nil where turns run on the server.
+    let followUps: FollowUps?
+    /// What was in the box before the queued message was moved there to change it.
+    var draftBeforeFollowUp: ChatDraft?
     /// Chat's draft while Inbox borrows the box.
     var draftBeforeVisit: ChatDraft?
     /// The message the draft will replace, on a new branch.
@@ -203,6 +207,7 @@ public final class ChatModel {
     ) {
         self.makeEndpoints = makeEndpoints
         self.direct = direct
+        followUps = direct.map { FollowUps(root: $0.root, sent: Set($0.turns.map(\.requestID))) }
         files = direct.map { direct in ComposerFiles(root: direct.root) { try direct.profileID() } }
         self.defaults = defaults
         (selection, contexts, permissions) = (.load(defaults), .load(defaults), ChatPermissions(defaults: defaults))
@@ -279,6 +284,7 @@ public final class ChatModel {
         reset()
         let id = id.flatMap { isDeleted($0) ? nil : $0 }
         selectedSessionID = id
+        openFollowUpEdit()
         branchID = branch
         guard let id, let endpoints else { return }
         let shown = view
@@ -308,6 +314,7 @@ public final class ChatModel {
         // Return in the box gets here even while the button is off.
         if message == nil, filesProblem != nil { return }
         let files = message == nil ? draftFiles : given
+        if message == nil, await sendsFromBox(text) { return }
         guard !text.isEmpty else { return }
         if message == nil, let ask = asks.first { return await replied(to: ask) }
         guard !isSending, let endpoints else {
@@ -321,7 +328,7 @@ public final class ChatModel {
         }
         if message == nil { currentDraft = ChatDraft() }
         let sending = SentTurn(view: view, turnID: showSending(text, files).id)
-        if let direct { return await sendDirect(text, files: files, shownAs: sending, over: direct) }
+        if let direct { return await sendDirect(OutgoingMessage(text, files: files, from: self), shownAs: sending, over: direct) }
         socketText = ""
         do {
             let fragments = modules.map(\.snapshot)
@@ -606,6 +613,7 @@ public final class ChatModel {
         #endif
         dropSocket()
         clearApprovals()
+        leaveFollowUpEdit()
         leaveEdit(forAnotherChat: true)
         branchID = nil
         turns = []

@@ -116,6 +116,7 @@ extension ChatModel {
         direct.deletions.finish(deletion)
         permissions.forget(deletion.sessionID)
         ended[deletion.sessionID] = nil
+        dropFollowUp(in: deletion.sessionID)
         pastActivity = pastActivity.filter { $0.value.sessionID != deletion.sessionID }
         contexts = contexts.removing(session: deletion.sessionID)
         contexts.save(defaults)

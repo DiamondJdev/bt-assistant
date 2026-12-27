@@ -85,6 +85,8 @@ You can't send anything new in that conversation until its turn is settled. If t
 
 A file that can't be read, or that belongs to another server or another copy of BT, stops no conversation. Every chat shows it until you discard it. BT from before December 27, 2026 kept one turn in `direct/pending-turn.json`. The app moves that file to `turns/` when it starts.
 
+A chat's queued message waits in `direct/follow-ups.json`. It goes out only after a reply that was completed and saved. Stop, a failure or a restart pauses it until you send it, press Resume or send another message. When it goes out, its turn's file is written before it leaves this one. If BT quits in between, both have the same request ID, and BT keeps only the turn.
+
 `profile-id` in the same folder is this install's name on the server. Leave it alone: if it's deleted while a turn is open, that conversation stays locked.
 
 ## What each provider can do

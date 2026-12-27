@@ -189,9 +189,7 @@ extension ChatModel: PicksModel {
         return ModelChoice(provider: key, model: model.id, effort: kept.effort.flatMap { model.efforts.contains($0) ? $0 : nil })
     }
 
-    /// The model behind `choice`, once the runtime has listed it.
-    var chosenModel: RuntimeModel? { model(for: choice) }
-
+    /// The model behind a pick, once the runtime has listed it.
     func model(for choice: ModelChoice?) -> RuntimeModel? {
         choice.flatMap { choice in models(of: choice.provider).value?.first { $0.id == choice.model } }
     }

@@ -401,6 +401,7 @@ final class DirectSetup {
 extension DirectTurnCoordinator {
     /// For tests with one turn or one problem.
     var active: Active? { turns.compactMap(\.active).first }
+    func active(in sessionID: String) -> Active? { turns.compactMap(\.active).first { $0.sessionID == sessionID } }
     var conflict: String? { problems.first?.reason }
     func cancel() async { for turn in turns { await cancel(turn.requestID) } }
     func discard() async { for problem in problems { await discard(problem.requestID) } }

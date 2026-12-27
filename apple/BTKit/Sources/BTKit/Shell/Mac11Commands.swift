@@ -9,6 +9,8 @@ public struct Mac11Commands: Commands {
         self.router = router
     }
 
+    private var isInChat: Bool { router.map { $0.selected == .chat && $0.store.temporary?.isShown != true } == true }
+
     public var body: some Commands {
         if let router {
             CommandGroup(replacing: .newItem) {
@@ -17,7 +19,16 @@ public struct Mac11Commands: Commands {
                 Button("New Temporary Chat") { router.newTemporaryChat() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(router.store.temporary == nil)
-                if let chat = router.store.chat, let inbox = router.store.inbox {
+                if let chat = router.store.chat, isInChat, chat.followUp != nil {
+                    Button("Edit Queued Message") { chat.editFollowUp() }
+                        .keyboardShortcut(.upArrow, modifiers: .option)
+                        .disabled(chat.editing != nil || chat.isEditingFollowUp)
+                }
+                // One shortcut for both: Firefly takes what's in the box, so with an empty one it's free.
+                if let chat = router.store.chat, isInChat, chat.isBoxEmpty, chat.canSendFollowUp {
+                    Button("Send Queued Message Now") { Task { await chat.sendFollowUpNow() } }
+                        .keyboardShortcut(.return, modifiers: [.command, .shift])
+                } else if let chat = router.store.chat, let inbox = router.store.inbox {
                     Button("Send to Firefly") { Task { await chat.delegate(to: inbox) } }
                         .keyboardShortcut(.return, modifiers: [.command, .shift])
                         .disabled(router.selected != .chat || router.store.temporary?.isShown == true || chat.delegationProblem(inbox) != nil)

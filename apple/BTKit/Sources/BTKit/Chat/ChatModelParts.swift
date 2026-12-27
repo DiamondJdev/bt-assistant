@@ -8,7 +8,42 @@ struct SentTurn {
     let view: Int
     let turnID: String
     var replaced: Replaced?
+    /// Set when it had been waiting in its chat, where it goes back to if it can't go out.
+    var followUp: FollowUp?
+    /// Set while nobody knows whether it arrived: how it waits in its chat, if that isn't on screen by then.
+    var ifLost: FollowUp?
     var hasArrived = false
+
+    /// No view has this number: the chat isn't on screen.
+    static let nowhere = -1
+}
+
+/// What a turn on this Mac needs, taken when it's sent, so nothing is read from whichever chat is on screen then.
+struct OutgoingMessage {
+    let id: String
+    let sessionID: String?
+    let server: URL?
+    let branchID: String?
+    let text: String
+    let files: [ChatFile]
+    let provider: String
+    let choice: ModelChoice?
+
+    init(_ next: FollowUp) {
+        (id, sessionID, server, branchID, text, files) = (next.id, next.sessionID, next.server, next.branchID, next.text, next.files)
+        (provider, choice) = (next.provider, next.choice)
+    }
+
+    /// The same message, waiting. Nil for a new conversation, which has nowhere to keep it.
+    var waiting: FollowUp? {
+        sessionID.map { FollowUp(id: id, sessionID: $0, server: server, branchID: branchID ?? DirectRequest.mainBranch, text: text, files: files, provider: provider, choice: choice, isHeld: true) }
+    }
+
+    /// One for the conversation on screen.
+    @MainActor init(_ text: String, files: [ChatFile], from chat: ChatModel) {
+        (id, sessionID, server, branchID) = (UUID().uuidString.lowercased(), chat.selectedSessionID, chat.direct?.server, chat.branchID)
+        (self.text, self.files, provider, choice) = (text, files, chat.answering, chat.choice)
+    }
 }
 
 /// A tool call waiting for the owner, shown as a card in the chat pane.
@@ -74,6 +109,7 @@ extension ChatModel {
         defer {
             compacting[sessionID] = nil
             deleteWaiting()
+            goOn(in: sessionID)
         }
         (errorMessage, notice) = (nil, nil)
         let (shown, branch) = (view, branchID)
