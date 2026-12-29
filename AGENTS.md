@@ -89,7 +89,6 @@ Each worktree's builds and Python environment take several gigabytes, so finish 
 1. Save outputs worth keeping, such as screenshots, traces and measurements, in the workspace. Don't leave them only in `/private/tmp` or your scratchpad.
 2. Stop what you started: `bt-verify down`, `make server` and any builds.
 3. Run `make clean-artifacts VENV=1` in the finished checkout. It only previews. Put the total in your handoff.
-4. Delete with `APPLY=1` when the owner asks for it, or when your brief says to. Do it before `git worktree remove`: afterwards nothing links the build folder in `/private/tmp` to its checkout.
 
 Run it only for your own checkout, and never delete another worktree's builds by hand. Leave whatever it skips. `docs/DEVELOPMENT.md` has [what it covers](docs/DEVELOPMENT.md#cleaning-up).
 
