@@ -34,7 +34,8 @@ Paths below are relative to `server/`.
 | `bt/llm/tool_catalog.py`, `bt/llm/tokens.py` | One conversation's tools for every MCP server; `/mcp` bearer tokens |
 | `bt/approvals.py` | `APPROVALS`: saved approval requests, live waits and queued agent calls (one-action pitches) |
 | `bt/transcript/pitches.py`, `bt/transcript/actions.py`, `bt/action_runner.py` | Inbox's pitches and actions: tables and feed state; proposing and deciding; running approved actions on Firefly. `Inbox/InboxModel.swift` shows them |
-| `bt/transcript/jobs.py`, `bt/transcript/job_table.py`, `bt/job_runner.py` | Jobs the owner delegates to Firefly: states and commands; the table and its feed state; running each in a provider session of its own. `Inbox/InboxJobs.swift` shows them |
+| `bt/transcript/inbox.py`, `bt/inbox_reply.py` | The one Inbox conversation: `post`, the only writer of its messages, its search, and the requests it carries; what a reply there gets and may decide. No screen shows it yet |
+| `bt/transcript/jobs.py`, `bt/transcript/job_table.py`, `bt/job_runner.py` | Jobs the owner delegates to Firefly, and replies in Inbox (`KINDS`): states and commands; the table and its feed state; running each in a provider session of its own. `Inbox/InboxJobs.swift` shows them |
 | `bt/gateway/mcp.py` | The `/mcp` endpoint (official `mcp` package, stateless) |
 | `bt/tools/`, `bt/library.py` | The `@tool` registry and built-in tools; memories kept as Markdown files |
 | `bt/skill_library.py`, `bt/skill_drafts.py` | Packaged and imported skills (`BT_SKILLS_DIR`), read again on each use; drafts and deletions that wait in Inbox |

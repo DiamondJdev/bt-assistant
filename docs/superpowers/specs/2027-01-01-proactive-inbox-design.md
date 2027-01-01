@@ -1,6 +1,6 @@
 # Proactive Inbox
 
-**Status:** Approved by the owner on January 1, 2027. Nothing here is built yet. It is the design for [#129](https://github.com/DiamondJdev/bt-assistant/issues/129).
+**Status:** Approved by the owner on January 1, 2027. Step 1 of the [build order](#build-order) is on the server. No screen shows it yet. It is the design for [#129](https://github.com/DiamondJdev/bt-assistant/issues/129).
 
 **Goal:** Inbox is one text conversation with BT. BT checks things by itself, texts when something matters, and stays quiet otherwise. The owner never picks a thread, a model or an agent.
 
