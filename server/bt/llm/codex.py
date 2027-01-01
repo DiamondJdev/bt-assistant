@@ -519,7 +519,7 @@ class CodexProvider:
 		await server.ensure()
 		cfg = get_config()
 		sandbox, policy, reviewer = CODEX_MODES[conv.files.mode if conv.files else "read-only"]
-		if conv.instructions:
+		if conv.instructions and not conv.tools:
 			config = thread_config(None)
 		else:
 			config = thread_config(conv.tool_server if cfg.direct else (cfg.mcp_url, TOKENS.issue(conv.session_id)))

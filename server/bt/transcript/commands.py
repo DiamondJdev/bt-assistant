@@ -20,7 +20,7 @@ from bt import skill_drafts
 from bt.config import get_config
 from bt.skill_library import SkillError
 from bt.transcript import actions, branches, changes, deletions, jobs, memory_edits, titles
-from bt.transcript.direct import DirectError
+from bt.transcript.direct import DirectError, not_inbox
 from bt.transcript.store import TranscriptStore
 
 
@@ -65,7 +65,7 @@ class Decide(CommandArgs):
 
 
 def _decide(conn: sqlite3.Connection, profile_id: str, args: Decide) -> dict[str, Any]:
-	return actions.decide(conn, args.decision, [(each.action_id, each.revision) for each in args.actions])
+	return actions.press(conn, args.decision, [(each.action_id, each.revision) for each in args.actions])
 
 
 class ForkConversation(CommandArgs):
@@ -75,6 +75,7 @@ class ForkConversation(CommandArgs):
 
 
 def _fork(conn: sqlite3.Connection, profile_id: str, args: ForkConversation) -> dict[str, Any]:
+	not_inbox(args.session_id)
 	target = branches.copy(conn, args.session_id, args.branch_id, args.turn_id)
 	if target is None:
 		raise DirectError("not_found", "That message isn't in this conversation.")
@@ -121,6 +122,16 @@ def _delegate(conn: sqlite3.Connection, profile_id: str, args: Delegate) -> dict
 		conn, args.session_id, args.branch_id, args.turn_id, args.instruction, args.provider,
 		profile_id if args.needs_mac else None,
 	)
+
+
+class InboxSend(CommandArgs):
+	text: Annotated[str, Field(min_length=1, max_length=16_000, pattern=r"\S")]
+	quoted_turn_id: str | None  # the message it answers
+	seen_turn_id: str | None  # the last one the app was showing
+
+
+def _inbox_send(conn: sqlite3.Connection, profile_id: str, args: InboxSend) -> dict[str, Any]:
+	return jobs.send(conn, args.text, args.quoted_turn_id, args.seen_turn_id)
 
 
 class CancelJob(CommandArgs):
@@ -213,6 +224,7 @@ COMMANDS: dict[str, Command] = {
 	"draft_skill": Command(DraftSkill, _draft_skill),
 	"propose_skill_deletion": Command(ProposeSkillDeletion, _propose_skill_deletion),
 	"cancel_job": Command(CancelJob, _cancel_job),
+	"inbox_send": Command(InboxSend, _inbox_send),
 	"save_memory": Command(SaveMemory, _save_memory, memory_edits.settling, memory_edits.confirm),
 	"correct_memory": Command(CorrectMemory, _correct_memory, memory_edits.settling, memory_edits.confirm),
 	"delete_memory": Command(DeleteMemory, _delete_memory, memory_edits.settling, memory_edits.confirm),

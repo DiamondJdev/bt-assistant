@@ -103,6 +103,16 @@ After a new chat's first reply, the server asks the provider that wrote it for a
 
 An app renames a chat with the `rename_conversation` command, and hears about both kinds of title through the change feed, as `chat`. A copy of a chat gets its title when it is made, so that one comes with the chat list instead. The `title run` line in the server's log has the provider, the outcome and the time, never the title.
 
+### Messages in Inbox
+
+Inbox is one conversation on the server with the id `inbox`. It isn't in the chat list, and it can't be renamed, copied or deleted. Apps read it with `/history`, and the change feed says when it grows. The Mac app doesn't show it yet.
+
+- **`inbox_send`** is the command that sends a message. Its fields are `text`, `quoted_turn_id` (the message it answers, or null) and `seen_turn_id` (the last message the app was showing, or null). The answer comes later, as a new message.
+- **Claude answers with Opus**, and Codex with its own default model. `BT_PROVIDER` says which is asked first. If that one can't answer, BT asks the other.
+- **Messages sent before BT has started on a reply share one.** A job you sent to the server never holds up a reply.
+- **A typed "yes" can approve** saving a memory or adding a skill, and only what was asked before `seen_turn_id`. Deleting a skill needs the button.
+- **BT reports what came of each change you approved**, without using a model.
+
 ### Sign in to Codex
 
 Codex needs a ChatGPT plan and the exact version BT was tested with:

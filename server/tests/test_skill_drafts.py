@@ -10,9 +10,10 @@ from bt.llm.handoff import actions_note
 from bt.skill_library import SkillLibrary
 from bt.tools import builtin
 from bt.tools.registry import ToolContext
-from bt.transcript import actions, changes
+from bt.transcript import actions, changes, inbox
 from bt.transcript.commands import Commands
 from bt.transcript.direct import DirectError
+from bt.transcript.inbox import INBOX
 from bt.transcript.pitches import linked
 from bt.transcript.store import TranscriptStore
 
@@ -186,6 +187,18 @@ def test_asking_for_changes_puts_a_new_version_in_the_same_thread(store, skills,
 	_decide(store, 'approve')
 	_restarted(store)
 	assert skills.get('lab-report').body == 'Shorter.'
+
+
+def test_a_new_version_is_shown_in_inbox_before_a_typed_yes_can_approve_it(store, skills):
+	_draft(skills)
+	[pitch], _ = _pitches(store)
+	[first] = store.history(INBOX)
+	_reply(store, skills, pitch['id'], 'tool', body='Shorter.')
+	shown = store.history(INBOX)
+	assert len(shown) == 2 and 'Shorter.' in shown[1].text
+	with store.transaction() as conn:
+		[waiting] = inbox.open_requests(conn)
+	assert waiting['turn_id'] == shown[1].id and first.ts < shown[1].ts <= waiting['asked_at']
 
 
 def test_an_accepted_skill_can_be_changed_again_in_its_thread(store, skills):

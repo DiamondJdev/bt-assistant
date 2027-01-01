@@ -113,12 +113,12 @@ def _priority(turns: Sequence[Turn], first: bool) -> list[int]:
 # `omitted` more unseen ones came before them. The result fits limit_bytes (UTF-8), or is None if nothing can.
 def handoff_preamble(
 	turns: Sequence[Turn], *, first: bool, start: int = 1, omitted: int = 0, limit_bytes: int = HANDOFF_BYTES,
-	reader: bool = True,
+	reader: bool = True, header: str | None = None,
 ) -> str | None:
 	if not turns and not omitted:
 		return None
 	n = len(turns)
-	header = HEADER_FIRST if first else HEADER_DIFF
+	header = header or (HEADER_FIRST if first else HEADER_DIFF)
 	# Reserve the widest note this many turns could need, so the final text cannot overflow.
 	widest = _left_out_note([start + n] * (n + omitted))
 	room = limit_bytes - _bytes(header) - _bytes(widest) - _bytes(FOOTER) - 4

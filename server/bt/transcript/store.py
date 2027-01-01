@@ -11,14 +11,14 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from bt.config import CONFIG
-from bt.transcript import attachments, branches, changes, job_table, pitches, search
+from bt.transcript import attachments, branches, changes, inbox, job_table, pitches, search
 from bt.transcript.branches import MAIN_BRANCH, PATH
 from bt.llm.streaming import CUT_OFF_NOTICE
 
@@ -54,10 +54,11 @@ CREATE TABLE IF NOT EXISTS turns (
 	ts REAL NOT NULL,
 	role TEXT NOT NULL,          -- 'user' | 'bt'
 	text TEXT NOT NULL,
-	input_mode TEXT,             -- 'voice_wake' | 'voice_ptt' | 'text' (user turns)
+	input_mode TEXT,             -- 'voice_wake' | 'voice_ptt' | 'text' | 'button', for a Yes or No in Inbox (user turns)
 	compute TEXT,                -- 'claude' | 'ollama' | 'openai' (bt turns)
 	context TEXT,                -- app context sent with a user turn; a record, never replayed
 	branch_id TEXT NOT NULL DEFAULT 'main',
+	quoted_turn_id TEXT,         -- the Inbox message this one answers
 	steps TEXT                   -- what BT did for a reply, as JSON: kinds, tool names and results, nothing they held
 );
 
@@ -153,6 +154,7 @@ class Turn:
 	branch_id: str = MAIN_BRANCH
 	attachments: tuple[dict[str, Any], ...] = ()  # filled in when read; begin claims them
 	steps: tuple[dict[str, Any], ...] = ()  # each with its kind, name and whether it worked
+	quoted_turn_id: str | None = None  # in Inbox, the message this one answers
 
 
 @dataclass
@@ -200,14 +202,16 @@ class TranscriptStore:
 		self._conn.create_function("is_leased", 1, self.is_leased)
 		self._conn.execute("PRAGMA foreign_keys=ON")
 		self._conn.execute("PRAGMA journal_mode=WAL")
-		self._conn.executescript(SCHEMA + branches.SCHEMA + pitches.SCHEMA + job_table.SCHEMA + attachments.SCHEMA)
-		self._add_columns("turns", context="TEXT", steps="TEXT")
+		self._conn.executescript(SCHEMA + branches.SCHEMA + pitches.SCHEMA + job_table.SCHEMA + attachments.SCHEMA + inbox.SCHEMA)
+		self._add_columns("turns", context="TEXT", steps="TEXT", quoted_turn_id="TEXT")
 		self._add_columns("actions", job_id="TEXT")
-		self._add_columns("jobs", step_log="TEXT NOT NULL DEFAULT '[]'")
+		self._add_columns("pitches", turn_id="TEXT", reported="REAL")
+		self._add_columns("jobs", step_log="TEXT NOT NULL DEFAULT '[]'", kind="TEXT NOT NULL DEFAULT 'delegated'", decides_upto="REAL")
 		self._migrate_providers()
 		self._migrate_branches()
 		self._conn.executescript(INDEXES)
 		changes.open_feed(self._conn)
+		inbox.catch_up(self._conn)
 		self._conn.commit()
 
 	def _add_columns(self, table: str, **wanted: str) -> None:
@@ -300,6 +304,8 @@ class TranscriptStore:
 			task = asyncio.current_task()
 		# shortcut: leases are process-local; run one server worker.
 		with self._lock:
+			if session_id == inbox.INBOX:
+				raise KeyError(session_id)  # not a chat: jobs answer there
 			self._require_session(session_id)
 			if self.is_busy(session_id):
 				raise RuntimeError("Conversation is busy")
@@ -386,22 +392,22 @@ class TranscriptStore:
 	def insert_turn(self, turn: Turn) -> None:
 		self._conn.execute(
 			f"""INSERT INTO turns ({self._TURN_COLUMNS})
-					VALUES (:id, :session_id, :ts, :role, :text, :input_mode, :compute, :context, :branch_id, :steps)""",
+					VALUES (:id, :session_id, :ts, :role, :text, :input_mode, :compute, :context, :branch_id, :steps, :quoted_turn_id)""",
 			asdict(turn) | {"steps": json.dumps(turn.steps) if turn.steps else None},
 		)
 		count = branches.revision(self._conn, turn.session_id, turn.branch_id)
 		changes.record(self._conn, "branch", changes.branch_key(turn.session_id, turn.branch_id), count)
 
-	_TURN_COLUMNS = "id, session_id, ts, role, text, input_mode, compute, context, branch_id, steps"
+	_TURN_COLUMNS = "id, session_id, ts, role, text, input_mode, compute, context, branch_id, steps, quoted_turn_id"
 
 	# Turns on a branch's path that match `where`, oldest first. Call under the lock.
-	def _on_path(self, session_id: str, branch_id: str, where: str, **values: int) -> list[Turn]:
+	def _on_path(self, session_id: str, branch_id: str, where: str, **values: int | str) -> list[Turn]:
 		rows = self._conn.execute(
 			f"{PATH} SELECT {self._TURN_COLUMNS} FROM path WHERE {where} ORDER BY at",
 			{"session": session_id, "branch": branch_id, **values},
 		).fetchall()
 		files = attachments.of_turns(self._conn, [row[0] for row in rows if row[3] == "user"])
-		return [Turn(*row[:-1], files.get(row[0], ()), tuple(json.loads(row[-1] or "[]"))) for row in rows]
+		return [Turn(*row[:-2], files.get(row[0], ()), tuple(json.loads(row[-2] or "[]")), row[-1]) for row in rows]
 
 	# Everything below reads the active branch unless branch_id names another. It can't move while a conversation is leased.
 
@@ -434,6 +440,12 @@ class TranscriptStore:
 		with self._lock:
 			branch = self._branch(session_id, branch_id)
 			return self._on_path(session_id, branch, "at > :last - :count AND at <= :last", last=at, count=count)
+
+	# The ones on the active branch with these ids, oldest first.
+	def turns_of(self, session_id: str, turn_ids: Collection[str]) -> list[Turn]:
+		with self._lock:
+			branch = self._branch(session_id, None)
+			return self._on_path(session_id, branch, "id IN (SELECT value FROM json_each(:ids))", ids=json.dumps(list(turn_ids)))
 
 	def turn_count(self, session_id: str, *, branch_id: str | None = None) -> int:
 		with self._lock:

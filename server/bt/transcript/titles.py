@@ -5,12 +5,14 @@ from __future__ import annotations
 import sqlite3
 
 from bt.transcript import changes
+from bt.transcript.direct import not_inbox
 
 LONGEST = 80
 
 
 # Call inside a transaction. False if there is no such conversation, or it was named and `only_unnamed` is set.
 def set_title(conn: sqlite3.Connection, session_id: str, title: str, *, only_unnamed: bool = False) -> bool:
+	not_inbox(session_id)
 	unnamed = " AND label IS NULL" if only_unnamed else ""
 	if not conn.execute(f"UPDATE sessions SET label = ? WHERE id = ?{unnamed}", (title, session_id)).rowcount:
 		return False
