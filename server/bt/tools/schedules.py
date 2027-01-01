@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
-from bt.tools.registry import Readback, ToolContext, ToolFailure, tool
+from bt.tools.registry import Readback, ToolContext, tool
 
 # bt.schedule_drafts is imported in the handlers because the Mac's runtime reads these tools and has no transcript.
 
@@ -31,7 +31,11 @@ async def _in_transaction(change: Callable[..., str], *args: Any, **named: Any) 
 	),
 	properties={
 		"name": {"type": "string", "description": "A short name the Pilot will know it by, for example Morning mail."},
-		"instruction": {"type": "string", "description": "What to do each time, in full. Each run sees only this and the last messages in Inbox."},
+		"instruction": {"type": "string", "description": (
+			"What to do each time, in full. Each run sees only this and the last messages in Inbox, and can use only BT's tools on "
+			"its server: environment_report (free disk and memory, uptime), memories and skills. It can't run commands, read files "
+			"or use the web."
+		)},
 		"posts_when": {"type": "string", "description": "What is worth a message in Inbox, for example: always, or only if a bill is due this week."},
 		"at": {"type": "string", "description": "The time of day, as HH:MM on a 24-hour clock."},
 		"days": {"type": "string", "description": "With at: every day, weekdays, weekends, or names such as mon, wed, fri. Every day if left out."},
@@ -93,7 +97,4 @@ def _standing_after(ctx: ToolContext, args: Any) -> str:
 async def set_schedule(ctx: ToolContext, name: str, state: str) -> str:
 	from bt import schedule_drafts
 
-	try:
-		return await _in_transaction(schedule_drafts.set_state, name, state)
-	except ValueError as exc:
-		return ToolFailure(exc)  # nothing happened, which an exception after an approval couldn't say
+	return await _in_transaction(schedule_drafts.set_state, name, state)

@@ -19,7 +19,12 @@ struct ScheduleTools: ToolModule {
                 "type": "object",
                 "properties": [
                     "name": ["type": "string", "description": "A short name the Pilot will know it by, for example Morning mail."],
-                    "instruction": ["type": "string", "description": "What to do each time, in full. Each run sees only this and the last messages in Inbox."],
+                    "instruction": [
+                        "type": "string",
+                        "description": .string("What to do each time, in full. Each run sees only this and the last messages in Inbox, and can use only BT's tools on "
+                            + "its server: environment_report (free disk and memory, uptime), memories and skills. It can't run commands, read files "
+                            + "or use the web."),
+                    ],
                     "posts_when": ["type": "string", "description": "What is worth a message in Inbox, for example: always, or only if a bill is due this week."],
                     "at": ["type": "string", "description": "The time of day, as HH:MM on a 24-hour clock."],
                     "days": ["type": "string", "description": "With at: every day, weekdays, weekends, or names such as mon, wed, fri. Every day if left out."],

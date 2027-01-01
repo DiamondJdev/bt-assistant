@@ -278,12 +278,9 @@ class JobRunner:
 			raise TurnFailed(Failure("other", LOST_TURN, False))
 		tools = self._tools(job, at)
 		is_check = job.kind == "check"
-		if is_check:
-			prompt = checks.prompt(key)
-			conv = Conversation(job.id, None, tools=tools, model=checks.MODELS[key], instructions=prompt)
-		else:
-			prompt = render_system_prompt(surface="text", provider=key)
-			conv = Conversation(job.id, None, tools=tools)
+		prompt = checks.prompt(key) if is_check else render_system_prompt(surface="text", provider=key)
+		own = {"model": checks.MODELS[key], "instructions": prompt} if is_check else {}
+		conv = Conversation(job.id, None, tools=tools, **own)
 		text = "\n\n".join([checks.FRAME if is_check else FRAME, job.instruction, *([BEFORE, job.answer] if job.answer else [])])
 		note = "\n\n".join(filter(None, [turn_note(job.instruction), actions_note(known)]))
 		offered = json.dumps([[t.name, t.description, t.input_schema] for t in tools])

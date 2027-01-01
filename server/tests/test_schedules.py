@@ -55,9 +55,9 @@ def get(store, schedule_id='s-1'):
 		return schedules.find(conn, schedule_id)
 
 
-def set_state(store, state, now, name='Morning mail'):
+def set_state(store, state, now):
 	with store.transaction() as conn:
-		return schedules.set_state(conn, name, state, now)
+		return schedules.set_state(conn, schedules.named(conn, 'Morning mail'), state, now)
 
 
 def started(store):
@@ -308,8 +308,6 @@ def test_deleting_leaves_nothing_but_its_runs(store):
 	look(store, START + 9 * HOUR)
 	assert get(store) is None and len(started(store)) == 1
 	assert (feed(store)['deleted'], feed(store)['state']) == (True, None)
-	with pytest.raises(LookupError):
-		set_state(store, 'paused', START)
 
 
 # -- what is saved --

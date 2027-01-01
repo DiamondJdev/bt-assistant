@@ -233,7 +233,7 @@ def _advance_to_its_answer(conn: sqlite3.Connection, job: Job) -> Literal["run",
 		move(conn, job, "completed", outcome=checks.asking(asked))  # a question always shows
 	else:
 		move(conn, job, "completed", outcome=why, silent=1)
-	return advance(conn, job.id)
+	return "deliver"
 
 
 def actions_seen(conn: sqlite3.Connection, job_id: str) -> int:
@@ -265,8 +265,7 @@ def deliver(store: TranscriptStore, job_id: str) -> None:
 
 def _result(conn: sqlite3.Connection, job: Job) -> str:
 	if job.kind == "check":
-		failed = job.state == "failed"
-		return checks.failure(schedule_table.name_of(conn, job.schedule_id), job.outcome or "") if failed else job.outcome or ""
+		return checks.failure(schedule_table.name_of(conn, job.schedule_id), job.outcome) if job.state == "failed" else job.outcome
 	asked = " ".join(job.instruction.split())
 	asked = asked if len(asked) <= 80 else asked[:80] + "…"
 	if job.state == "completed":

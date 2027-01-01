@@ -206,7 +206,7 @@ def test_running_or_pausing_it_does_not_make_a_change_stale(store):
 	with store.transaction() as conn:
 		[schedule] = schedules.listed(conn)
 		schedules.run_due(conn, schedule.id, schedule.next_run)
-		schedules.set_state(conn, 'Morning mail', 'paused', 0.0)
+		schedules.set_state(conn, schedules.named(conn, 'Morning mail'), 'paused', 0.0)
 	assert _accept(store).state == 'succeeded' and _schedules(store)[0].paused
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
+from dataclasses import asdict, replace
 from zoneinfo import ZoneInfo
 
 from bt.action_runner import NotDone, Operation
@@ -14,12 +15,11 @@ from bt.transcript import jobs, pitches, schedules
 from bt.transcript.actions import Action, Proposal
 from bt.transcript.direct import DirectError
 from bt.transcript.schedule_timing import Daily, Every, Timing, from_json, moment, parse_days
-from bt.transcript.schedules import ABSENT, Definition, Schedule
+from bt.transcript.schedules import ABSENT, STATES, Definition, Schedule
 from bt.transcript.store import get_store
 
 KIND = "save_schedule"
 LONGEST = {"name": 80, "instruction": 16_000, "posts_when": 2_000}
-STATES = ("on", "paused", "deleted")
 EVERY_DAY = "every day"
 
 
@@ -34,9 +34,8 @@ def draft(
 	old = schedules.named(conn, words["name"])
 	wanted = Definition(**words, provider=get_config().provider, timing=timing)
 	if old:  # the one the owner chose, or was given, when it was new
-		wanted = Definition(old.definition.name, wanted.instruction, wanted.posts_when, old.definition.provider, timing)
-	arguments = {
-		"name": wanted.name, "instruction": wanted.instruction, "posts_when": wanted.posts_when, "provider": wanted.provider,
+		wanted = replace(wanted, name=old.definition.name, provider=old.definition.provider)
+	arguments = asdict(wanted) | {
 		"timing": timing.to_json(), "when": timing.describe(), "starts": _starts(old, timing, time.time()),
 	}
 	summary = f"{'Change' if old else 'Start'} the schedule {wanted.name}"
@@ -145,7 +144,7 @@ def set_state(conn: sqlite3.Connection, name: str, state: str) -> str:
 	"""Call inside a transaction. Turns a schedule on, pauses it or deletes it, and returns what to tell the model."""
 	_check_state(state)
 	before = _existing(conn, name)
-	after = schedules.set_state(conn, name, state, time.time())
+	after = schedules.set_state(conn, before, state, time.time())
 	if after and not after.paused:
 		return f"{after.definition.name} is on. It next runs {_next(after.definition.timing, after.next_run)}."
 	return f"{before.definition.name} is {state}."

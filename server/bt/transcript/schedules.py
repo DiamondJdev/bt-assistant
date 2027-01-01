@@ -9,14 +9,14 @@ import hashlib
 import json
 import sqlite3
 import time
-from dataclasses import dataclass, replace
-from typing import Any, Literal
+from dataclasses import dataclass
+from typing import Any
 
 from bt.transcript import changes, jobs
 from bt.transcript.schedule_timing import Timing, from_json
 from bt.transcript.store import TranscriptStore
 
-State = Literal["on", "paused", "deleted"]
+STATES = ("on", "paused", "deleted")
 ABSENT = "absent"  # the revision of a name that no schedule has
 
 
@@ -95,13 +95,12 @@ def accept(conn: sqlite3.Connection, schedule_id: str, definition: Definition, n
 	timing = json.dumps(definition.timing.to_json())
 	schedule = named(conn, definition.name)
 	if schedule is None:
-		written = time.time()
 		conn.execute(
 			"""INSERT INTO schedules (id, name, instruction, posts_when, provider, timing, next_run, revision, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
 			(
 				schedule_id, definition.name, definition.instruction, definition.posts_when, definition.provider, timing,
-				definition.timing.next_run(now), written, written,
+				definition.timing.next_run(now), now, now,
 			),
 		)
 		changes.record(conn, "schedule", schedule_id, 1)
@@ -113,11 +112,8 @@ def accept(conn: sqlite3.Connection, schedule_id: str, definition: Definition, n
 	)
 
 
-def set_state(conn: sqlite3.Connection, name: str, state: State, now: float) -> Schedule | None:
-	"""Returns it as it is now, or None once deleted. Raises LookupError if there is none. Doesn't stop a check that is going."""
-	schedule = named(conn, name)
-	if schedule is None:
-		raise LookupError(name)
+def set_state(conn: sqlite3.Connection, schedule: Schedule, state: str, now: float) -> Schedule | None:
+	"""`state` is one of STATES. Returns it as it is now, or None once deleted. Doesn't stop a check that is going."""
 	if state == "deleted":
 		conn.execute("DELETE FROM schedules WHERE id = ?", (schedule.id,))
 		changes.record(conn, "schedule", schedule.id, schedule.revision + 1, deleted=True)
@@ -127,7 +123,7 @@ def set_state(conn: sqlite3.Connection, name: str, state: State, now: float) -> 
 	# Counted from now, so that what it missed while it was paused doesn't start at once.
 	next_run = schedule.next_run if state == "paused" else schedule.definition.timing.next_run(now)
 	_write(conn, schedule, paused=int(state == "paused"), next_run=next_run)
-	return replace(schedule, paused=state == "paused", next_run=next_run, revision=schedule.revision + 1)
+	return find(conn, schedule.id)
 
 
 def _write(conn: sqlite3.Connection, schedule: Schedule, **fields: Any) -> None:
