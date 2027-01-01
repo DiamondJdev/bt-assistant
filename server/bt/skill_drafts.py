@@ -11,7 +11,7 @@ from bt.action_runner import AGENT_SESSION, NotDone, Operation
 from bt.config import get_config
 from bt.skill_library import SkillError, get_skills
 from bt.tools.registry import ToolContext
-from bt.transcript import actions, pitches
+from bt.transcript import actions, inbox, pitches
 from bt.transcript.actions import Action, Proposal
 from bt.transcript.store import get_store
 
@@ -69,7 +69,9 @@ def _ask(conn: sqlite3.Connection, session_id: str, proposal: Proposal, title: s
 	if here:
 		actions.insert_action(conn, session_id, here[0] + 1, proposal, now)
 		return "this conversation"
-	actions.insert_pitch(conn, "bt", title, text, [proposal], now)
+	# In an Inbox reply it's one of that job's own, so it shows under the reply.
+	job_id = session_id if inbox.is_inbox_job(conn, session_id) else None
+	actions.insert_pitch(conn, "bt", title, text, [proposal], now, job_id)
 	# So the conversation that asked, or the one its job came from, hears what became of it.
 	for asker, branch in conn.execute(
 		"SELECT id, active_branch FROM sessions WHERE id = ?1 UNION ALL SELECT session_id, branch_id FROM jobs WHERE id = ?1", (session_id,)
@@ -102,7 +104,7 @@ async def _landed(action: Action) -> bool | None:
 
 
 OPERATION = Operation(
-	_install, lambda: None if get_config().tools_enabled else "BT's tools are turned off.", _current, _landed
+	_install, lambda: None if get_config().tools_enabled else "BT's tools are turned off.", _current, _landed, typed_yes=True
 )
 
 

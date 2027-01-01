@@ -156,7 +156,7 @@ class Conversation:
 	session_id: str
 	ctx: ToolContext | None
 	client_tools: tuple[dict[str, Any], ...] = ()
-	# Exactly these tools and no live questions to the owner: a delegated job.
+	# Exactly these tools and no live questions to the owner: a job.
 	tools: tuple[CatalogTool, ...] | None = None
 	# Unset leaves the choice to the configuration, then the CLI.
 	model: str | None = None
@@ -167,7 +167,7 @@ class Conversation:
 	# Set for a temporary chat: the only folder its CLI may keep files in, removed after the turn.
 	private_dir: str | None = None
 	files: FileAccess | None = None  # unset leaves the CLI without file or command tools
-	# Replaces BT's system prompt for one question that no chat keeps. The CLI saves no session. Set `tools` to () with it.
+	# Replaces BT's system prompt for one answer in a session that nothing resumes. The CLI saves none. Set `tools` with it.
 	instructions: str | None = None
 
 

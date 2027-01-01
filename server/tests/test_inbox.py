@@ -3,6 +3,7 @@
 import asyncio
 import sqlite3
 import time
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -252,7 +253,7 @@ def test_a_batch_is_reported_once_when_the_last_one_ends(store, ledger):
 	assert len(said(store)) == 3 and last.quoted_turn_id == pitch(store, made)['turn_id']
 	assert last.text.splitlines() == ['Done: Write a. Written.', "That didn't work: Write refused. The ledger said no.", 'Done: Write c. Written.']
 	# A second try reports only itself.
-	ledger.run, original = (lambda action: original(actions.replace(action, arguments={'n': 'ok'}))), ledger.run
+	ledger.run, original = (lambda action: original(replace(action, arguments={'n': 'ok'}))), ledger.run
 	press(store, 'approve', ids[1])
 	run_approved(store, ledger.operation())
 	assert store.history(INBOX)[-1].text == 'Done: Write refused. Written.'

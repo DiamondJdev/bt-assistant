@@ -124,6 +124,16 @@ def _delegate(conn: sqlite3.Connection, profile_id: str, args: Delegate) -> dict
 	)
 
 
+class InboxSend(CommandArgs):
+	text: Annotated[str, Field(min_length=1, max_length=16_000, pattern=r"\S")]
+	quoted_turn_id: str | None  # the message it answers
+	seen_turn_id: str | None  # the last one the app was showing
+
+
+def _inbox_send(conn: sqlite3.Connection, profile_id: str, args: InboxSend) -> dict[str, Any]:
+	return jobs.send(conn, args.text, args.quoted_turn_id, args.seen_turn_id)
+
+
 class CancelJob(CommandArgs):
 	job_id: str
 	revision: Annotated[int, Field(ge=1)]
@@ -214,6 +224,7 @@ COMMANDS: dict[str, Command] = {
 	"draft_skill": Command(DraftSkill, _draft_skill),
 	"propose_skill_deletion": Command(ProposeSkillDeletion, _propose_skill_deletion),
 	"cancel_job": Command(CancelJob, _cancel_job),
+	"inbox_send": Command(InboxSend, _inbox_send),
 	"save_memory": Command(SaveMemory, _save_memory, memory_edits.settling, memory_edits.confirm),
 	"correct_memory": Command(CorrectMemory, _correct_memory, memory_edits.settling, memory_edits.confirm),
 	"delete_memory": Command(DeleteMemory, _delete_memory, memory_edits.settling, memory_edits.confirm),

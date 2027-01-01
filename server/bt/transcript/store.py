@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -401,7 +401,7 @@ class TranscriptStore:
 	_TURN_COLUMNS = "id, session_id, ts, role, text, input_mode, compute, context, branch_id, steps, quoted_turn_id"
 
 	# Turns on a branch's path that match `where`, oldest first. Call under the lock.
-	def _on_path(self, session_id: str, branch_id: str, where: str, **values: int) -> list[Turn]:
+	def _on_path(self, session_id: str, branch_id: str, where: str, **values: int | str) -> list[Turn]:
 		rows = self._conn.execute(
 			f"{PATH} SELECT {self._TURN_COLUMNS} FROM path WHERE {where} ORDER BY at",
 			{"session": session_id, "branch": branch_id, **values},
@@ -440,6 +440,12 @@ class TranscriptStore:
 		with self._lock:
 			branch = self._branch(session_id, branch_id)
 			return self._on_path(session_id, branch, "at > :last - :count AND at <= :last", last=at, count=count)
+
+	# The ones on the active branch with these ids, oldest first.
+	def turns_of(self, session_id: str, turn_ids: Collection[str]) -> list[Turn]:
+		with self._lock:
+			branch = self._branch(session_id, None)
+			return self._on_path(session_id, branch, "id IN (SELECT value FROM json_each(:ids))", ids=json.dumps(list(turn_ids)))
 
 	def turn_count(self, session_id: str, *, branch_id: str | None = None) -> int:
 		with self._lock:
