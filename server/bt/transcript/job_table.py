@@ -11,7 +11,7 @@ from typing import Any
 from bt.transcript.pitches import row
 
 SCHEMA = """
--- Work the owner handed to Firefly, and replies in Inbox. Its actions carry its id.
+-- Work the owner handed to Firefly, scheduled checks, and replies in Inbox. Its actions carry its id.
 CREATE TABLE IF NOT EXISTS jobs (
 	id TEXT PRIMARY KEY,
 	kind TEXT NOT NULL DEFAULT 'delegated',  -- a key of transcript/jobs.py's KINDS
@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS jobs (
 	last_tool TEXT,
 	step_log TEXT NOT NULL DEFAULT '[]',  -- each step as JSON: its tool, whether it worked, the action it asked for
 	decides_upto REAL,           -- a reply may decide only requests from before this
+	silent INTEGER NOT NULL DEFAULT 0,  -- it ended with nothing to say, so it has no result turn
+	schedule_id TEXT,            -- what started a check; the schedule may be gone
+	attempts INTEGER NOT NULL DEFAULT 0,  -- provider turns it started
+	told_waiting INTEGER NOT NULL DEFAULT 0,  -- Inbox already says that this check can't run yet
 	revision INTEGER NOT NULL,
 	created_at REAL NOT NULL,
 	updated_at REAL NOT NULL
@@ -42,6 +46,6 @@ CREATE TABLE IF NOT EXISTS jobs (
 def load_job(conn: sqlite3.Connection, job_id: str) -> dict[str, Any] | None:
 	return row(
 		conn,
-		"""SELECT id, kind, session_id, branch_id, turn_id, instruction, provider, mac_profile, state, reason, outcome,
-			cancel_requested, result_turn_id, steps, last_tool, created_at, updated_at FROM jobs WHERE id = ?""", job_id,
+		"""SELECT id, session_id, branch_id, turn_id, instruction, provider, mac_profile, state, reason, outcome,
+			cancel_requested, result_turn_id, steps, last_tool, kind, silent, schedule_id, created_at, updated_at FROM jobs WHERE id = ?""", job_id,
 	)

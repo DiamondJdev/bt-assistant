@@ -374,12 +374,12 @@ public final class DirectTurnCoordinator {
 
     /// The tools made for one turn, which work on its own conversation.
     private func ownTools(sessionID: String, revision: Int, turnID: String) -> [any ToolModule] {
-        let drafting = SkillDrafting { [weak self] tool, words in
-            guard let self else { throw DirectChannel.Lost() }
-            let result = try await command(tool, words.mapValues(JSONValue.string).merging(["session_id": .string(sessionID)]) { $1 })
-            guard case .string(let message)? = result["message"] else { throw DirectChannel.Lost() }
+        let change = { @MainActor [weak self] (tool: String, words: [String: JSONValue]) async throws -> String in
+            guard case .string(let message)? = try await self?.command(tool, words)["message"] else { throw DirectChannel.Lost() }
             return message
         }
+        let asker: [String: JSONValue] = ["session_id": .string(sessionID)]
+        let drafting = SkillDrafting { tool, words in try await change(tool, words.mapValues(JSONValue.string).merging(asker) { $1 }) }
         let library = LibraryTools(
             read: { [weak self] tool, args in try await self?.read(.library(turnID: turnID, tool: tool, args: args)) ?? "" },
             save: { [weak self] words in
@@ -387,8 +387,12 @@ public final class DirectTurnCoordinator {
                 return name
             }
         )
-        guard revision > 1 else { return [drafting, library] }  // nothing to read back
-        return [drafting, library, ConversationReader { [weak self] at, count, textOffset in
+        let schedules = ScheduleTools(
+            list: { [weak self] in try await self?.read(.library(turnID: turnID, tool: ScheduleTools.list, args: [:])) ?? "" },
+            change: { tool, words in try await change(tool, tool == ScheduleTools.draft ? words.merging(asker) { $1 } : words) }
+        )
+        guard revision > 1 else { return [drafting, library, schedules] }  // nothing to read back
+        return [drafting, library, schedules, ConversationReader { [weak self] at, count, textOffset in
             try await self?.read(.read(turnID: turnID, at: at, count: count, textOffset: textOffset)) ?? ""
         }]
     }

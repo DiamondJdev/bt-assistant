@@ -1,4 +1,4 @@
-"""Runs jobs on this server: what the owner delegated, apart from the conversations it came from, and replies in Inbox.
+"""Runs jobs on this server: what the owner delegated, apart from the conversations it came from, scheduled checks, and replies in Inbox.
 
 transcript/jobs.py holds each job's state. Every change there, and everything a job can wait for, ends in kick(),
 which takes each open job one step further. So a restart needs nothing but the first kick.
@@ -15,7 +15,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager, context
 from functools import partial
 from typing import Any
 
-from bt import inbox_reply
+from bt import checks, inbox_reply
 from bt.action_runner import ActionRunner, source_of
 from bt.approvals import APPROVALS
 from bt.config import get_config
@@ -30,7 +30,7 @@ from bt.llm.tokens import TOKENS
 from bt.llm.tool_catalog import CatalogTool, reader_tool, registry_tool, summarize
 from bt.personality.system_prompt import render_system_prompt, turn_note
 from bt.tools.registry import MissingArguments, ToolFailure, ToolSpec, check_required, default_context, specs
-from bt.transcript import attachments, branches, jobs
+from bt.transcript import attachments, branches, inbox, jobs
 from bt.transcript.actions import Proposal
 from bt.transcript.direct import DirectError
 from bt.transcript.inbox import INBOX
@@ -92,8 +92,8 @@ class JobRunner:
 	# After Approvals.start(), which marks what the last process left running.
 	def start(self) -> None:
 		loop = asyncio.get_running_loop()
-		# ponytail: one attempt at a time in each lane, so a long job holds up the others. Raise it if that hurts.
-		self._lanes = {kind.lane: asyncio.Semaphore(1) for kind in KINDS.values()}
+		# ponytail: one attempt at a time in each lane, so a long job holds up the others like it. Raise it if that hurts.
+		self._lanes = {lane: asyncio.Semaphore(1) for lane in {kind.lane for kind in jobs.KINDS.values()}}
 
 		def moved() -> None:  # on whichever thread wrote
 			with suppress(RuntimeError):  # the loop closed
@@ -204,7 +204,7 @@ class JobRunner:
 
 	async def _attempt(self, job_id: str) -> None:
 		store, loop, job = self._store(), asyncio.get_running_loop(), self._job(job_id)
-		lane = self._lanes[KINDS[job.kind].lane]
+		lane = self._lanes[job.rules.lane]
 		if missing := self._missing(job):
 			return self._end(job_id, "paused", missing)
 		try:
@@ -239,7 +239,7 @@ class JobRunner:
 				continue
 			with self._store().transaction() as conn:
 				job, seen = jobs.find(conn, job_id), jobs.actions_seen(conn, job_id)
-				jobs.move(conn, job, "running", provider=key, seen_actions=jobs.NOT_STARTED)
+				jobs.start(conn, job, key)
 			try:
 				answer = await self._run(self._job(job_id), key)
 			except TurnFailed as exc:
@@ -274,8 +274,10 @@ class JobRunner:
 			job = jobs.find(conn, job_id)
 			if state == "failed":
 				jobs.move(conn, job, state, outcome=why)
-			else:
-				jobs.move(conn, job, state, why)
+				return
+			jobs.move(conn, job, state, why)
+			if why != BEHIND:
+				jobs.say_waiting(conn, jobs.find(conn, job_id), why)
 
 	async def _delegated(self, job: Job, key: str) -> tuple[Conversation, TurnInput]:
 		store = self._store()
@@ -286,11 +288,11 @@ class JobRunner:
 		if at is None:
 			raise TurnFailed(Failure("other", LOST_TURN, False))
 		tools = self._tools(job, at)
+		prompt = render_system_prompt(surface="text", provider=key)
 		conv = Conversation(job.id, None, tools=tools)
 		text = "\n\n".join([FRAME, job.instruction, *([BEFORE, job.answer] if job.answer else [])])
 		note = "\n\n".join(filter(None, [turn_note(job.instruction), actions_note(known)]))
 		offered = json.dumps([[t.name, t.description, t.input_schema] for t in tools])
-		prompt = render_system_prompt(surface="text", provider=key)
 
 		def room_for(files: tuple[File, ...]) -> Budget:
 			return budget(None, prompt, offered, message_text(TurnInput(text, note, [], files=files)))
@@ -298,13 +300,22 @@ class JobRunner:
 		files, left = await asyncio.to_thread(self._files, attached, lambda files: room_for(files).fits)
 		if left:
 			note = f"{note}\n\n{UNREADABLE.format(names=', '.join(left))}"
-		room, kind = room_for(files), KINDS[job.kind]
+		room = room_for(files)
 		if not room.fits:
 			raise TurnFailed(Failure("too_large", turns.TOO_LARGE.format(needed=room.needed, window=room.window), False))
 		read = store.turns_upto(job.session_id, at, turns.PREAMBLE_TURNS, branch_id=job.branch_id)
-		limit = min(kind.history_bytes, room.history_bytes)
+		limit = min(job.rules.history_bytes, room.history_bytes)
 		preamble = handoff_preamble(read, first=True, start=at - len(read) + 1, limit_bytes=limit)
 		return conv, TurnInput(text, note, [], preamble=preamble, history_bytes=limit, files=files)
+
+	async def _check(self, job: Job, key: str) -> tuple[Conversation, TurnInput]:
+		store = self._store()
+		with store.transaction() as conn:
+			readable, open_now = branches.revision(conn, INBOX, job.branch_id), inbox.open_requests(conn)
+		tools = (*self._tools(job, readable), self._counted(job.id, inbox_reply.search_tool(store)))
+		note = "\n\n".join([turn_note(job.instruction), inbox_reply.requests_note(open_now), inbox_reply.standing_note()])
+		text = f"{checks.FRAME}\n\n{job.instruction}"
+		return inbox_reply.turn(store, job, text, note, checks.prompt(key), checks.MODELS[key], tools)
 
 	async def _inbox(self, job: Job, key: str) -> tuple[Conversation, TurnInput]:
 		store = self._store()
@@ -327,7 +338,7 @@ class JobRunner:
 
 	# One turn in a session of its own.
 	async def _run(self, job: Job, key: str) -> str:
-		conv, turn = await (self._delegated if KINDS[job.kind].waits_for_approval else self._inbox)(job, key)
+		conv, turn = await {"check": self._check, "reply": self._inbox, "delegated": self._delegated}[job.kind](job, key)
 		io = TurnIO()
 		turns.LIVE[job.id] = (conv, io)  # before the session opens: Codex asks /mcp for its tools then
 		try:
@@ -337,7 +348,9 @@ class JobRunner:
 				except Exception as exc:
 					raise TurnFailed(Failure("crashed", type(exc).__name__, True)) from exc
 				try:
-					return (await turns.run_turn(session, key, turn, io, None)).text
+					jobs.counted(self._store(), job.id)
+					result = await turns.run_turn(session, key, turn, io, None)
+					return result.final if job.kind == "check" else result.text
 				finally:
 					with suppress(Exception):
 						await session.close()

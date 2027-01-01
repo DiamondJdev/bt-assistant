@@ -31,6 +31,7 @@ Names used in this project, in alphabetical order within each group.
 
 - **Approval.** Your yes or no before a tool changes something.
 - **Branch.** One version of a conversation. Editing an earlier message starts a new branch and keeps the old one.
+- **Check.** One run of a schedule. It posts a message in Inbox or stays silent.
 - **Direct turn.** A turn that BT Dev runs on the Mac. The server still stores it.
 - **Inbox.** The screen with everything that waits for your answer. On the server it is also one conversation that never ends, where BT posts each request and answers your messages. No screen shows that conversation yet.
 - **Job.** Longer work that you send to the server. It runs there on its own and the answer appears in the chat. Each reply in Inbox is a short job of its own.
@@ -38,6 +39,7 @@ Names used in this project, in alphabetical order within each group.
 - **Memory.** A short note that BT keeps about you, stored as a Markdown file.
 - **Pitch.** An item in Inbox: something BT or another agent proposes and that you accept or decline. It has a small conversation of its own, and its text is also a message in Inbox.
 - **Receipt.** The saved record that something happened. BT uses it to avoid doing the same thing twice after a lost connection.
+- **Schedule.** Something BT does by itself at set times, once you accept it in Inbox. See [schedules](SERVER.md#schedules).
 - **Session.** Two meanings. In the database and the API, a session is one conversation. In the provider code, it is the live `claude` or `codex` conversation that BT keeps open to answer it.
 - **Skill.** A folder with instructions that a model can read when a task needs them.
 - **Standing instructions.** What you do and don't want to hear about in Inbox. BT keeps them in the memory `inbox-instructions`.

@@ -16,9 +16,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from bt import skill_drafts
+from bt import schedule_drafts, skill_drafts
 from bt.config import get_config
-from bt.skill_library import SkillError
 from bt.transcript import actions, branches, changes, deletions, jobs, memory_edits, titles
 from bt.transcript.direct import DirectError, not_inbox
 from bt.transcript.store import TranscriptStore
@@ -193,7 +192,7 @@ class DraftSkill(CommandArgs):
 
 
 def _draft_skill(conn: sqlite3.Connection, profile_id: str, args: DraftSkill) -> dict[str, Any]:
-	return _propose_skill(conn, args.session_id, lambda: skill_drafts.draft(conn, args.session_id, args.name, args.description, args.body))
+	return _propose(conn, args.session_id, lambda: skill_drafts.draft(conn, args.session_id, args.name, args.description, args.body))
 
 
 class ProposeSkillDeletion(CommandArgs):
@@ -202,16 +201,45 @@ class ProposeSkillDeletion(CommandArgs):
 
 
 def _propose_skill_deletion(conn: sqlite3.Connection, profile_id: str, args: ProposeSkillDeletion) -> dict[str, Any]:
-	return _propose_skill(conn, args.session_id, lambda: skill_drafts.draft_deletion(conn, args.session_id, args.name))
+	return _propose(conn, args.session_id, lambda: skill_drafts.draft_deletion(conn, args.session_id, args.name))
 
 
-def _propose_skill(conn: sqlite3.Connection, session_id: str, propose: Callable[[], str]) -> dict[str, Any]:
+class DraftSchedule(CommandArgs):
+	session_id: str  # the conversation BT drafts in
+	name: str
+	instruction: str
+	posts_when: str
+	at: str = ""
+	days: str = ""
+	every_minutes: int = 0
+	time_zone: str = ""
+
+
+def _draft_schedule(conn: sqlite3.Connection, profile_id: str, args: DraftSchedule) -> dict[str, Any]:
+	return _propose(conn, args.session_id, lambda: schedule_drafts.draft(conn, **args.model_dump()))
+
+
+class SetSchedule(CommandArgs):
+	name: str
+	state: str
+
+
+def _set_schedule(conn: sqlite3.Connection, profile_id: str, args: SetSchedule) -> dict[str, Any]:
+	_require_tools()
+	return _said(lambda: schedule_drafts.set_state(conn, args.name, args.state))
+
+
+def _propose(conn: sqlite3.Connection, session_id: str, propose: Callable[[], str]) -> dict[str, Any]:
 	if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
 		raise DirectError("not_found", "BT doesn't have that conversation.")
 	_require_tools()
+	return _said(propose)
+
+
+def _said(change: Callable[[], str]) -> dict[str, Any]:
 	try:
-		return {"message": propose()}
-	except SkillError as exc:
+		return {"message": change()}
+	except ValueError as exc:
 		raise DirectError("invalid", str(exc)) from exc
 
 
@@ -223,6 +251,8 @@ COMMANDS: dict[str, Command] = {
 	"delegate": Command(Delegate, _delegate),
 	"draft_skill": Command(DraftSkill, _draft_skill),
 	"propose_skill_deletion": Command(ProposeSkillDeletion, _propose_skill_deletion),
+	"draft_schedule": Command(DraftSchedule, _draft_schedule),
+	"set_schedule": Command(SetSchedule, _set_schedule),
 	"cancel_job": Command(CancelJob, _cancel_job),
 	"inbox_send": Command(InboxSend, _inbox_send),
 	"save_memory": Command(SaveMemory, _save_memory, memory_edits.settling, memory_edits.confirm),

@@ -33,6 +33,7 @@ from bt.llm import sessions as llm_sessions
 from bt.llm import turns
 from bt.llm.provider import Conversation, TurnIO
 from bt.llm.status import STATUS, ollama_status
+from bt.scheduler import SCHEDULER
 from bt.titler import TITLER
 from bt.tools.registry import default_context
 from bt.llm import codex_rpc
@@ -73,11 +74,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 		# A mounted app's own lifespan never runs, so BT runs the MCP session manager.
 		async with MCP.running():
 			JOBS.start()
+			SCHEDULER.start()
 			TITLER.start()
 			try:
 				yield
 			finally:
 				await TITLER.stop()
+				await SCHEDULER.stop()
 				await JOBS.stop()  # before the actions it waits for, and while its provider can still reach /mcp
 	finally:
 		sweeping.cancel()

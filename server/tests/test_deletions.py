@@ -83,7 +83,7 @@ def test_a_deleted_conversation_leaves_nothing_behind(store):
 	before = rows(store)
 	sid = _full_chat(store)
 	same = {name for name, count in rows(store).items() if count == before[name]}
-	assert same == {'pitches', 'actions', 'action_links', 'memory_edits'}
+	assert same == {'pitches', 'actions', 'action_links', 'memory_edits', 'schedules'}
 	held = {key: e['revision'] for key, e in feed(store).items() if sid in str(e['state'])}
 	assert {kind for kind, _ in held} == {'branch', 'request', 'job'} and len(held) == 4  # two versions
 

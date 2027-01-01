@@ -216,11 +216,19 @@ def brief(store: TranscriptStore, job: Job, key: str, asked: Sequence[Turn], lat
 		turn_note(job.instruction), requests_note(open_now, job.decides_upto or 0.0, about), standing_note(), again,
 	]))
 	text, prompt = "\n\n".join(map(words, asked)), render_system_prompt(surface="inbox", provider=key)
+	return turn(store, job, text, note, prompt, MODELS.get(key), tools, {each.id for each in (*asked, *later)})
+
+
+def turn(
+	store: TranscriptStore, job: Job, text: str, note: str, prompt: str, model: str | None, tools: tuple[CatalogTool, ...],
+	leave_out: Collection[str] = (),
+) -> tuple[Conversation, TurnInput]:
+	"""One Inbox turn, with as much of the conversation as its kind may have."""
 	offered = json.dumps([[t.name, t.description, t.input_schema] for t in tools])
 	room = budget(None, prompt, offered, message_text(TurnInput(text, note, [])))
 	if not room.fits:
 		raise TurnFailed(Failure("too_large", turns.TOO_LARGE.format(needed=room.needed, window=room.window), False))
 	limit = min(KINDS[job.kind].history_bytes, room.history_bytes)
-	preamble = history(store, limit, {turn.id for turn in (*asked, *later)})
-	conv = Conversation(job.id, None, tools=tools, model=MODELS.get(key), instructions=prompt)
+	preamble = history(store, limit, leave_out)
+	conv = Conversation(job.id, None, tools=tools, model=model, instructions=prompt)
 	return conv, TurnInput(text, note, [], preamble=preamble, history_bytes=limit)

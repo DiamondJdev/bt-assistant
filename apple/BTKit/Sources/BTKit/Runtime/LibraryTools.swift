@@ -68,12 +68,19 @@ struct LibraryTools: ToolModule {
         }
         do {
             return name == Self.save ? "Saved as \(try await save(asked))." : try await read(name, asked)
-        } catch let refusal as DirectRefusal {
-            throw ToolError.failed(refusal.message)
-        } catch is DirectChannel.Lost {
-            throw ToolError.failed("BT's server isn't answering.")
         } catch {
-            throw ToolError.failed(error.localizedDescription)
+            throw ToolError.fromFirefly(error)
+        }
+    }
+}
+
+extension ToolError {
+    /// What the model hears when Firefly refused a call or couldn't be asked.
+    static func fromFirefly(_ error: any Error) -> ToolError {
+        switch error {
+        case let refusal as DirectRefusal: .failed(refusal.message)
+        case is DirectChannel.Lost: .failed("BT's server isn't answering.")
+        default: .failed(error.localizedDescription)
         }
     }
 }

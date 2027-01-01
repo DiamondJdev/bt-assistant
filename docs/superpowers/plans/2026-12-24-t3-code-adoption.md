@@ -108,10 +108,10 @@ The owner settled these on December 24, 2026.
 
 ### Tasks
 
-- [ ] Write the timing function first, with tests for both clock changes, weekdays, a time zone change and a late start.
-- [ ] Add the table, the loop and the change feed records. Test a crash on each side of the transaction, an open job, a schedule that's off, and a long downtime.
-- [ ] Add a tool that drafts a schedule or a change to one, the way `draft_skill` drafts a skill, and tools to list, pause and delete schedules. Offer them to turns on the server and on the Mac. Test that a draft never runs, that accepting it twice makes one schedule, and that a stale change is refused.
-- [ ] Let a scheduled job finish without posting. Test a silent run, a run that posts, and a failure.
+- [x] Write the timing function first, with tests for both clock changes, weekdays, a time zone change and a late start.
+- [x] Add the table, the loop and the change feed records. Test a crash on each side of the transaction, an open job, a schedule that's off, and a long downtime.
+- [x] Add a tool that drafts a schedule or a change to one, the way `draft_skill` drafts a skill, and tools to list, pause and delete schedules. Offer them to turns on the server and on the Mac. Test that a draft never runs, that accepting it twice makes one schedule, and that a stale change is refused.
+- [x] Let a scheduled job finish without posting. Test a silent run, a run that posts, and a failure.
 - [ ] Run a daily and an hourly schedule on Firefly for a week. Count the turns they use.
 
 Source checks for mail and calendar, the briefing's content, quiet hours and notifications stay in Phase 5.

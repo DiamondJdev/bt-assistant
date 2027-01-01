@@ -18,6 +18,7 @@ from bt.transcript import branches, changes
 from bt.transcript.branches import MAIN_BRANCH, PATH
 
 INBOX = "inbox"  # its session id
+OPENING = "This is where I write to you when something I check is worth it."
 
 SCHEMA = """
 -- Every Inbox message again, for searching by word stem. By turn_id, because a turn's rowid can change.
@@ -43,6 +44,14 @@ def post(
 	conn.execute("INSERT INTO inbox_search (turn_id, text) VALUES (?, ?)", (turn_id, text))
 	changes.record(conn, "branch", changes.branch_key(INBOX), branches.revision(conn, INBOX, MAIN_BRANCH))
 	return turn_id
+
+
+def newest(conn: sqlite3.Connection) -> str | None:
+	"""The last message on either side. None while there is no conversation yet."""
+	found = conn.execute(
+		"SELECT id FROM turns WHERE session_id = ? AND branch_id = ? ORDER BY ts DESC, rowid DESC LIMIT 1", (INBOX, MAIN_BRANCH)
+	).fetchone()
+	return found[0] if found else None
 
 
 def sent_at(conn: sqlite3.Connection, turn_id: str) -> float | None:

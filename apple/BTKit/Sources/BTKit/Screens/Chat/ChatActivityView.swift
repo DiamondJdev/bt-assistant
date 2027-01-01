@@ -83,6 +83,7 @@ extension ChatText {
         case "command": "a command"
         case "edit": "a file change"
         case LibraryTools.save: "saving a memory"
+        case ScheduleTools.set: "changing a schedule"
         default: "it"
         }
     }

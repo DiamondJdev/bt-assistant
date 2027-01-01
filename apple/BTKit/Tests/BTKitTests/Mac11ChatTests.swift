@@ -300,7 +300,7 @@ import Testing
         let sending = Task { await chat.send() }
         try await eventually { chat.activity.map(ChatText.step) == ["Read your calendar"] }
         #expect(ChatText.activity("calendar_list_events") == "Read your calendar")
-        #expect(LocalToolDispatcher.safeReads.union(LocalToolDispatcher.saves).allSatisfy { ChatText.activity($0) != $0 })
+        #expect(LocalToolDispatcher.safeReads.union(LocalToolDispatcher.proposals).union(LocalToolDispatcher.saves).allSatisfy { ChatText.activity($0) != $0 })
         provider.finish(FakeRuntime.ended())
         await sending.value
         #expect(chat.activity.isEmpty)

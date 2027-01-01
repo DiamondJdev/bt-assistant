@@ -327,6 +327,9 @@ enum ChatText {
         case "memory_search", "memory_read": "Looked through BT's memories"
         case "load_skill": "Opened a skill"
         case LibraryTools.save: "Saved a memory"
+        case ScheduleTools.draft: "Drafted a schedule"
+        case ScheduleTools.list: "Looked at BT's schedules"
+        case ScheduleTools.set: "Changed a schedule"
         default: tool
         }
     }

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from bt.config import CONFIG
-from bt.transcript import attachments, branches, changes, inbox, job_table, pitches, search
+from bt.transcript import attachments, branches, changes, inbox, job_table, pitches, schedule_table, search
 from bt.transcript.branches import MAIN_BRANCH, PATH
 from bt.llm.streaming import CUT_OFF_NOTICE
 
@@ -202,11 +202,17 @@ class TranscriptStore:
 		self._conn.create_function("is_leased", 1, self.is_leased)
 		self._conn.execute("PRAGMA foreign_keys=ON")
 		self._conn.execute("PRAGMA journal_mode=WAL")
-		self._conn.executescript(SCHEMA + branches.SCHEMA + pitches.SCHEMA + job_table.SCHEMA + attachments.SCHEMA + inbox.SCHEMA)
+		self._conn.executescript(
+			SCHEMA + branches.SCHEMA + pitches.SCHEMA + job_table.SCHEMA + schedule_table.SCHEMA + attachments.SCHEMA + inbox.SCHEMA
+		)
 		self._add_columns("turns", context="TEXT", steps="TEXT", quoted_turn_id="TEXT")
 		self._add_columns("actions", job_id="TEXT")
 		self._add_columns("pitches", turn_id="TEXT", reported="REAL")
-		self._add_columns("jobs", step_log="TEXT NOT NULL DEFAULT '[]'", kind="TEXT NOT NULL DEFAULT 'delegated'", decides_upto="REAL")
+		self._add_columns(
+			"jobs", step_log="TEXT NOT NULL DEFAULT '[]'", kind="TEXT NOT NULL DEFAULT 'delegated'", decides_upto="REAL",
+			silent="INTEGER NOT NULL DEFAULT 0", schedule_id="TEXT", attempts="INTEGER NOT NULL DEFAULT 0",
+			told_waiting="INTEGER NOT NULL DEFAULT 0",
+		)
 		self._migrate_providers()
 		self._migrate_branches()
 		self._conn.executescript(INDEXES)

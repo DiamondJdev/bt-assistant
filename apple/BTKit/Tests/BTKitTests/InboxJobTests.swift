@@ -46,6 +46,13 @@ import Testing
         hub.sockets.last?.push(try JSONEncoder().encode(frame(entries, seq: seq, live: true)))
     }
 
+    /// Home would list each silent one as finished work, and its conversation isn't in Chat.
+    @Test func scheduledChecksArentTheOwnersJobs() throws {
+        let check = try job("completed", ["session_id": "inbox", "kind": "check", "silent": 1])
+        #expect(InboxModel.jobs(in: [check]).isEmpty)
+        #expect(InboxModel.jobs(in: [try job("completed")]).count == 1)
+    }
+
     /// Chat open on a conversation of two turns, with these entries read.
     private func opened(_ entries: [ChangeEntry]) async throws -> (InboxModel, ChatModel) {
         hub.pages = [try frame(entries)]

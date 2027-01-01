@@ -174,6 +174,30 @@ import Testing
         }
     }
 
+    /// Listing reads, a draft waits for the owner, and setting one is a change of its own, so each has its own list.
+    @Test func everyScheduleToolIsOfferedAndEachCanBeTakenBack() async throws {
+        let dispatcher = dispatcher()
+        let own = ScheduleTools(list: { "None." }, change: { tool, _ in tool })
+        #expect(Set(dispatcher.begin(turnID: "t1", with: [own]).map(\.name)) == [ScheduleTools.list, ScheduleTools.draft, ScheduleTools.set, Self.read])
+        #expect(LocalToolDispatcher.safeReads.contains(ScheduleTools.list))
+        #expect(LocalToolDispatcher.proposals.contains(ScheduleTools.draft) && LocalToolDispatcher.saves.contains(ScheduleTools.set))
+        let calls = [
+            (ScheduleTools.list, "{}", "None."), (ScheduleTools.set, #"{"name":"Mail","state":"paused"}"#, "set_schedule"),
+            (ScheduleTools.draft, #"{"name":"Mail","instruction":"Look.","posts_when":"Always.","every_minutes":30}"#, "draft_schedule"),
+        ]
+        for (name, words, answer) in calls {
+            #expect(try await dispatcher.call(turnID: "t1", callID: name, name: name, arguments: Data(words.utf8)) == answer)
+            dispatcher.granted.remove(name)
+            await #expect(throws: ToolError.self) {
+                try await dispatcher.call(turnID: "t1", callID: name + "-2", name: name, arguments: Data(words.utf8))
+            }
+        }
+        dispatcher.granted.insert(ScheduleTools.set)
+        await #expect(throws: ToolError.self) {
+            try await dispatcher.call(turnID: "t1", callID: "c9", name: ScheduleTools.set, arguments: Data(#"{"name":"Mail","state":"gone"}"#.utf8))
+        }
+    }
+
     /// Every name on the list is a real read, and the checks understand its schema.
     @Test func theRealModulesOfferExactlyTheSafeReads() async throws {
         let container = try ModelContainer(
@@ -188,7 +212,7 @@ import Testing
             CodingModule(modelContext: container.mainContext, inboxDirectory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
             RoadmapModule(store: store),
         ])
-        #expect(Set(dispatcher.begin(turnID: "t1").map(\.name)) == LocalToolDispatcher.safeReads.subtracting([ConversationReader.name]).subtracting(LibraryTools.reads))
+        #expect(Set(dispatcher.begin(turnID: "t1").map(\.name)) == LocalToolDispatcher.safeReads.subtracting([ConversationReader.name, ScheduleTools.list]).subtracting(LibraryTools.reads))
         for (name, json) in [
             ("focus_get_status", "{}"), ("focus_get_stats", "{}"), ("coding_get_stats", #"{"days":7}"#),
             ("coding_list_sessions", #"{"date":"2026-12-22"}"#), ("roadmap_get", #"{"project_id":"notes"}"#),

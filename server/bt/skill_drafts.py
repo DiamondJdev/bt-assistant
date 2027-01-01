@@ -51,15 +51,15 @@ def draft(conn: sqlite3.Connection, session_id: str, name: str, description: str
 		intro += f" Like that one, it's for {arguments['surfaces']} chats only."
 	summary = f"{'Add' if source == 'absent' else 'Replace'} the skill {name}"
 	proposal = Proposal(KIND, arguments, summary, source_revision=source)
-	here = _ask(conn, session_id, proposal, f"New skill: {name}", f"{intro}\n\n{pitches.skill_text(arguments)}", REPLACED)
+	here = ask(conn, session_id, proposal, f"New skill: {name}", f"{intro}\n\n{pitches.skill_text(arguments)}", REPLACED)
 	return f"Drafted {name}. It's in {here}, and stays off until the owner accepts it there."
 
 
-def _ask(conn: sqlite3.Connection, session_id: str, proposal: Proposal, title: str, text: str, replaced: str) -> str:
-	"""Puts the question to the owner, in place of an older one about the same skill, and returns where it is."""
+def ask(conn: sqlite3.Connection, session_id: str, proposal: Proposal, title: str, text: str, replaced: str) -> str:
+	"""Puts the question to the owner, in place of an older one about the same name, and returns where it is."""
 	now = time.time()
 	for old, in conn.execute(
-		"SELECT id FROM actions WHERE kind = ? AND state IN ('proposed', 'failed') AND json_extract(arguments, '$.name') = ?",
+		"SELECT id FROM actions WHERE kind = ? AND state IN ('proposed', 'failed') AND json_extract(arguments, '$.name') = ? COLLATE NOCASE",
 		(proposal.kind, proposal.arguments["name"]),
 	).fetchall():
 		actions.move(conn, old, "superseded", replaced)
@@ -134,7 +134,7 @@ def draft_deletion(conn: sqlite3.Connection, session_id: str, name: str) -> str:
 	arguments = {"name": name, "files": files}
 	proposal = Proposal(DELETE, arguments, f"Delete the skill {name}", source_revision=source)
 	text = f"Delete the skill {name}? BT keeps it until you accept. Then its whole folder is deleted.\n\n{pitches.deletion_text(arguments)}"
-	here = _ask(conn, session_id, proposal, f"Delete a skill: {name}", text, ASKED_AGAIN)
+	here = ask(conn, session_id, proposal, f"Delete a skill: {name}", text, ASKED_AGAIN)
 	return f"Asked to delete {name}. It's in {here}, and the skill stays until the owner accepts there."
 
 

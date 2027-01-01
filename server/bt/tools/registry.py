@@ -100,7 +100,7 @@ def specs() -> list[ToolSpec]:
 	return [_REGISTRY[name] for name in sorted(_REGISTRY)]
 
 def load_builtins() -> None:
-	from bt.tools import builtin  # noqa: F401
+	from bt.tools import builtin, schedules  # noqa: F401
 
 def default_context(session_id: str, surface: str) -> ToolContext:
 	load_builtins()
