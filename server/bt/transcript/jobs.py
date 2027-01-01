@@ -294,7 +294,9 @@ def propose(store: TranscriptStore, job_id: str, call: actions.Proposal) -> str:
 		title = f"A Firefly job asks to run {call.kind}"
 		actions.insert_pitch(conn, "job", title, f"{title}: {call.summary}", [call], time.time(), job_id)
 		_step(conn, job, call.kind, call.id)
-	return "Pilot has to approve this first. Finish what you can without it. BT starts you again with the outcome."
+	if KINDS[job.kind].waits_for_approval:
+		return "Pilot has to approve this first. Finish what you can without it. BT starts you again with the outcome."
+	return "Pilot is asked under your message, with Yes and No. It isn't done yet, and BT reports what comes of it by itself."
 
 
 def decide(
@@ -342,8 +344,8 @@ def answering(conn: sqlite3.Connection, job: Job) -> tuple[int, int]:
 		"""SELECT turn_id FROM jobs WHERE kind = 'reply' AND (created_at, rowid) < (SELECT created_at, rowid FROM jobs WHERE id = ?)
 			ORDER BY created_at DESC, rowid DESC LIMIT 1""", (job.id,),
 	).fetchone()
-	at = lambda turn_id: branches.position(conn, job.session_id, job.branch_id, turn_id) or 0
-	return at(earlier[0]) if earlier else 0, at(job.turn_id)
+	after = branches.position(conn, job.session_id, job.branch_id, earlier[0]) if earlier else 0
+	return after or 0, branches.position(conn, job.session_id, job.branch_id, job.turn_id) or 0
 
 
 def used(store: TranscriptStore, job_id: str, tool: str) -> int:

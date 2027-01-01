@@ -459,6 +459,7 @@ async def test_a_reply_that_asks_ends_at_once_and_carries_the_request(path, ledg
 		job = rig.send('Write a')['job_id']
 		await rig.reaches(job, 'completed')
 		[asked] = rig.actions('proposed')
+		assert 'starts you again' not in rig.said[0]
 		assert rig.talk()[1:] == [('bt', 'Want me to write a?')]  # not also as a message of its own
 		assert rig.pitches() == [(asked.pitch_id, rig.last(), 2)]
 		assert steps(rig, job) == []  # asking isn't doing, and the request is under the message
