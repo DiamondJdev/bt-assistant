@@ -7,7 +7,7 @@ from datetime import datetime
 
 import pytest
 
-from bt import job_runner
+from bt import config, job_runner
 from bt.library import get_memory
 from bt.llm.handoff import HEADER_FIRST
 from bt.llm.provider import TextDelta, TurnEnd
@@ -17,7 +17,8 @@ from bt.transcript import actions, inbox, jobs
 from bt.transcript.actions import Proposal
 from bt.transcript.direct import DirectError
 from bt.transcript.inbox import INBOX
-from fakes.job_rig import MAC, Rig, calls, fails, hangs, reply, script, sync
+from fakes.codex_replay import FAKE_CODEX, sent, use_fixture
+from fakes.job_rig import Rig, calls, fails, hangs, reply, script, sync
 from test_actions import Ledger
 from test_jobs import _last_process, steps
 
@@ -429,7 +430,8 @@ async def test_the_other_provider_does_not_decide_again_either(path, ledger):
 
 
 @sync
-async def test_a_message_after_a_decision_does_not_join_that_reply(path, ledger):
+async def test_a_message_after_a_decision_gets_its_own_reply_after_that_one(path, ledger, monkeypatch):
+	monkeypatch.setattr(job_runner, 'RETRY_SECS', 0.2)
 	async with InboxRig(path, ledger, ready=('claude',)) as rig:
 		[one] = rig.ask('a')
 
@@ -437,10 +439,14 @@ async def test_a_message_after_a_decision_does_not_join_that_reply(path, ledger)
 			await rig.tools()['decide_request'].run({'request': one[:8], 'answer': 'no'})
 			for event in fails('usage_limit'):
 				yield event
-		script(rig, decides_then_runs_out)
+		script(rig, decides_then_runs_out, reply('Declined.'), reply('Morning.'))
 		first = rig.send('no')['job_id']
 		await rig.reaches(first, 'paused')
-		assert rig.send('yes')['job_id'] != first
+		second = rig.send('good morning')['job_id']
+		assert second != first
+		await rig.reaches(second, 'completed')
+		assert [turn.text.split('\n')[-1] for turn in rig.providers['claude'].turns] == ['no', 'no', 'good morning']
+		assert [text for role, text in rig.talk() if role == 'bt'][1:] == ['Declined.', 'Morning.']
 
 
 # -- asking --
@@ -497,3 +503,23 @@ async def test_standing_instructions_change_without_asking(path, ledger):
 		assert get_memory().find(STANDING).body == 'Never mention the gym.' and rig.actions() == []
 		await rig.reaches(rig.send('Forget that')['job_id'], 'completed')
 		assert 'Never mention the gym.' in rig.turn().note and get_memory().find(STANDING) is None
+
+
+# -- on Codex --
+
+
+def test_codex_gets_inboxs_prompt_and_tools(path, ledger, monkeypatch, tmp_path):
+	log = use_fixture(monkeypatch, tmp_path, 'text')
+	monkeypatch.setattr(config, '_config', replace(
+		config.get_config(), provider='codex', codex_bin=FAKE_CODEX, codex_home=str(tmp_path / 'home'), codex_cwd=str(tmp_path / 'cwd'),
+	))
+
+	@sync
+	async def go():
+		async with InboxRig(path, ledger, ready=('codex',)) as rig:
+			rig.runner._provider = job_runner.own_provider
+			await rig.reaches(rig.send('Hello')['job_id'], 'completed')
+	go()
+	[start] = [frame['params'] for frame in sent(log, 'thread/start')]
+	assert start['ephemeral'] and 'Write like a text message' in start['baseInstructions'] and 'model' not in start
+	assert start['config']['mcp_servers']['bt']['url'] == config.get_config().mcp_url
