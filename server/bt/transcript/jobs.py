@@ -328,7 +328,7 @@ def decide(
 		_step(conn, job, DECIDE_TOOL, worked=True, decided=f"{'yes' if verdict == 'approve' else 'no'} to “{asked['summary']}”")
 	if verdict == "decline":
 		return f"Declined: {asked['summary']}"
-	return f"Approved: {asked['summary']}\nBT does it now and reports what came of it in a message of its own, so don't say it's done."
+	return f"Approved: {asked['summary']}\nBT does it now, and Pilot sees what came of it before your reply. Don't say it's done, under way or still to come."
 
 
 def decided(conn: sqlite3.Connection, job_id: str) -> tuple[str, ...]:
