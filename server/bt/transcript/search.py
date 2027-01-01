@@ -7,6 +7,7 @@ from typing import Any
 
 from bt.transcript import pitches
 from bt.transcript.branches import PATH
+from bt.transcript.inbox import INBOX
 
 BEFORE, AFTER = 40, 120  # how much of a message is shown around a match
 
@@ -17,7 +18,7 @@ _LIST = f"""
 		'New conversation') AS shown,
 	MAX(COALESCE((SELECT MAX(ts) FROM turns WHERE session_id = s.id), 0), s.started_at) AS updated,
 	s.provider, s.fallback_from, s.active_branch
-	FROM sessions s WHERE {pitches.IN_CHAT}"""
+	FROM sessions s WHERE s.id != '{INBOX}' AND {pitches.IN_CHAT}"""
 _NEWEST = " ORDER BY updated DESC"
 
 

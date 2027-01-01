@@ -65,6 +65,7 @@ class TurnResult:
 	fallback_from: str | None = None  # the conversation's fallback note after this turn
 	fell_back: Fallback | None = None  # this turn's fallback, if any
 	steps: tuple[dict[str, Any], ...] = ()  # what it did besides writing, as stored with the reply
+	final: str = ""  # the last thing it wrote, without what it said while it worked
 
 
 # "Ask Codex …" / "ask Claude …" at the start of a message picks the provider for that turn only.
@@ -112,14 +113,14 @@ async def run_turn(
 	io: TurnIO,
 	on_delta: Callable[[str], Awaitable[None]] | None,
 ) -> TurnResult:
-	parts: list[str] = []
+	parts: list[TextDelta] = []
 	steps: dict[str, dict[str, Any]] = {}  # by id, so a tool's result lands on its call
 	acted = False  # used a tool, which a retry would repeat
 	try:
 		await session.start_turn(turn, io)
 		async for event in session.events():
 			if isinstance(event, TextDelta):
-				parts.append(event.chunk)
+				parts.append(event)
 				if on_delta:
 					await on_delta(event.chunk)
 			elif found := _step(event):
@@ -130,11 +131,13 @@ async def run_turn(
 					raise TurnFailed(event.failure or Failure("other", "failed", True), bool(parts or acted))
 				if event.status == "interrupted":
 					raise TurnFailed(Failure("other", "interrupted", True), bool(parts or acted))
-				text = "".join(parts).strip()
+				text = "".join(part.chunk for part in parts).strip()
 				if not text:
 					raise TurnFailed(Failure("other", "The model returned an empty reply.", True), acted)
 				used = tuple(step["name"] for step in steps.values() if step["kind"] == "tool")
-				return TurnResult(text, provider_key, used, steps=tuple(steps.values()))
+				last = next(part.item_id for part in reversed(parts) if part.chunk.strip())
+				final = "".join(part.chunk for part in parts if part.item_id == last).strip()
+				return TurnResult(text, provider_key, used, steps=tuple(steps.values()), final=final)
 	except TurnFailed:
 		raise
 	except Exception:

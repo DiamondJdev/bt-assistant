@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from bt.transcript import branches, job_table, pitches
+from bt.transcript import branches, job_table, pitches, schedule_table
 from bt.transcript.branches import MAIN_BRANCH
 
 PAGE = 200
@@ -80,6 +80,7 @@ LOADERS: dict[str, Loader] = {
 	"pitch": pitches.load_pitch,
 	"action": pitches.load_action,
 	"job": job_table.load_job,
+	"schedule": schedule_table.load_schedule,
 }
 
 
@@ -132,6 +133,7 @@ def open_feed(conn: sqlite3.Connection) -> None:
 			UNION ALL SELECT 'pitch', id, revision, created_at FROM pitches
 			UNION ALL SELECT 'action', id, revision, created_at FROM actions
 			UNION ALL SELECT 'job', id, revision, created_at FROM jobs
+			UNION ALL SELECT 'schedule', id, revision, created_at FROM schedules
 		) o LEFT JOIN changes c ON c.kind = o.kind AND c.object_id = o.id
 		WHERE c.revision IS NOT o.revision ORDER BY o.made""", (MAIN_BRANCH,),
 	).fetchall()

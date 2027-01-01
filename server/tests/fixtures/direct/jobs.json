@@ -45,6 +45,9 @@
    "result_turn_id": null,
    "steps": 0,
    "last_tool": null,
+   "kind": "delegated",
+   "silent": 0,
+   "schedule_id": null,
    "created_at": 1000.0,
    "updated_at": 1000.0
   }

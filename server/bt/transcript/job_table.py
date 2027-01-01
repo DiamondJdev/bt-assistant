@@ -1,4 +1,4 @@
-"""The table of delegated jobs and what apps see of it. transcript/jobs.py writes it.
+"""The table of jobs and what apps see of it. transcript/jobs.py writes it.
 
 This imports only its sibling pitches.py, because the store and the change feed both need it.
 """
@@ -11,7 +11,7 @@ from typing import Any
 from bt.transcript.pitches import row
 
 SCHEMA = """
--- Work the owner handed to Firefly. Its actions carry its id.
+-- Work the owner handed to Firefly, and scheduled checks. Its actions carry its id.
 CREATE TABLE IF NOT EXISTS jobs (
 	id TEXT PRIMARY KEY,
 	session_id TEXT NOT NULL REFERENCES sessions(id),
@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS jobs (
 	steps INTEGER NOT NULL DEFAULT 0,
 	last_tool TEXT,
 	step_log TEXT NOT NULL DEFAULT '[]',  -- each step as JSON: its tool, whether it worked, the action it asked for
+	kind TEXT NOT NULL DEFAULT 'delegated',  -- a key of transcript/jobs.py's KINDS
+	silent INTEGER NOT NULL DEFAULT 0,  -- it ended with nothing to say, so it has no result turn
+	schedule_id TEXT,            -- what started a check; the schedule may be gone
+	attempts INTEGER NOT NULL DEFAULT 0,  -- provider turns it started
 	revision INTEGER NOT NULL,
 	created_at REAL NOT NULL,
 	updated_at REAL NOT NULL
@@ -41,5 +45,5 @@ def load_job(conn: sqlite3.Connection, job_id: str) -> dict[str, Any] | None:
 	return row(
 		conn,
 		"""SELECT id, session_id, branch_id, turn_id, instruction, provider, mac_profile, state, reason, outcome,
-			cancel_requested, result_turn_id, steps, last_tool, created_at, updated_at FROM jobs WHERE id = ?""", job_id,
+			cancel_requested, result_turn_id, steps, last_tool, kind, silent, schedule_id, created_at, updated_at FROM jobs WHERE id = ?""", job_id,
 	)

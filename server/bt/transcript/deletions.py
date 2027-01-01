@@ -13,6 +13,7 @@ from contextlib import contextmanager
 
 from bt.transcript import attachments, branches, changes
 from bt.transcript.direct import DirectError
+from bt.transcript.inbox import INBOX
 from bt.transcript.jobs import OPEN
 from bt.transcript.store import TranscriptStore
 
@@ -70,6 +71,8 @@ def erase(conn: sqlite3.Connection, session_id: str) -> None:
 
 def refusal(conn: sqlite3.Connection, session_id: str) -> DirectError | None:
 	"""Why it can't be deleted, whatever is stopped first."""
+	if session_id == INBOX:
+		return DirectError("invalid", "Inbox can't be deleted.")
 	if not _any(conn, "SELECT 1 FROM sessions WHERE id = :id", session_id):
 		return DirectError("not_found", "BT doesn't have that conversation.")
 	# One the owner approved here, or for a job from here.

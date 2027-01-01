@@ -1,4 +1,4 @@
-"""Jobs the owner delegated: what each may do next, and everything written about one.
+"""Jobs, which are work the owner delegated and scheduled checks: what each may do next, and everything written about one.
 
 bt/job_runner.py runs them. Every function that takes a connection belongs inside a transaction.
 """
@@ -12,12 +12,27 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from bt.transcript import actions, branches, changes, pitches
+from bt import checks
+from bt.transcript import actions, branches, changes, inbox, pitches, schedule_table
 from bt.transcript.branches import PATH
 from bt.transcript.direct import DirectError, new_id
+from bt.transcript.inbox import INBOX
 from bt.transcript.pitches import row
 from bt.transcript.store import TranscriptStore, Turn
 
+
+@dataclass(frozen=True)
+class Kind:
+	waits_for_approval: bool  # it pauses for the owner's decision, and starts again with what came of it
+	lane: str  # one job at a time runs in each
+	history_bytes: int  # the most it gets of its conversation
+	may_be_silent: bool = False  # it can end without adding anything to the conversation
+
+
+KINDS: dict[str, Kind] = {
+	"delegated": Kind(True, "jobs", 64_000),
+	"check": Kind(False, "inbox", 8_000, True),
+}
 # The states a job can move to. Those without a next one are final.
 NEXT: dict[str, tuple[str, ...]] = {
 	"queued": ("running", "paused", "failed", "cancelled"),
@@ -32,6 +47,7 @@ APPROVAL = "Waiting for your approval in Inbox."
 UNCERTAIN = "BT can't tell whether one of this job's changes happened. Check it, then cancel the job."
 CANCELLED = "You cancelled its job."
 NOT_STARTED = -1  # no attempt has finished with the actions there are now
+SETTLED_SHOWN = 10  # how many decided actions a check is told about
 # An action in one of these answers a repeat of the same call.
 _ASKED = ("proposed", "approved", "running", "uncertain", "succeeded", "declined")
 
@@ -53,6 +69,13 @@ class Job:
 	cancel_requested: int
 	result_turn_id: str | None
 	revision: int
+	kind: str
+	silent: int
+	schedule_id: str | None
+
+	@property
+	def rules(self) -> Kind:
+		return KINDS[self.kind]
 
 
 _COLUMNS = ", ".join(Job.__dataclass_fields__)
@@ -69,7 +92,7 @@ def open_ids(store: TranscriptStore) -> list[str]:
 	"""Jobs with something left to do, oldest first. A finished one still has to add its result."""
 	with store.transaction() as conn:
 		return [each[0] for each in conn.execute(
-			f"""SELECT id FROM jobs WHERE state IN ({', '.join('?' * len(OPEN))}) OR result_turn_id IS NULL
+			f"""SELECT id FROM jobs WHERE state IN ({', '.join('?' * len(OPEN))}) OR (result_turn_id IS NULL AND NOT silent)
 				ORDER BY created_at, rowid""", OPEN,
 		)]
 
@@ -85,14 +108,28 @@ def delegate(
 		session_id, turn_id = _open_conversation(conn, instruction, provider)
 	if branches.position(conn, session_id, branch_id, turn_id) is None:
 		raise DirectError("not_found", "That message isn't in this conversation.")
+	job_id = _queue(conn, session_id, branch_id, turn_id, instruction, provider, mac_profile=mac_profile)
+	return {"job_id": job_id, "revision": 1, "session_id": session_id}
+
+
+def check(conn: sqlite3.Connection, instruction: str, provider: str, *, schedule_id: str | None) -> str:
+	"""Something to look at now, whose answer goes to Inbox if it's worth a message. Returns the job's id."""
+	read_to = inbox.newest(conn) or inbox.post(conn, inbox.OPENING)
+	return _queue(conn, INBOX, branches.MAIN_BRANCH, read_to, instruction, provider, kind="check", schedule_id=schedule_id)
+
+
+def _queue(
+	conn: sqlite3.Connection, session_id: str, branch_id: str, turn_id: str, instruction: str, provider: str, *,
+	mac_profile: str | None = None, kind: str = "delegated", schedule_id: str | None = None,
+) -> str:
 	job_id, now = new_id(), time.time()
 	conn.execute(
-		"""INSERT INTO jobs (id, session_id, branch_id, turn_id, instruction, provider, mac_profile, state,
-			seen_actions, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, 1, ?, ?)""",
-		(job_id, session_id, branch_id, turn_id, instruction, provider, mac_profile, NOT_STARTED, now, now),
+		"""INSERT INTO jobs (id, session_id, branch_id, turn_id, instruction, provider, mac_profile, kind, schedule_id, state,
+			seen_actions, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, 1, ?, ?)""",
+		(job_id, session_id, branch_id, turn_id, instruction, provider, mac_profile, kind, schedule_id, NOT_STARTED, now, now),
 	)
 	changes.record(conn, "job", job_id, 1)
-	return {"job_id": job_id, "revision": 1, "session_id": session_id}
+	return job_id
 
 
 def _open_conversation(conn: sqlite3.Connection, instruction: str, provider: str) -> tuple[str, str]:
@@ -134,7 +171,9 @@ def cancel(conn: sqlite3.Connection, job_id: str, revision: int) -> dict[str, An
 
 def move(conn: sqlite3.Connection, job: Job, state: str, reason: str | None = None, **fields: Any) -> None:
 	"""A move that NEXT doesn't allow raises and changes nothing. Saying the same thing again isn't news."""
-	wanted = {"state": state, "reason": reason, **fields}
+	# The owner knows about a check they cancelled.
+	quietly = {"silent": 1} if state == "cancelled" and job.rules.may_be_silent else {}
+	wanted = {"state": state, "reason": reason, **fields, **quietly}
 	if all(getattr(job, name) == value for name, value in wanted.items()):
 		return
 	if state != job.state and state not in NEXT[job.state]:
@@ -142,11 +181,26 @@ def move(conn: sqlite3.Connection, job: Job, state: str, reason: str | None = No
 	_write(conn, job, **wanted)
 
 
+def start(conn: sqlite3.Connection, job: Job, provider: str) -> None:
+	"""Another attempt begins. A check reads up to now, or it would repeat what was said while it waited."""
+	read_to = inbox.newest(conn) if job.kind == "check" else job.turn_id
+	move(conn, job, "running", provider=provider, seen_actions=NOT_STARTED, turn_id=read_to)
+
+
+# What the trial of schedules counts. Apps don't see it, so for them the job hasn't changed.
+def counted(store: TranscriptStore, job_id: str) -> None:
+	"""Notes a provider turn before it starts."""
+	with store.transaction() as conn:
+		conn.execute("UPDATE jobs SET attempts = attempts + 1 WHERE id = ?", (job_id,))
+
+
 def advance(conn: sqlite3.Connection, job_id: str) -> Literal["run", "deliver", "wait"]:
 	"""Settles what the job's actions and answer already decide, and says what is left for the runner."""
 	job = find(conn, job_id)
 	if not NEXT[job.state]:
-		return "wait" if job.result_turn_id else "deliver"
+		return "wait" if job.result_turn_id or job.silent else "deliver"
+	if not job.rules.waits_for_approval:
+		return _advance_to_its_answer(conn, job)
 	states = {state for _, state in _own(conn, job_id)}
 	if states & {"approved", "running"}:
 		if not job.cancel_requested:
@@ -167,6 +221,21 @@ def advance(conn: sqlite3.Connection, job_id: str) -> Literal["run", "deliver", 
 	return "run"
 
 
+# Its questions wait in Inbox by themselves, and nothing the owner decides later starts it again.
+def _advance_to_its_answer(conn: sqlite3.Connection, job: Job) -> Literal["run", "deliver", "wait"]:
+	if job.cancel_requested:
+		move(conn, job, "cancelled")
+	elif job.answer is None:
+		return "run"
+	elif (why := checks.silence(job.answer)) is None or not job.rules.may_be_silent:
+		move(conn, job, "completed", outcome=job.answer)
+	elif asked := [each[0] for each in conn.execute("SELECT summary FROM actions WHERE job_id = ? ORDER BY created_at, rowid", (job.id,))]:
+		move(conn, job, "completed", outcome=checks.asking(asked))  # a question always shows
+	else:
+		move(conn, job, "completed", outcome=why, silent=1)
+	return advance(conn, job.id)
+
+
 def actions_seen(conn: sqlite3.Connection, job_id: str) -> int:
 	"""Grows whenever the job asks for something or one of its actions changes, a failed one approved again included."""
 	return conn.execute("SELECT COALESCE(SUM(revision), 0) FROM actions WHERE job_id = ?", (job_id,)).fetchone()[0]
@@ -181,17 +250,23 @@ def deliver(store: TranscriptStore, job_id: str) -> None:
 	"""Adds the result to the conversation once. While a turn is open there, it waits."""
 	with store.transaction() as conn:
 		job = find(conn, job_id)
-		if job.result_turn_id or NEXT[job.state] or store.is_busy(job.session_id):
+		if job.result_turn_id or job.silent or NEXT[job.state] or store.is_busy(job.session_id):
 			return
-		turn = Turn(
-			new_id(), job.session_id, time.time(), "bt", _result(job), branch_id=job.branch_id,
-			compute=job.provider if job.state == "completed" else None, steps=_steps(conn, job_id),
-		)
-		store.insert_turn(turn)
-		_write(conn, job, result_turn_id=turn.id)
+		compute, steps = job.provider if job.state == "completed" else None, _steps(conn, job_id)
+		if job.session_id == INBOX:
+			turn_id = inbox.post(conn, _result(conn, job), compute=compute, steps=steps)
+		else:
+			turn_id = new_id()
+			store.insert_turn(Turn(
+				turn_id, job.session_id, time.time(), "bt", _result(conn, job), branch_id=job.branch_id, compute=compute, steps=steps,
+			))
+		_write(conn, job, result_turn_id=turn_id)
 
 
-def _result(job: Job) -> str:
+def _result(conn: sqlite3.Connection, job: Job) -> str:
+	if job.kind == "check":
+		failed = job.state == "failed"
+		return checks.failure(schedule_table.name_of(conn, job.schedule_id), job.outcome or "") if failed else job.outcome or ""
 	asked = " ".join(job.instruction.split())
 	asked = asked if len(asked) <= 80 else asked[:80] + "…"
 	if job.state == "completed":
@@ -216,10 +291,22 @@ def propose(store: TranscriptStore, job_id: str, call: actions.Proposal) -> str:
 		):
 			if state in _ASKED:
 				return f"You already asked for this. It is {state}{f': {outcome}' if outcome else ''}."
-		title = f"A Firefly job asks to run {call.kind}"
+		if not job.rules.waits_for_approval and _is_asked_already(conn, job, call):
+			return "An earlier check already asked for this, and Pilot hasn't answered yet. It wasn't asked for again."
+		title = f"A {'Firefly job' if job.kind == 'delegated' else 'scheduled check'} asks to run {call.kind}"
 		actions.insert_pitch(conn, "job", title, f"{title}: {call.summary}", [call], time.time(), job_id)
 		_step(conn, job, call.kind, call.id)
+	if not job.rules.waits_for_approval:
+		return "Pilot has to approve this first, and can do that in Inbox at any time. Say in your answer what you asked for and why."
 	return "Pilot has to approve this first. Finish what you can without it. BT starts you again with the outcome."
+
+
+def _is_asked_already(conn: sqlite3.Connection, job: Job, call: actions.Proposal) -> bool:
+	return conn.execute(
+		"""SELECT 1 FROM actions a JOIN jobs j ON j.id = a.job_id
+			WHERE j.session_id = ? AND a.kind = ? AND a.arguments = ? AND a.state = 'proposed'""",
+		(job.session_id, call.kind, actions.encoded(call.arguments)),
+	).fetchone() is not None
 
 
 def used(store: TranscriptStore, job_id: str, tool: str) -> int:
@@ -248,7 +335,12 @@ def known_actions(conn: sqlite3.Connection, job: Job) -> list[dict[str, Any]]:
 	def readable(action: dict[str, Any]) -> bool:
 		return action["asked_by"] == job.id or action["asked_at"] <= until.get(action["branch_id"], 0)
 
-	return pitches.linked(conn, job.session_id, readable)
+	found = pitches.linked(conn, job.session_id, readable)
+	if job.kind != "check":
+		return found
+	# Every check shares one conversation, so the whole list would only grow.
+	settled = [each["id"] for each in found if each["state"] != "proposed"][-SETTLED_SHOWN:]
+	return [each for each in found if each["state"] == "proposed" or each["id"] in settled]
 
 
 def _own(conn: sqlite3.Connection, job_id: str) -> Sequence[tuple[str, str]]:
@@ -273,10 +365,12 @@ def _steps(conn: sqlite3.Connection, job_id: str) -> tuple[dict[str, Any], ...]:
 			ORDER BY created_at DESC, rowid DESC LIMIT 1) FROM actions a WHERE job_id = ?""", (job_id,),
 	).fetchall())
 
-	def shown(name: str, worked: bool | None, action: str | None) -> dict[str, Any]:
+	def shown(name: str, worked: bool | None, action: str | None) -> dict[str, Any] | None:
 		match became.get(action, "uncertain") if action else None:
 			case None:
 				return {"kind": "tool", "name": name, "worked": worked}
+			case "proposed":  # only a check ends before the owner decides
+				return None
 			case "declined":
 				return {"kind": "refused", "name": name, "worked": None}
 			case "succeeded" | "failed" | "cancelled" as state:
@@ -285,7 +379,7 @@ def _steps(conn: sqlite3.Connection, job_id: str) -> tuple[dict[str, Any], ...]:
 				return {"kind": "unconfirmed", "name": name, "worked": None}
 
 	[log] = conn.execute("SELECT step_log FROM jobs WHERE id = ?", (job_id,)).fetchone()
-	return tuple(shown(**step) for step in json.loads(log))
+	return tuple(step for each in json.loads(log) if (step := shown(**each)))
 
 
 def _write(conn: sqlite3.Connection, job: Job, **fields: Any) -> None:

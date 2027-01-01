@@ -9,7 +9,7 @@ from bt.approvals import Approvals
 from bt.job_runner import JobRunner
 from bt.llm.provider import Failure, TextDelta, TurnEnd
 from bt.llm.status import ProviderStatus
-from bt.transcript import actions, changes
+from bt.transcript import actions, changes, jobs
 from bt.transcript.commands import Commands
 from bt.transcript.store import TranscriptStore
 from fakes.provider import FakeProvider
@@ -76,6 +76,11 @@ class Rig:
 		turn = turn or self.store.history(sid, branch_id=branch)[-1].id
 		args = {'session_id': sid, 'branch_id': branch, 'turn_id': turn, 'instruction': instruction, 'provider': provider, **extra}
 		return self.command('delegate', args, request)['job_id']
+
+	def check(self, instruction='Look at the mail', provider='claude', schedule_id=None):
+		"""What a schedule does when it is due."""
+		with self.store.transaction() as conn:
+			return jobs.check(conn, instruction, provider, schedule_id=schedule_id)
 
 	def cancel(self, job_id):
 		return self.command('cancel_job', {'job_id': job_id, 'revision': self.job(job_id)['revision']})
