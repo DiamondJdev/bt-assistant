@@ -35,6 +35,8 @@ Paths below are relative to `server/`.
 | `bt/approvals.py` | `APPROVALS`: saved approval requests, live waits and queued agent calls (one-action pitches) |
 | `bt/transcript/pitches.py`, `bt/transcript/actions.py`, `bt/action_runner.py` | Inbox's pitches and actions: tables and feed state; proposing and deciding; running approved actions on Firefly. `Inbox/InboxModel.swift` shows them |
 | `bt/transcript/jobs.py`, `bt/transcript/job_table.py`, `bt/job_runner.py` | Jobs the owner delegates to Firefly: states and commands; the table and its feed state; running each in a provider session of its own. `Inbox/InboxJobs.swift` shows them |
+| `bt/scheduler.py`, `bt/transcript/schedules.py`, `bt/transcript/schedule_timing.py`, `bt/transcript/schedule_table.py`, `bt/schedule_drafts.py`, `bt/tools/schedules.py` | What BT does by itself: the loop that starts due schedules as jobs; accepting, changing and pausing them; when each runs next; the table and its feed state; drafts that wait in Inbox; the three tools. `Runtime/ScheduleTools.swift` offers the same ones on the Mac |
+| `bt/checks.py`, `bt/transcript/inbox.py` | A scheduled check's rules, model and way of staying silent; Inbox's one conversation, which only `post` writes BT's messages to |
 | `bt/gateway/mcp.py` | The `/mcp` endpoint (official `mcp` package, stateless) |
 | `bt/tools/`, `bt/library.py` | The `@tool` registry and built-in tools; memories kept as Markdown files |
 | `bt/skill_library.py`, `bt/skill_drafts.py` | Packaged and imported skills (`BT_SKILLS_DIR`), read again on each use; drafts and deletions that wait in Inbox |

@@ -121,6 +121,29 @@ In its first day the pod used about 160MiB, peaking near 400MiB, against a 1Gi r
 
 `kubectl exec` and `kubectl logs` use the `bt` container unless you add `-c syncthing`. Syncthing's peak was 433MiB of its 512MiB limit after the first sync, but only about 40MiB of that was Syncthing itself. The rest was file cache, which the kernel frees when it needs to. Check `anon` in `/sys/fs/cgroup/memory.stat` before raising the limit.
 
+## Count scheduled turns
+
+This counts each schedule's runs over the last week. It opens the database read-only and prints names and counts, never what a run said:
+
+```bash
+ssh firefly-pi 'sudo k3s kubectl exec -i deploy/bt -- python -' <<'PY'
+import sqlite3
+db = sqlite3.connect("file:/data/bt.sqlite3?mode=ro", uri=True)
+found = db.execute("""
+    SELECT COALESCE(s.name, '(deleted)'), COUNT(*), SUM(j.attempts),
+        SUM(j.state = 'completed' AND j.silent), SUM(j.state = 'completed' AND NOT j.silent), SUM(j.state = 'failed')
+    FROM jobs j LEFT JOIN schedules s ON s.id = j.schedule_id
+    WHERE j.kind = 'check' AND j.created_at > unixepoch('now', '-7 days')
+    GROUP BY j.schedule_id ORDER BY 1
+""")
+print("schedule | runs | attempts | silent | posted | failed")
+for row in found:
+    print(*row, sep=" | ")
+PY
+```
+
+`attempts` is what counts toward your plan. It is the number of provider turns the runs started, so a run that was passed to the other provider or started again after a restart counts more than once. Runs that are still open or were cancelled are only under `runs` and `attempts`.
+
 ## Providers
 
 Text chat runs on the owner's subscriptions. BT uses no API keys and refuses to start while `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `OPENAI_API_KEY` is set. Each conversation answers through Claude or Codex, and BT falls back to the other one when the first fails before any output. `BT_PROVIDER` only picks the provider for new conversations.

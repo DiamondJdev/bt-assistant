@@ -28,9 +28,9 @@ A chat with no folder has no shell, no file access and no ChatGPT apps. It can u
 
 | List in the code | What a chat may do |
 | --- | --- |
-| `safeReads` | Read your calendar, focus status and stats, coding stats and sessions, a project's roadmap, earlier messages, and the server's memories and skills |
-| `proposals` | Draft a skill (`draft_skill`) or ask to delete one (`propose_skill_deletion`). Neither happens until you accept it in Inbox |
-| `saves` | Save a memory (`memory_write`). You can correct or delete it in Settings |
+| `safeReads` | Read your calendar, focus status and stats, coding stats and sessions, a project's roadmap, earlier messages, and the server's memories, skills and schedules (`list_schedules`) |
+| `proposals` | Draft a skill (`draft_skill`), ask to delete one (`propose_skill_deletion`), or draft a schedule or a change to one (`draft_schedule`). None of them happens until you accept it in Inbox |
+| `saves` | Save a memory (`memory_write`), which you can correct or delete in Settings. Turn a schedule on, pause it or delete it (`set_schedule`) |
 
 None of BT's other tools run there, so a chat in BT Dev can't change your roadmap or calendar yet. Temporary chats get no tools at all.
 
