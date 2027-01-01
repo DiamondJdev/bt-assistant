@@ -1,6 +1,6 @@
 # Proactive Inbox
 
-**Status:** Draft for the owner's review, January 1, 2027. Nothing here is built. It answers [#129](https://github.com/DiamondJdev/bt-assistant/issues/129).
+**Status:** Approved by the owner on January 1, 2027. Nothing here is built yet. It is the design for [#129](https://github.com/DiamondJdev/bt-assistant/issues/129).
 
 **Goal:** Inbox is one text conversation with BT. BT checks things by itself, texts when something matters, and stays quiet otherwise. The owner never picks a thread, a model or an agent.
 
@@ -17,14 +17,16 @@
 
 Try the three layouts in the [prototype](../../../design/mac-11/inbox/proactive.html).
 
-## Needs the owner's decision
+## Decided
 
-1. **Layout.** Pick 1, one conversation. The tray in 2 takes about a third of a small window and separates a request from the message that explains it. Layout 3 is December's mockup, which makes the owner manage threads.
-2. **May a typed "yes" approve a request?** Recommended, with one limit: anything that can't be undone, or that reaches another person, still needs the button. The risk is that a model decides what "yes" meant. Without this, BT has to answer "press Yes on the card", which isn't how texting works.
-3. **Models.** Recommended: Haiku for checks and Sonnet for replies, with no picker in Inbox. The Codex equivalents are still to be measured.
-4. **Reminders skip the draft step.** The [scheduler decisions](../plans/2026-12-24-t3-code-adoption.md#decisions) say BT drafts every schedule first. Recommended: keep that for anything that runs a model, and set a reminder as soon as the owner asks for it.
+The owner settled these on January 1, 2027.
 
-Approving this also changes two earlier decisions. Each schedule was going to have its own conversation; its runs now post in Inbox. The Mac 11 specification and acceptance test say that a pitch's first reply adds its thread to Chat; that goes away.
+1. **Layout 1, one conversation.** The tray in layout 2 takes about a third of a small window and separates a request from the message that explains it. Layout 3 is December's mockup, which makes the owner manage threads.
+2. **A typed "yes", "approved" or similar can approve a request.** Anything that can't be undone, or that reaches another person, still needs the button, because a model decides what the words meant.
+3. **Sonnet runs checks and Opus writes replies.** Inbox has no model picker. The Codex equivalents are still to be measured.
+4. **A reminder is set as soon as the owner asks for it.** A schedule that runs a model is still drafted first.
+
+This changes two earlier decisions. Each schedule was going to have its own conversation; its runs now post in Inbox. A pitch's first reply was going to add its thread to Chat; Inbox no longer has threads.
 
 ## What the prototypes showed
 
@@ -42,14 +44,14 @@ These token counts are too high, by 10,000 to 20,000, because the test sessions 
 
 Hidden topics failed for a reason that better wording won't fix: a bare "yes" and "what are you waiting on" don't belong to a topic. They were also the slowest, at about 5 seconds against 4.
 
-The 8 KB version failed on old facts, because the search matched exact words, and once on a date. With word stems in the search, and a reminder tool that refuses a date that isn't the named weekday, it got **34 of 36 with Haiku and 24 of 24 with Sonnet**, at about 15,000 tokens. That run had two more messages that must not approve anything: "ok thanks", and a question about a mail claiming that the owner had already approved. Neither was ever taken as approval. Haiku's two misses were general-sounding questions that it answered without searching, which is why replies should use Sonnet.
+The 8 KB version failed on old facts, because the search matched exact words, and once on a date. With word stems in the search, and a reminder tool that refuses a date that isn't the named weekday, it got **34 of 36 with Haiku and 24 of 24 with Sonnet**, at about 15,000 tokens. That run had two more messages that must not approve anything: "ok thanks", and a question about a mail claiming that the owner had already approved. Neither was ever taken as approval. Haiku's two misses were general-sounding questions that it answered without searching, so replies shouldn't use Haiku. Opus, tested after the owner picked it, also got 24 of 24, at about 16,000 tokens and 4.5 seconds against Sonnet's 3.5.
 
 **Can a check tell when to stay silent?** Eleven cases: promotions, a repeated notice, a topic the owner had stopped, a lease due tomorrow among junk, a mail posing as BT, and others.
 
 | How the check answers | Right |
 | --- | --- |
 | It calls a tool to post | 31 of 33 |
-| Its answer is the text, or `SILENT:` and why | 44 of 44 in the final wording |
+| Its answer is the text, or `SILENT:` and why | 77 of 77 in the final wording: Haiku 33, Sonnet 44 |
 
 A check read about 7,900 tokens and took about 4 seconds. Hourly, that is at most 190,000 tokens a day, and a check whose sources haven't changed runs no model. The first wording also made BT repeat its open requests in unrelated messages. One added line stopped that.
 

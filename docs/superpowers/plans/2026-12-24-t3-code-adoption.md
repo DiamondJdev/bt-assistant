@@ -93,7 +93,7 @@ One loop on Firefly wakes every 30 seconds. For each schedule that is due, a sin
 - A schedule doesn't start again while its last job is open.
 - After downtime, an interval runs once. A daily run still starts if it's less than three hours late, and is skipped after that.
 - A time that the clock change repeats runs once. A time it skips runs at the next valid minute.
-- Each schedule has one conversation, so a run can see what the last ones told the owner and Chat doesn't fill up with a new thread each hour.
+- Every schedule posts in Inbox's one conversation, so a run can see what the last ones told the owner. The [Inbox design](../specs/2027-01-01-proactive-inbox-design.md) replaced a conversation for each schedule on January 1, 2027.
 - A scheduled job has the permissions of any other job when it runs. Changes still wait for approval in Inbox.
 
 T3 Code's [scheduler](https://github.com/pingdotgg/t3code/tree/main/apps/server/src/scheduledTasks) is the reference for time zones and missed runs.
@@ -104,7 +104,7 @@ The owner settled these on December 24, 2026.
 
 1. Checks run around the clock, with no overnight pause. An overnight run starts the next usage window early or uses up what's left of the current one. When Phase 5 adds throttling, it must not skip overnight runs just because little usage is left.
 2. Each run decides whether to post in Inbox. The schedule's instruction says what is worth telling, so a briefing can always post and a mail check can stay silent when nothing matters. Silent runs are still recorded. A run that fails or needs approval always shows.
-3. BT drafts every schedule first, both when the owner asks for one and when BT suggests it. The draft shows the name, the instruction, the timing with its next run, and when it will post. Nothing is scheduled until the owner accepts it. Changing the instruction or timing makes a new draft, and the old version runs until that is accepted.
+3. Except for a reminder the owner asks for, which runs no model and is set at once (January 1, 2027), BT drafts every schedule first, both when the owner asks for one and when BT suggests it. The draft shows the name, the instruction, the timing with its next run, and when it will post. Nothing is scheduled until the owner accepts it. Changing the instruction or timing makes a new draft, and the old version runs until that is accepted.
 
 ### Tasks
 
