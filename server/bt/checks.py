@@ -1,6 +1,6 @@
 """A scheduled check: what the model is told, and what its answer means. bt/job_runner.py runs it as a job.
 
-The rules' wording was tested with real turns on both outcomes, so try it on them again before changing it.
+Try the rules on real turns, one that should post and one that shouldn't, before changing their wording.
 """
 
 from __future__ import annotations
@@ -22,7 +22,8 @@ RULES = (
 )
 FRAME = "A scheduled check, not a message from Pilot. The schedule says:"
 NO_REASON = "No reason given."
-_SILENT = re.compile(r"\s*\**\s*SILENT\s*\**\s*(?::|$)", re.IGNORECASE)
+# Without the colon it has to be in capitals, because a message can start with the ordinary word.
+_SILENT = re.compile(r"[\s*]*(?:SILENT\b|(?i:silent)[\s*]*(?::|$))")
 
 
 def prompt(provider: str) -> str:
@@ -32,7 +33,7 @@ def prompt(provider: str) -> str:
 def silence(answer: str) -> str | None:
 	"""Why the check has nothing to say. None when its answer is a message for the owner."""
 	found = _SILENT.match(answer)
-	return (answer[found.end():].strip("* \n\t") or NO_REASON) if found else None
+	return (answer[found.end():].lstrip("*:.-–— \n\t").rstrip("* \n\t") or NO_REASON) if found else None
 
 
 def asking(summaries: Sequence[str]) -> str:

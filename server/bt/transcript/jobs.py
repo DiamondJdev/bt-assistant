@@ -326,6 +326,8 @@ def ended(store: TranscriptStore, job_id: str, step: int, worked: bool) -> None:
 
 def known_actions(conn: sqlite3.Connection, job: Job) -> list[dict[str, Any]]:
 	"""Its own actions, and those from the part of the conversation it can read."""
+	if job.kind == "check":
+		return _known_to_checks(conn, job)
 	at = branches.position(conn, job.session_id, job.branch_id, job.turn_id)
 	until = dict(conn.execute(
 		f"{PATH} SELECT branch_id, MAX(ts) FROM path WHERE at <= :at GROUP BY branch_id",
@@ -335,10 +337,13 @@ def known_actions(conn: sqlite3.Connection, job: Job) -> list[dict[str, Any]]:
 	def readable(action: dict[str, Any]) -> bool:
 		return action["asked_by"] == job.id or action["asked_at"] <= until.get(action["branch_id"], 0)
 
-	found = pitches.linked(conn, job.session_id, readable)
-	if job.kind != "check":
-		return found
-	# Every check shares one conversation, so the whole list would only grow.
+	return pitches.linked(conn, job.session_id, readable)
+
+
+# What an earlier check asked for can be newer than Inbox's last message. Every check shares that one conversation, so the
+# whole list would only grow.
+def _known_to_checks(conn: sqlite3.Connection, job: Job) -> list[dict[str, Any]]:
+	found = pitches.linked(conn, job.session_id)
 	settled = [each["id"] for each in found if each["state"] != "proposed"][-SETTLED_SHOWN:]
 	return [each for each in found if each["state"] == "proposed" or each["id"] in settled]
 

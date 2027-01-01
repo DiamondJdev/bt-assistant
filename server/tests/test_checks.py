@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import pytest
 
-from bt import checks, config, job_runner
+from bt import checks, config, job_runner, schedule_drafts
 from bt.llm.provider import Failure, TextDelta, ToolItem, TurnEnd
 from bt.tools import registry
 from bt.tools.registry import ToolSpec
@@ -96,6 +96,7 @@ async def test_a_check_posts_its_answer_and_nothing_else(path, ledger):
 @pytest.mark.parametrize('answer, why', [
 	('SILENT: only promotions', 'only promotions'), ('silent: Nothing new.', 'Nothing new.'), ('**SILENT:** nothing new', 'nothing new'),
 	('**SILENT**: nothing new', 'nothing new'), ('SILENT', 'No reason given.'), ('SILENT:', 'No reason given.'),
+	('SILENT\n\nOnly promotions.', 'Only promotions.'), ('SILENT. Nothing new.', 'Nothing new.'), ('SILENT - nothing new', 'nothing new'), ('SILENT — nothing new', 'nothing new'),
 ])
 @sync
 async def test_a_silent_check_keeps_its_reason_and_posts_nothing(path, ledger, answer, why):
@@ -241,6 +242,17 @@ async def test_a_provider_that_fails_after_asking_hands_over_to_the_other(path, 
 		await rig.reaches(job, 'completed')
 		assert said(rig) == ['I asked about the ledger.'] and len(rig.actions('proposed')) == 1
 		assert rig.providers['codex'].conversations[0].model is None and attempts(rig, job) == 2
+
+
+@sync
+async def test_the_next_check_knows_what_a_silent_one_drafted(path, ledger):
+	async with Rig(path, ledger, claude=[reply('SILENT: drafted it'), reply('SILENT: nothing')]) as rig:
+		first = rig.check()
+		with rig.store.transaction() as conn:
+			schedule_drafts.draft(conn, first, 'Mail', 'Look at the mail.', 'always', every_minutes=60)
+		await rig.reaches(first, 'completed')
+		await rig.reaches(rig.check(), 'completed')
+		assert 'proposed: Start the schedule Mail' in rig.providers['claude'].turns[-1].note
 
 
 @sync
