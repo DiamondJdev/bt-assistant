@@ -26,7 +26,7 @@ One assistant that knows the owner's calendar, projects, vault, mail and focus h
 
 - Destinations: Home, Inbox, Chat, Calendar, Focus, Projects, Settings. Plus menu bar extra and notifications.
 - Home opens first and changes emphasis by time: morning briefing (5 AM to noon), remaining timeline and free intervals (noon to 5 PM), projects, time spent, tomorrow's deadlines and "What should I work on?" (5 PM to 5 AM).
-- Proactive pitches and approvals live in a chronological Inbox; each pitch has its own reviewable thread that joins Chat on first reply. Approve whole batches, groups or single operations.
+- Proactive pitches and approvals live in a chronological Inbox; each is a message in one conversation that stays out of Chat. Approve whole batches, groups or single operations.
 - Chat: manual model picker across Claude and Codex with provider icons and separate reasoning effort (T3 Code as interaction reference), attachments, @ mentions, branches on edit, collapsible agent activity, temporary chats.
 - Calendar: opens to Week; Day and Month; drag and resize; tentative BT proposals shown apart from saved events; approve a subset.
 - Focus: Pomodoro with project and editable checklist; silent intermediate transitions; final summary.

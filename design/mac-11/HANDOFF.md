@@ -33,6 +33,8 @@ Each entry lists the views to build, the states to support and the mockup states
 
 ### Inbox
 
+**Replaced on 2027-01-01** by layout 1 of `inbox/proactive.html`. Build from its [design](../../docs/superpowers/specs/2027-01-01-proactive-inbox-design.md), which drops the filters, threads and reply window below.
+
 - **Layout:** one conversation with BT, full width, in a centered column of about 700pt. Filter chips and search sit above it and a composer below.
 - **Views:**
   - BT bubble and owner bubble

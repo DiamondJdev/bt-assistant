@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>BT · Proactive Inbox prototype</title>
+<style>
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&display=swap");
+/* Throwaway. Token values are copied from ../system/tokens.css so this file also opens by itself. */
+.app{--bar:#0B0B0A;--ground:#0F0F0E;--panel:#141413;--raise:#1A1917;--bubble:#262522;--line:#252420;--edge:#33312C;--strong:#57554F;--ink:#F2EFE8;--muted:#8C897F;--muted-b:#95928A;--act:#3D6BFF;--fill:#3866F7;--warn:#E9A53B;--ok:#5FBF7F}
+*{box-sizing:border-box}body{margin:0}
+.switch{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;font:500 13px/1.4 system-ui}
+.switch button{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid #8886;background:none;color:inherit;cursor:pointer}
+.switch button[aria-pressed=true]{background:#3866F7;color:#fff;border-color:#3866F7}
+.switch p{flex-basis:100%;margin:2px 0 0;opacity:.75}
+.app{position:relative;height:700px;display:flex;flex-direction:column;background:var(--ground);color:var(--ink);border:1px solid var(--edge);border-radius:12px;overflow:hidden;font-family:"Bricolage Grotesque",system-ui,sans-serif;font-size:14px;font-variant-numeric:tabular-nums}
+.app button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+.app button:focus-visible,.app input:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+.top{flex:none;height:48px;display:flex;align-items:center;gap:4px;padding:0 16px;background:var(--bar);border-bottom:1px solid var(--line);font-weight:600;color:var(--muted);overflow:hidden;white-space:nowrap}
+.top b{color:var(--ink);font-weight:800;font-size:17px;margin-right:10px}.top span{padding:5px 10px;border-radius:8px}.top .on{background:var(--raise);color:var(--ink)}
+.top i{font-style:normal;font-size:11px;background:var(--line);padding:1px 6px;border-radius:8px;margin-left:5px}
+.bar{flex:none;min-height:56px;display:flex;align-items:center;gap:8px;padding:8px 20px;border-bottom:1px solid var(--line);position:relative}
+.bar h1{font-size:20px;font-weight:700;margin:0 6px 0 0}
+.chip{border:1px solid var(--line)!important;border-radius:999px;padding:4px 10px!important;font-size:13px!important;font-weight:600!important;color:var(--muted)!important}
+.chip.on{background:var(--ink)!important;color:var(--ground)!important}
+.wait{border-radius:999px;padding:5px 12px!important;background:var(--raise)!important;border:1px solid var(--edge)!important;font-size:13px!important;font-weight:600!important}
+.wait::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn);margin-right:7px}
+.checked{margin-left:auto;font-size:13px!important;color:var(--muted)!important;padding:5px 8px!important;border-radius:7px}.checked:hover{background:var(--raise)!important;color:var(--ink)!important}
+.pop{position:absolute;right:16px;top:50px;z-index:5;width:min(380px,92%);background:var(--raise);border:1px solid var(--edge);border-radius:12px;padding:8px 16px;box-shadow:0 16px 40px #0008;font-size:13px}
+.pop div{display:grid;grid-template-columns:72px 1fr;gap:8px;padding:8px 0}.pop div+div{border-top:1px solid var(--line)}.pop time{color:var(--muted)}
+.feed{flex:1;min-height:0;overflow:auto;padding:8px 20px 20px}.col{max-width:700px;margin:0 auto}
+.sep{text-align:center;font-size:12px;color:var(--muted);margin:20px 0 8px;font-weight:600}
+.m{display:flex;align-items:center;gap:4px;margin:3px 0}.m.me{justify-content:flex-end}
+.b{background:var(--bubble);border-radius:20px;padding:10px 15px;max-width:min(560px,88%);font-size:15px;line-height:1.45}
+.me .b{background:var(--ink);color:var(--ground);font-weight:500}
+.q{display:block;font-size:12.5px;line-height:1.35;color:var(--muted-b);border-left:2px solid var(--strong);padding-left:8px;margin-bottom:5px}.me .q{color:#5b584f}
+.r{opacity:0;width:28px;height:28px;border-radius:50%}.m:hover .r,.r:focus-visible{opacity:1}.r:hover{background:var(--raise)!important}
+.ask{margin-top:10px;border:1px solid #3A3833;border-radius:14px;background:var(--raise);overflow:hidden}
+.ask.flash{box-shadow:0 0 0 2px var(--act)}
+.row{display:flex;gap:10px;padding:9px 14px;font-size:14px}.row+.row{border-top:1px solid var(--line)}.row small{display:block;color:var(--muted);font-size:12.5px}
+.row input{width:16px;height:16px;accent-color:var(--fill);margin:2px 0 0}
+.f{display:flex;justify-content:flex-end;gap:6px;padding:8px 10px;border-top:1px solid var(--line);background:var(--panel);align-items:center}
+.f button{border-radius:8px;padding:6px 13px;font-size:13.5px;font-weight:600}.f .p{background:var(--fill)!important;color:#fff}.f button:not(.p):hover{background:var(--raise)!important}.f span{margin-right:auto;color:var(--muted);font-size:13px;padding-left:4px}
+.done{font-size:13px;color:var(--muted-b);margin-top:6px;display:block}
+.th{font-size:13px;font-weight:600;padding:4px 8px!important}
+.tray{flex:none;padding:0 20px}.tray>div{max-width:700px;margin:0 auto;border:1px solid var(--edge);border-radius:14px;background:var(--panel);overflow:hidden}
+.tray h2{font-size:14px;margin:0;padding:10px 14px 2px;display:flex;font-weight:600}.tray h2 span{margin-left:auto;color:var(--muted);font-weight:500;font-size:13px}
+.cmp{flex:none;padding:10px 20px 16px}.cmp form{max-width:700px;margin:0 auto;border:1px solid var(--edge);border-radius:22px;background:var(--raise);padding:5px}
+.cmp .in{display:flex;gap:6px}.cmp input{flex:1;min-width:0;background:none;border:0;outline:0!important;color:var(--ink);font:inherit;font-size:15px;padding:6px 10px}.cmp input::placeholder{color:var(--muted)}
+.send{width:32px;height:32px;border-radius:50%;background:var(--fill)!important;color:#fff!important}
+.cq{display:flex;font-size:13px;color:var(--muted);padding:5px 10px 3px}.cq button{margin-left:auto}
+.cmp p{max-width:700px;margin:6px auto 0;text-align:center;font-size:12.5px;color:var(--muted)}
+[hidden]{display:none!important}
+</style></head><body>
+<div class="switch" id="sw"></div><div class="app" id="app"></div>
+<script>
+const V=[["one","1. One conversation (approved)","No filters and no threads. Requests stay where BT asked. “3 waiting” steps through them. Hover a message to reply to it."],
+["tray","2. Requests in a tray","Messages are only text. Whatever needs an answer sits above the box until it gets one."],
+["now","3. December mockup (replaced)","Filters, a thread for each topic, and every new topic also appears in Chat."]];
+const M0=[
+{s:"Yesterday 4:00 PM"},{id:"dup",t:"The Outlook import left 4 duplicate events. Want me to remove them?",ask:[["Remove 4 duplicate events","Dec 22 to Dec 30 · iCloud"]]},
+{s:"Today 7:00 AM"},{t:"Morning. Two classes, then the chem lab at 11. The lab report is due tomorrow night, and 2:00 to 3:30 is open for it."},
+{s:"Today 9:10 AM"},{me:1,t:"find me a flight home for the 28th"},{t:"Best one is United 1473, leaving XNA at 10:05 AM and landing at MSP at 3:40 PM. 212 dollars, with 1 hour 50 minutes in Chicago."},
+{s:"Today 10:30 AM"},{id:"dent",t:"The dentist has to move your January 5 cleaning. They offered January 7 at 8:30 AM, and you're free then.",ask:[["Move the cleaning to Thu, Jan 7, 8:30 AM","Was Tue, Jan 5, 9:00 AM · iCloud"]],rep:3},
+{s:"Today 2:02 PM"},{id:"cls",t:"Thursday's 9:30 MATH lecture is canceled. I can move your lab report block into that gap, so the afternoon stays open.",ask:[["Mark the lecture canceled","Thu 9:30 to 10:45 AM"],["Move the lab report block to 9:30 AM","Was Thu 3:00 PM"]]}];
+const CHECKS=[["2:00 PM","Texted you: Thursday's lecture is canceled."],["1:00 PM","Said nothing. Two promotions and a receipt."],["12:00 PM","Said nothing. The dentist's reminder repeats what you already know."],["11:00 AM","Said nothing. Nothing had changed, so no model ran."]];
+const fresh=()=>({v:new URLSearchParams(location.search).get("v")||"one",m:M0.map(x=>({...x})),q:null,pop:false,n:-1,flash:null});
+let S=fresh();const A=document.getElementById("app"),W=document.getElementById("sw");
+const esc=t=>t.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const open=()=>S.m.filter(x=>x.ask&&!x.done);
+const rows=x=>x.ask.map(([a,b])=>`<label class="row">${x.ask.length>1?'<input type="checkbox" checked>':""}<span>${a}<small>${b}</small></span></label>`).join("");
+const foot=(x,big)=>`<div class="f">${big?`<span>${x.ask.length} of ${x.ask.length} selected</span>`:""}<button data-no="${x.id}">${big?"Decline":"No"}</button>${big?`<button data-rep="${x.id}">Ask questions</button>`:""}<button class="p" data-yes="${x.id}">${big?`Accept ${x.ask.length} change${x.ask.length>1?"s":""}`:x.ask.length>1?"Yes, both":"Yes"}</button></div>`;
+const card=x=>!x.ask?"":x.done?`<span class="done">${x.done}</span>`:S.v==="tray"?"":`<div class="ask ${S.flash===x.id?"flash":""}" id="a-${x.id}">${rows(x)}${foot(x,S.v==="now")}</div>`;
+const msg=(x,i)=>x.s?`<div class="sep">${x.s}</div>`:`<div class="m ${x.me?"me":""}"><div class="b">${x.q?`<span class="q">${esc(x.q)}</span>`:""}${esc(x.t)}${card(x)}</div>${x.me?"":`<button class="r" data-q="${i}" aria-label="Reply to this message">↩</button>`}</div>${S.v==="now"&&x.rep?`<button class="th">↩ ${x.rep} replies</button>`:""}`;
+function draw(end){
+ const o=open(),now=S.v==="now",t=o[o.length-1];
+ W.innerHTML=V.map(([k,n])=>`<button data-v="${k}" aria-pressed="${k===S.v}">${n}</button>`).join("")+`<button data-reset>Start over</button><p>${V.find(v=>v[0]===S.v)[2]}</p>`;
+ const y=A.querySelector(".feed")?.scrollTop||0;
+ A.innerHTML=`<div class="top"><b>BT</b><span>Home</span><span class="on">Inbox${o.length?`<i>${o.length}</i>`:""}</span><span>Chat</span><span>Calendar</span><span>Focus</span><span>Projects</span></div>
+ <div class="bar"><h1>Inbox</h1>${now?["All","Pitches","Approvals","Briefings","Resolved"].map((c,i)=>`<button class="chip ${i?"":"on"}">${c}</button>`).join(""):(o.length&&S.v==="one"?`<button class="wait" data-next>${o.length} waiting</button>`:"")+`<button class="checked" data-pop>Checked 2:00 PM</button>`}
+ ${S.pop?`<div class="pop">${CHECKS.map(c=>`<div><time>${c[0]}</time><span>${c[1]}</span></div>`).join("")}</div>`:""}</div>
+ <div class="feed"><div class="col">${S.m.map(msg).join("")}</div></div>
+ ${S.v==="tray"&&t?`<div class="tray"><div><h2>${t.id==="cls"?"Thursday's lecture":t.id==="dent"?"Dentist":"Duplicate events"}<span>1 of ${o.length}</span></h2>${rows(t)}${foot(t)}</div></div>`:""}
+ <div class="cmp"><form>${S.q?`<div class="cq">Replying to “${esc(S.q.slice(0,56))}…”<button type="button" data-unq aria-label="Cancel reply">✕</button></div>`:""}<div class="in"><input placeholder="Message BT" aria-label="Message BT"><button class="send" aria-label="Send">↑</button></div></form>${now?"<p>Each new topic is its own conversation and also appears in Chat.</p>":""}</div>`;
+ const f=A.querySelector(".feed");f.scrollTop=end?f.scrollHeight:y;
+}
+const OUT={dup:"Done. All 4 are gone.",dent:"Done. You're on for January 7 at 8:30.",cls:"Done. The lab report block is Thursday at 9:30."};
+const settle=(id,yes,say)=>{const x=S.m.find(y=>y.id===id);x.done=yes?"You said yes":"You said no";if(say!==false)S.m.push({me:1,t:yes?"Yes":"No",q:x===S.m.filter(y=>y.t&&!y.me).pop()?null:x.t});S.m.push({t:yes?OUT[id]:"OK, leaving it as it is."})};
+function reply(t){const l=t.toLowerCase(),o=open();S.m.push({me:1,t,q:S.q});const q=S.m.find(x=>x.t===S.q&&x.ask&&!x.done);S.q=null;
+ if(/^(yes|yep|sure|ok do it|go ahead)\b/.test(l)&&o.length)return settle((/dup/.test(l)?o.find(x=>x.id==="dup"):/dent/.test(l)?o.find(x=>x.id==="dent"):q||o[o.length-1])?.id||o[o.length-1].id,true,false);
+ if(/^(no|nope)\b/.test(l)&&o.length)return settle((q||o[o.length-1]).id,false,false);
+ S.m.push({t:/layover/.test(l)?"1 hour 50 minutes, in Chicago.":/plumber/.test(l)?"Odell Plumbing. You used them in October for the kitchen sink.":/remind/.test(l)?"Will do. Friday, December 25 at 3:00 PM.":/stop/.test(l)?"Understood. I won't bring that up again.":/waiting/.test(l)?`${o.length} things: the duplicate events, the dentist, and Thursday's lecture.`:"(The prototype only knows a few replies. Try “yes”, “how long is the layover”, “who was the plumber I liked”, “remind me Friday at 3 to call mom” or “stop asking about the gym”.)"})}
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;let end=false;
+ if(d.v){S={...S,v:d.v,pop:false};end=true}else if("reset"in d){S={...fresh(),v:S.v};end=true}else if(d.yes){settle(d.yes,true);end=true}else if(d.no){settle(d.no,false);end=true}
+ else if(d.q){S.q=S.m[d.q].t}else if(d.rep){S.q=S.m.find(x=>x.id===d.rep).t}else if("unq"in d)S.q=null;else if("pop"in d)S.pop=!S.pop;
+ else if("next"in d){const o=open();S.n=(S.n+1)%o.length;S.flash=o[S.n].id}else return;
+ draw(end);if("next"in d){const a=document.getElementById("a-"+S.flash),f=A.querySelector(".feed");f.scrollTop+=a.getBoundingClientRect().top-f.getBoundingClientRect().top-120}if(d.q||d.rep)A.querySelector("input[placeholder]").focus()});
+document.addEventListener("submit",e=>{e.preventDefault();const i=A.querySelector("input[placeholder]");if(i.value.trim()){reply(i.value.trim());draw(true);A.querySelector("input[placeholder]").focus()}});
+draw(true);
+</script></body></html>
