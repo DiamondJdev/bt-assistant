@@ -28,6 +28,8 @@ Design for the Mac 11 redesign of BT. Everything here is a design artifact: the 
 
 Chat has a prototype for several chats at once and the queued message: [chat/several-chats.html](chat/several-chats.html), with its [design](../../docs/superpowers/specs/2026-12-27-several-chats-design.md).
 
+Inbox has a prototype that may replace its approved mockup: [inbox/proactive.html](inbox/proactive.html), with its [draft design](../../docs/superpowers/specs/2027-01-01-proactive-inbox-design.md).
+
 Every mockup's tab bar links to the others. Most accept URL parameters that open a specific state; [HANDOFF.md](HANDOFF.md) lists them.
 
 Open the files in a browser. They load Bricolage Grotesque from Google Fonts, so text falls back to a system font when offline.

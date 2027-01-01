@@ -63,7 +63,7 @@ The [phase 2 plan](superpowers/plans/2026-12-22-mac-11-phase-2.md) covers all of
 
 The design, scheduler and conversation screen come first. The Gmail and Calendar checks need their sources, so they are in phases 4 and 5.
 
-- [ ] Write a short design for the proactive Inbox and get it approved (owner). It should feel like an informal text conversation, with BT managing context and threads. [#129](https://github.com/DiamondJdev/bt-assistant/issues/129)
+- [ ] Write a short design for the proactive Inbox and get it approved (owner). It should feel like an informal text conversation, with BT managing context and threads. [#129](https://github.com/DiamondJdev/bt-assistant/issues/129), [draft for review](superpowers/specs/2027-01-01-proactive-inbox-design.md)
 - [ ] Build the scheduler, then run a daily and an hourly schedule on Firefly for a week. This is phase 5 work built early, because Inbox and the briefing both need it. [T3 step 6](superpowers/plans/2026-12-24-t3-code-adoption.md#6-scheduler)
 - [ ] Build the approved Inbox design, up to the sources available by then. [#129](https://github.com/DiamondJdev/bt-assistant/issues/129)
 - [ ] Check the four grouped-approval boxes against the code, then tick them or list what's missing. Storage, partial approval, receipts and crash recovery are built and their server tests pass, but only skill drafts and single tool calls create pitches so far. [Phase 2, task 3](superpowers/plans/2026-12-22-mac-11-phase-2.md#task-3-inbox-and-grouped-approvals)
