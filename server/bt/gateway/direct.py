@@ -125,11 +125,11 @@ class Read(_Frame):
 	text_offset: Annotated[int, Field(ge=0)] = 0
 
 
-# A memory or skill for the model, while its turn runs. Only what reads; a change is a command.
+# A memory, a skill or the list of schedules for the model, while its turn runs. Only what reads; a change is a command.
 class Library(_Frame):
 	type: Literal["library"]
 	turn_id: Id
-	tool: Literal["load_skill", "memory_read", "memory_search"]
+	tool: Literal["load_skill", "memory_read", "memory_search", "list_schedules"]
 	args: dict[str, Any]
 
 

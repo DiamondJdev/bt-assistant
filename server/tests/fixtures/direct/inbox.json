@@ -33,5 +33,22 @@
       "v": 2, "type": "command_receipt", "request_id": "cmd-1", "name": "draft_skill",
       "result": {"message": "Drafted lab-report. It's in Inbox, and stays off until the owner accepts it there."}
     }
+  },
+  "draft_schedule": {
+    "send": {
+      "v": 2, "type": "command", "request_id": "cmd-2", "name": "draft_schedule",
+      "args": {
+        "session_id": "s-1", "name": "Morning mail", "instruction": "Look at the mail.", "posts_when": "Only if it needs me.",
+        "at": "07:00", "days": "weekdays", "time_zone": "America/Chicago"
+      }
+    },
+    "receive": {
+      "v": 2, "type": "command_receipt", "request_id": "cmd-2", "name": "draft_schedule",
+      "result": {"message": "Drafted the schedule Morning mail. It's in Inbox, and nothing changes until the owner accepts it there."}
+    }
+  },
+  "set_schedule": {
+    "send": {"v": 2, "type": "command", "request_id": "cmd-3", "name": "set_schedule", "args": {"name": "Morning mail", "state": "paused"}},
+    "receive": {"v": 2, "type": "command_receipt", "request_id": "cmd-3", "name": "set_schedule", "result": {"message": "Morning mail is paused."}}
   }
 }

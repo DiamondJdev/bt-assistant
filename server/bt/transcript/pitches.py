@@ -89,7 +89,17 @@ def deletion_text(arguments: dict[str, Any]) -> str:
 	return f"In its folder when BT first asked:\n\n{arguments['files'] or 'Nothing.'}"
 
 
-_DETAILS: dict[str, Callable[[dict[str, Any]], str]] = {"install_skill": skill_text, "delete_skill": deletion_text}
+def schedule_text(arguments: dict[str, Any]) -> str:
+	return (
+		f"{arguments['name']}\n{arguments['when']}. {arguments['starts']}\n\n"
+		f"What BT does: {arguments['instruction']}\n\nWhen it posts: {arguments['posts_when']}"
+	)
+
+
+_DETAILS: dict[str, Callable[[dict[str, Any]], str]] = {
+	"install_skill": skill_text, "delete_skill": deletion_text, "save_schedule": schedule_text,
+}
+_DRAFTS = ("install_skill", "save_schedule")
 
 
 def linked(
@@ -97,7 +107,7 @@ def linked(
 ) -> list[dict[str, Any]]:
 	"""Every action a conversation is linked to: its own, its jobs' and those it was copied with. Oldest first.
 
-	A skill's newest readable draft has its text, unless the conversation opens with it.
+	The newest readable draft of a skill or a schedule has its text, unless the conversation opens with it.
 	"""
 	cursor = conn.execute(
 		"""SELECT a.id, a.kind, a.summary, a.state, a.outcome, a.arguments, a.pitch_id = ?1 AND a.position = 0 AS opens,
@@ -109,7 +119,7 @@ def linked(
 	)
 	names = [column[0] for column in cursor.description]
 	found = [each for each in (dict(zip(names, values)) for values in cursor.fetchall()) if readable(each)]
-	newest = {json.loads(each["arguments"])["name"]: each["id"] for each in found if each["kind"] == "install_skill"}
+	newest = {(each["kind"], json.loads(each["arguments"])["name"].casefold()): each["id"] for each in found if each["kind"] in _DRAFTS}
 	return [
 		_with_detail(each) | ({} if each["id"] in newest.values() and not each["opens"] else {"detail": None}) for each in found
 	]
