@@ -16,6 +16,7 @@ from bt.config import get_config
 from bt.job_runner import own_provider
 from bt.llm.provider import Conversation, Provider, TurnFailed, TurnInput, TurnIO
 from bt.llm.turns import run_turn
+from bt.transcript.inbox import INBOX
 from bt.transcript.store import TranscriptStore, get_store
 from bt.transcript.titles import LONGEST, set_title
 
@@ -37,7 +38,7 @@ Your whole answer is the title: one line, no label before it, no quotes, no peri
 MATERIAL = "<pilot>\n{message}\n</pilot>\n<bt>\n{reply}\n</bt>\n\nWrite the title of this chat."
 
 # A reply on any version of the chat counts.
-_DUE = """SELECT id FROM sessions s WHERE started_at >= ? AND label IS NULL
+_DUE = f"""SELECT id FROM sessions s WHERE started_at >= ? AND label IS NULL AND id != '{INBOX}'
 	AND EXISTS (SELECT 1 FROM turns WHERE session_id = s.id AND role = 'bt')"""
 _FIRST_REPLY = "SELECT branch_id, id FROM turns WHERE session_id = ? AND role = 'bt' ORDER BY ts, rowid LIMIT 1"
 

@@ -140,6 +140,7 @@ class ActionRunner:
 	def _move(self, action: Action, state: str, outcome: str | None = None) -> None:
 		with self._store().transaction() as conn:
 			actions.move(conn, action.id, state, outcome)
+			actions.report(conn, action.pitch_id)
 
 
 def tool_operation(kind: str, by_agent: bool = True) -> Operation | None:

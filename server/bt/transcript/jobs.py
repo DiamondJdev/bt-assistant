@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from bt.transcript import actions, branches, changes, pitches
 from bt.transcript.branches import PATH
-from bt.transcript.direct import DirectError, new_id
+from bt.transcript.direct import DirectError, new_id, not_inbox
 from bt.transcript.pitches import row
 from bt.transcript.store import TranscriptStore, Turn
 
@@ -81,6 +81,7 @@ def delegate(
 	conn: sqlite3.Connection, session_id: str, branch_id: str, turn_id: str, instruction: str, provider: str,
 	mac_profile: str | None,
 ) -> dict[str, Any]:
+	not_inbox(session_id)
 	if (session_id, branch_id, turn_id) == ("", branches.MAIN_BRANCH, ""):
 		session_id, turn_id = _open_conversation(conn, instruction, provider)
 	if branches.position(conn, session_id, branch_id, turn_id) is None:

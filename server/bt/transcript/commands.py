@@ -20,7 +20,7 @@ from bt import skill_drafts
 from bt.config import get_config
 from bt.skill_library import SkillError
 from bt.transcript import actions, branches, changes, deletions, jobs, memory_edits, titles
-from bt.transcript.direct import DirectError
+from bt.transcript.direct import DirectError, not_inbox
 from bt.transcript.store import TranscriptStore
 
 
@@ -65,7 +65,7 @@ class Decide(CommandArgs):
 
 
 def _decide(conn: sqlite3.Connection, profile_id: str, args: Decide) -> dict[str, Any]:
-	return actions.decide(conn, args.decision, [(each.action_id, each.revision) for each in args.actions])
+	return actions.press(conn, args.decision, [(each.action_id, each.revision) for each in args.actions])
 
 
 class ForkConversation(CommandArgs):
@@ -75,6 +75,7 @@ class ForkConversation(CommandArgs):
 
 
 def _fork(conn: sqlite3.Connection, profile_id: str, args: ForkConversation) -> dict[str, Any]:
+	not_inbox(args.session_id)
 	target = branches.copy(conn, args.session_id, args.branch_id, args.turn_id)
 	if target is None:
 		raise DirectError("not_found", "That message isn't in this conversation.")

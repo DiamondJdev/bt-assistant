@@ -622,10 +622,11 @@ def test_the_app_decides_and_every_client_hears(client):
 	store = gateway.store
 	row = client.portal.call(approvals.APPROVALS.queue, 'mcp', 'memory_write', 'memory_write name=wire-fact', _memory('wire-fact'))
 	pitch = actions.get(store, row.id).pitch_id
+	turn = store.history('inbox')[-1].id
 
 	def shared(frame):
 		"""The frame with this run's ids and times replaced by the fixture's."""
-		text = json.dumps(frame).replace(row.id, 'action-1').replace(pitch, 'pitch-1')
+		text = json.dumps(frame).replace(row.id, 'action-1').replace(pitch, 'pitch-1').replace(turn, 'turn-1')
 		value = json.loads(text)
 		for entry in value.get('entries', []):
 			for key in ('created_at', 'updated_at'):

@@ -150,7 +150,7 @@ class Approvals:
 		verdict: actions.Verdict = "approve" if decision in ("accept", "accept_for_session") else "decline"
 		try:
 			with self.store.transaction() as conn:
-				actions.decide(conn, verdict, [(action_id, 1)])
+				actions.press(conn, verdict, [(action_id, 1)])
 		except StaleActions:
 			return False
 		self._follow()
