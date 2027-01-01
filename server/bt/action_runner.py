@@ -22,6 +22,7 @@ AGENT_SESSION = "mcp-agent"
 CALL_SECONDS = 60
 UNCERTAIN = "BT lost track of this one and can't tell whether it happened. It won't try again."
 UNKNOWN_KIND = "BT can't do this anymore."
+TYPED_YES = ("memory_write",)  # see Operation.typed_yes
 
 
 class NotDone(Exception):
@@ -40,6 +41,8 @@ class Operation:
 	source: Callable[[Action], Awaitable[str]] | None = None
 	# Whether the change was made. None when the destination can't say, for example because the call may still land.
 	lookup: Callable[[Action], Awaitable[bool | None]] | None = None
+	# Whether the owner may approve it by typing in Inbox, where a model reads what they meant. Only what can be undone.
+	typed_yes: bool = False
 
 
 # Database calls here are not moved to a thread: nothing may cancel BT between an outcome and saving it.
@@ -97,11 +100,15 @@ class ActionRunner:
 			log.warning("action left as it is id=%s error_type=%s", action.id, type(exc).__name__)
 			return False
 
-	def _operation(self, action: Action) -> Operation | None:
-		return (self._find_for_job if action.job_id else self._find)(action.kind)
+	def takes_typed_yes(self, kind: str, job_id: str | None) -> bool:
+		operation = self._operation(kind, job_id)
+		return operation is not None and operation.typed_yes
+
+	def _operation(self, kind: str, job_id: str | None) -> Operation | None:
+		return (self._find_for_job if job_id else self._find)(kind)
 
 	async def _execute(self, action: Action) -> None:
-		operation = self._operation(action)
+		operation = self._operation(action.kind, action.job_id)
 		if operation and operation.source and action.source_revision is not None:
 			async with asyncio.timeout(CALL_SECONDS):
 				now = await operation.source(action)
@@ -128,7 +135,7 @@ class ActionRunner:
 	async def _settle(self, action: Action) -> None:
 		if actions.get(self._store(), action.id) is None:
 			return  # deleted with its conversation
-		operation = self._operation(action)
+		operation = self._operation(action.kind, action.job_id)
 		if operation is None or operation.lookup is None:
 			return
 		async with asyncio.timeout(CALL_SECONDS):
@@ -140,6 +147,7 @@ class ActionRunner:
 	def _move(self, action: Action, state: str, outcome: str | None = None) -> None:
 		with self._store().transaction() as conn:
 			actions.move(conn, action.id, state, outcome)
+			actions.report(conn, action.pitch_id)
 
 
 def tool_operation(kind: str, by_agent: bool = True) -> Operation | None:
@@ -189,7 +197,7 @@ def tool_operation(kind: str, by_agent: bool = True) -> Operation | None:
 		# Untouched since the proposal means it didn't happen. Anything else may have replaced what it wrote.
 		return False if now == action.source_revision else None
 
-	return Operation(run, refusal, source if readback else None, lookup if readback else None)
+	return Operation(run, refusal, source if readback else None, lookup if readback else None, kind in TYPED_YES)
 
 
 def _spec(kind: str):

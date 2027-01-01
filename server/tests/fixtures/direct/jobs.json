@@ -32,6 +32,7 @@
   "deleted": false,
   "state": {
    "id": "job-1",
+   "kind": "delegated",
    "session_id": "session-1",
    "branch_id": "main",
    "turn_id": "turn-1",

@@ -14,6 +14,7 @@ from typing import Any, Literal
 from bt.config import PROVIDERS
 from bt.transcript import attachments, branches, pitches
 from bt.transcript.branches import MAIN_BRANCH, PATH
+from bt.transcript.inbox import INBOX
 from bt.transcript.store import TranscriptStore, Turn
 
 HISTORY_TURNS = 50
@@ -73,6 +74,12 @@ class Status:
 	resume_refs: dict[str, str]  # this profile's own session on the branch, by provider
 
 
+def not_inbox(session_id: str) -> None:
+	"""Raises for the one conversation that isn't a chat."""
+	if session_id == INBOX:
+		raise DirectError("invalid", "Inbox isn't a chat. It can't be renamed, copied or deleted, and BT answers there by itself.")
+
+
 def new_id() -> str:
 	return str(uuid.uuid4())
 
@@ -86,6 +93,7 @@ class DirectTurns:
 		branch_id: str = MAIN_BRANCH, fork: Fork | None = None, attachment_ids: tuple[str, ...] = (),
 	) -> Ticket:
 		"""Store the owner's message and reserve its reply. `branch_id` is where it goes, or what it forks from."""
+		not_inbox(session_id)
 		with self._store.transaction() as conn:
 			current = _revision(conn, session_id, branch_id) if session_id else 0
 			if fork:

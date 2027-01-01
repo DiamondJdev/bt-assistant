@@ -49,7 +49,7 @@ def delete(store, sid, request=None):
 def rows(store):
 	"""How many rows each table has, apart from the feed and receipts."""
 	with store.transaction() as conn:
-		names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+		names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'inbox_search%'")]
 		return {n: conn.execute(f'SELECT COUNT(*) FROM {n}').fetchone()[0] for n in names if n not in ('feed', 'changes', 'command_receipts')}
 
 

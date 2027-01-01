@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS pitches (
 	revision INTEGER NOT NULL,
 	provider TEXT NOT NULL,      -- who asks: 'bt', 'mcp' for an outside agent, or 'job' for delegated work
 	title TEXT NOT NULL,
+	turn_id TEXT,                -- the Inbox message that shows its actions; NULL until that is posted
+	reported REAL,               -- when Inbox last said what became of them
 	created_at REAL NOT NULL
 );
 
@@ -59,7 +61,7 @@ IN_CHAT = """(NOT EXISTS (SELECT 1 FROM pitches WHERE id = s.id)
 def load_pitch(conn: sqlite3.Connection, pitch_id: str) -> dict[str, Any] | None:
 	return row(
 		conn,
-		"""SELECT id, provider, title, created_at,
+		"""SELECT id, provider, title, created_at, turn_id,
 			(SELECT text FROM turns WHERE session_id = p.id ORDER BY ts, rowid LIMIT 1) AS text
 			FROM pitches p WHERE id = ?""", pitch_id,
 	)

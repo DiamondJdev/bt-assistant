@@ -11,9 +11,10 @@ from typing import Any
 from bt.transcript.pitches import row
 
 SCHEMA = """
--- Work the owner handed to Firefly, and scheduled checks. Its actions carry its id.
+-- Work the owner handed to Firefly, scheduled checks, and replies in Inbox. Its actions carry its id.
 CREATE TABLE IF NOT EXISTS jobs (
 	id TEXT PRIMARY KEY,
+	kind TEXT NOT NULL DEFAULT 'delegated',  -- a key of transcript/jobs.py's KINDS
 	session_id TEXT NOT NULL REFERENCES sessions(id),
 	branch_id TEXT NOT NULL,
 	turn_id TEXT NOT NULL REFERENCES turns(id),  -- the last message it may read
@@ -30,7 +31,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 	steps INTEGER NOT NULL DEFAULT 0,
 	last_tool TEXT,
 	step_log TEXT NOT NULL DEFAULT '[]',  -- each step as JSON: its tool, whether it worked, the action it asked for
-	kind TEXT NOT NULL DEFAULT 'delegated',  -- a key of transcript/jobs.py's KINDS
+	decides_upto REAL,           -- a reply may decide only requests from before this
 	silent INTEGER NOT NULL DEFAULT 0,  -- it ended with nothing to say, so it has no result turn
 	schedule_id TEXT,            -- what started a check; the schedule may be gone
 	attempts INTEGER NOT NULL DEFAULT 0,  -- provider turns it started

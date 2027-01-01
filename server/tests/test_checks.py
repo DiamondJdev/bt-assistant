@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import pytest
 
-from bt import checks, config, job_runner, schedule_drafts
+from bt import checks, config, inbox_reply, job_runner, schedule_drafts
 from bt.llm.provider import Failure, TextDelta, ToolItem, TurnEnd
 from bt.tools import registry
 from bt.tools.registry import ToolSpec
@@ -71,7 +71,7 @@ def test_the_first_post_opens_the_conversation(path):
 def test_inbox_cannot_be_deleted(path, ledger):
 	rig = Rig(path, ledger)
 	job = rig.check()
-	with pytest.raises(DirectError, match="Inbox can't be deleted"):
+	with pytest.raises(DirectError, match="Inbox isn't a chat"):
 		rig.command('delete_conversation', {'session_id': INBOX})
 	assert rig.job(job)['state'] == 'queued' and len(rig.texts(INBOX)) == 1
 	rig.store.close()
@@ -246,14 +246,14 @@ async def test_a_check_that_asks_is_over_and_the_question_waits_by_itself(path, 
 		# The next one goes ahead, sees the open question and doesn't ask it again.
 		second = rig.check()
 		await rig.reaches(second, 'completed')
-		assert 'already asked' in rig.said[-1] and len(rig.actions()) == 1 and rig.job(second)['silent'] == 1
-		assert 'proposed: ledger n=a' in rig.providers['claude'].turns[1].note
+		assert 'already asks for this' in rig.said[-1] and len(rig.actions()) == 1 and rig.job(second)['silent'] == 1
+		assert '] ledger n=a (asked ' in rig.providers['claude'].turns[1].note
 
 		rig.decide('approve', action.id)
 		await rig.until(lambda: rig.actions('succeeded'))
 		await rig.quiet()
 		assert ledger.effects == [action.id] and len(rig.providers['claude'].turns) == 2  # nothing starts again
-		assert len(said(rig)) == 1
+		assert said(rig)[1:] == ["Yes", "Done. Written."]
 
 
 @sync
@@ -285,22 +285,21 @@ async def test_the_next_check_knows_what_a_silent_one_drafted(path, ledger):
 			schedule_drafts.draft(conn, first, 'Mail', 'Look at the mail.', 'always', every_minutes=60)
 		await rig.reaches(first, 'completed')
 		await rig.reaches(rig.check(), 'completed')
-		assert 'proposed: Start the schedule Mail' in rig.providers['claude'].turns[-1].note
+		assert '] Start the schedule Mail (asked ' in rig.providers['claude'].turns[-1].note
 
 
 @sync
-async def test_old_answers_do_not_pile_up_in_a_checks_note(path, ledger):
+async def test_a_check_gets_what_any_inbox_turn_gets(path, ledger, monkeypatch):
+	monkeypatch.setattr(inbox_reply, '_standing', lambda: 'Nothing about sales.')
 	async with Rig(path, ledger, claude=[reply('SILENT: nothing')]) as rig:
 		with rig.store.transaction() as conn:
-			job = jobs.check(conn, 'Look', 'claude', schedule_id=None)
-			for n in range(30):
-				call = actions.Proposal('ledger', {'n': str(n)}, f'ledger n={n};')
-				actions.insert_pitch(conn, 'job', 'T', 'T', [call], 1_000.0 + n, job)
-				if n:
-					actions.move(conn, call.id, 'declined')
-		await rig.reaches(job, 'completed')
-		note = rig.providers['claude'].turns[0].note
-		assert re.findall(r'(\w+): ledger n=(\d+);', note) == [('proposed', '0'), *(('declined', str(n)) for n in range(20, 30))]
+			inbox.post(conn, 'Your library book is due.', ts=1_790_000_000.0)
+		await rig.reaches(rig.check(), 'completed')
+		[turn] = rig.providers['claude'].turns
+		assert 'Nothing about sales.' in turn.note and 'There are no open requests.' in turn.note
+		assert re.search(r'\(Sep \d+.*\) Your library book is due\.', turn.preamble)
+		assert 'library book' in await rig.tools()['search_inbox'].run({'words': 'books'})
+		assert not {'decide_request', 'set_standing_instructions'} & set(rig.tools())  # only the owner's words may do that
 
 
 # -- beside everything else --
@@ -352,3 +351,20 @@ def test_a_job_from_before_checks_is_a_delegated_one(path, ledger):
 		with pytest.raises(sqlite3.IntegrityError):
 			conn.execute('UPDATE jobs SET kind = NULL')
 	store.close()
+
+
+@sync
+async def test_a_reply_to_the_owner_goes_before_a_check_that_waits(path, ledger):
+	async with Rig(path, ledger, claude=[reply('Hello.'), reply('Mail.')], ready=()) as rig:
+		job = rig.check()
+		await rig.reaches(job, 'paused')
+		with rig.store.transaction() as conn:
+			sent = jobs.send(conn, 'Hi', None, None)
+		await rig.reaches(sent['job_id'], 'paused')
+		rig.ready.add('claude')
+		for timer in rig.runner._later.values():
+			timer.cancel()
+		rig.runner._later.clear()
+		rig.runner.kick()
+		await rig.reaches(job, 'completed')
+		assert said(rig)[-2:] == ['Hello.', 'Mail.']

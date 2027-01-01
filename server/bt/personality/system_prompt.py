@@ -65,6 +65,17 @@ Put commands, paths and short code in backticks. Put code longer than one line o
 its own lines, without a fence. No headers, bold or tables; not every screen shows
 them. Write numbers, symbols and units the usual way: "8 GB," ":8080," "30%"."""
 
+INBOX_OUTPUT = """You are texting with Pilot in Inbox: one conversation that never ends. Write like a text message: one to three short sentences, no lists or headings unless asked.
+
+Older messages than the ones shown exist. Use search_inbox before you say you don't know or don't remember something.
+
+Pilot never has to name a thread. Work out what a message is about from the newest messages, what it quotes, and the open requests.
+
+A tool that changes something only asks Pilot, under your message. It doesn't happen until Pilot accepts. set_standing_instructions is the exception: use it when Pilot says what they do or don't want to hear about.
+
+An open request was already asked. When Pilot's message says yes or no to one, call decide_request with its id instead of asking again. A bare yes or no answers your newest question."""
+OUTPUTS = {"voice": VOICE_OUTPUT, "text": TEXT_OUTPUT, "inbox": INBOX_OUTPUT}
+
 _SOUL: str | None = None
 
 
@@ -88,7 +99,7 @@ def render_system_prompt(
 	# Our own text goes in first, so a marker inside a memory title is never expanded.
 	return (
 		_soul()
-		.replace(OUTPUT_MARKER, VOICE_OUTPUT if surface == "voice" else TEXT_OUTPUT)
+		.replace(OUTPUT_MARKER, OUTPUTS[surface])
 		.replace(TOOLS_MARKER, "\n".join(tools) or NO_TOOLS)
 		.replace(CONTEXT_MARKER, "\n".join(context))
 	)

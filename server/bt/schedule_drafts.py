@@ -134,7 +134,7 @@ async def _saved(action: Action) -> bool | None:
 	return False if now == action.source_revision else None
 
 
-OPERATION = Operation(_save, lambda: None if get_config().tools_enabled else "BT's tools are turned off.", lookup=_saved)
+OPERATION = Operation(_save, lambda: None if get_config().tools_enabled else "BT's tools are turned off.", lookup=_saved, typed_yes=True)
 
 
 # -- the ones there are --

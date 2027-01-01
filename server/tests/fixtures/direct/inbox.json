@@ -2,7 +2,7 @@
   "entries": [
     {
       "kind": "pitch", "id": "pitch-1", "revision": 1, "deleted": false,
-      "state": {"id": "pitch-1", "provider": "mcp", "title": "An agent asks to run memory_write", "text": "An agent asks to run memory_write: memory_write name=wire-fact", "created_at": 1000.0}
+      "state": {"id": "pitch-1", "provider": "mcp", "title": "An agent asks to run memory_write", "text": "An agent asks to run memory_write: memory_write name=wire-fact", "turn_id": "turn-1", "created_at": 1000.0}
     },
     {
       "kind": "action", "id": "action-1", "revision": 1, "deleted": false,

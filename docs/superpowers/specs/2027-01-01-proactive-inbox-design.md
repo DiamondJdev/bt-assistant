@@ -1,6 +1,6 @@
 # Proactive Inbox
 
-**Status:** Approved by the owner on January 1, 2027. Nothing here is built yet. It is the design for [#129](https://github.com/DiamondJdev/bt-assistant/issues/129).
+**Status:** Approved by the owner on January 1, 2027. Step 1 of the [build order](#build-order) is on the server. No screen shows it yet. It is the design for [#129](https://github.com/DiamondJdev/bt-assistant/issues/129).
 
 **Goal:** Inbox is one text conversation with BT. BT checks things by itself, texts when something matters, and stays quiet otherwise. The owner never picks a thread, a model or an agent.
 
@@ -105,6 +105,17 @@ Each Inbox turn gets the newest 8 KB, the quoted message, the open requests, the
 - **Requests from Chat and from outside agents still appear**, as messages in the same conversation. A live permission question from a chat stays at the bottom while that chat waits.
 - **Offline**, the conversation stays readable. A message waits on the Mac, marked "Not sent yet", until Firefly has it.
 - **Existing pitches move over once.** One the owner never replied to becomes an Inbox message. One with replies keeps its conversation in Chat, and its request moves to Inbox.
+
+### What step 1 changed
+
+Where this differs from the sections above, this is what the server does.
+
+- **A pitch keeps its own small conversation until step 3**, so today's app and its "Ask questions" still work. Its text is also an Inbox message, and `pitches.turn_id` points at it.
+- **`inbox_send` also takes `seen_turn_id`**, the last message the app was showing. A typed yes can approve only what Inbox had shown by then.
+- **Typing approves only what can be undone:** saving a memory or adding a skill. Deleting a skill needs the button.
+- **A reply decides in one attempt.** If BT is cut off after that, the next attempt says what was recorded and can't decide anything else.
+- **A second attempt leaves out messages that wait for their own reply.**
+- **Step 2 adds** the `check` kind, silence and the rule that replies go before checks.
 
 ## Build order
 

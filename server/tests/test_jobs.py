@@ -522,6 +522,19 @@ async def test_cancelling_stops_the_provider_and_what_it_had_asked_for(path, led
 
 
 @sync
+async def test_cancelling_tells_inbox_that_an_approved_change_was_not_made(path, ledger):
+	async with Rig(path, ledger) as rig:
+		script(rig, calls(rig, ('ledger', {'n': 'a'})))
+		job = rig.delegate(rig.chat('Hi'))
+		await rig.reaches(job, 'paused')
+		rig.approvals.actions.kick = lambda: None  # busy with something else
+		rig.decide('approve', rig.actions('proposed')[0].id)
+		rig.cancel(job)
+		await rig.reaches(job, 'cancelled')
+		assert rig.texts('inbox')[1:] == ['Yes', f'Not done. {jobs.CANCELLED}'] and ledger.effects == []
+
+
+@sync
 async def test_cancelling_settles_a_change_already_running(path, ledger):
 	async with Rig(path, ledger) as rig:
 		gate = asyncio.Event()

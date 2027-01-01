@@ -1,4 +1,4 @@
-"""Runs jobs, on this server and apart from the conversations they came from: work the owner delegated, and scheduled checks.
+"""Runs jobs on this server: what the owner delegated, apart from the conversations it came from, scheduled checks, and replies in Inbox.
 
 transcript/jobs.py holds each job's state. Every change there, and everything a job can wait for, ends in kick(),
 which takes each open job one step further. So a restart needs nothing but the first kick.
@@ -15,7 +15,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager, context
 from functools import partial
 from typing import Any
 
-from bt import checks
+from bt import checks, inbox_reply
 from bt.action_runner import ActionRunner, source_of
 from bt.approvals import APPROVALS
 from bt.config import get_config
@@ -30,10 +30,11 @@ from bt.llm.tokens import TOKENS
 from bt.llm.tool_catalog import CatalogTool, reader_tool, registry_tool, summarize
 from bt.personality.system_prompt import render_system_prompt, turn_note
 from bt.tools.registry import MissingArguments, ToolFailure, ToolSpec, check_required, default_context, specs
-from bt.transcript import attachments, branches, jobs
+from bt.transcript import attachments, branches, inbox, jobs
 from bt.transcript.actions import Proposal
 from bt.transcript.direct import DirectError
-from bt.transcript.jobs import Job
+from bt.transcript.inbox import INBOX
+from bt.transcript.jobs import KINDS, Job
 from bt.transcript.store import TranscriptStore, get_store
 
 log = logging.getLogger("bt.jobs")
@@ -47,6 +48,7 @@ BEHIND = "Waiting for another job to finish."
 TOO_LONG = "It took longer than an hour, so BT stopped it."
 LOST_TURN = "The message it was started from is gone."
 BROKE = "{provider} stopped before it finished."
+TROUBLE = "Something went wrong in BT itself."
 FRAME = (
 	"You are working on this in the background, apart from the conversation above. Pilot can't answer questions while "
 	"you work and sees only your last answer, so make it complete. A tool that changes something only asks Pilot for "
@@ -145,9 +147,16 @@ class JobRunner:
 				except Exception as exc:
 					# One job's trouble must not hold up the rest.
 					log.warning("job left as it is id=%s error_type=%s", job_id, type(exc).__name__)
+					self._give_up(job_id)
 					self._wait(job_id)
 		finally:
 			self._tasks.pop(job_id, None)
+
+	# The messages after a reply wait for it, so it ends instead of trying again later.
+	def _give_up(self, job_id: str) -> None:
+		with suppress(Exception):
+			if not KINDS[self._job(job_id).kind].waits_for_approval:
+				self._end(job_id, "failed", TROUBLE)
 
 	async def _step(self, job_id: str) -> None:
 		store = self._store()
@@ -201,7 +210,7 @@ class JobRunner:
 		try:
 			async with asyncio.timeout(None) as deadline:
 				self._deadlines[job_id] = deadline
-				if lane.locked() and job.state != "queued":
+				if lane.locked() and self._job(job_id).state != "queued":
 					self._end(job_id, "paused", BEHIND)  # or it would still show what it waited for before
 				async with lane:
 					# It may have waited a long time for its turn.
@@ -220,7 +229,8 @@ class JobRunner:
 			self._deadlines.pop(job_id, None)
 
 	async def _try_providers(self, job_id: str) -> None:
-		first = self._job(job_id).provider
+		job = self._job(job_id)
+		first, waits = job.provider, KINDS[job.kind].waits_for_approval
 		failures: list[Failure] = []
 		for key in sorted(turns.SWITCHABLE, key=lambda each: each != first):
 			status = await self._status(key)
@@ -234,7 +244,7 @@ class JobRunner:
 				answer = await self._run(self._job(job_id), key)
 			except TurnFailed as exc:
 				log.warning("job attempt failed id=%s provider=%s kind=%s", job_id, key, exc.failure.kind)
-				if job.rules.waits_for_approval and self._seen(job_id) != seen:
+				if waits and self._seen(job_id) != seen:
 					return  # what it asked for comes first, and then it gets another attempt
 				failures.append(exc.failure if exc.failure.kind != "crashed" else Failure(
 					"crashed", BROKE.format(provider=key.capitalize()), True
@@ -269,8 +279,7 @@ class JobRunner:
 			if why != BEHIND:
 				jobs.say_waiting(conn, jobs.find(conn, job_id), why)
 
-	# One turn in a session of its own.
-	async def _run(self, job: Job, key: str) -> str:
+	async def _delegated(self, job: Job, key: str) -> tuple[Conversation, TurnInput]:
 		store = self._store()
 		with store.transaction() as conn:
 			at = branches.position(conn, job.session_id, job.branch_id, job.turn_id)
@@ -279,11 +288,9 @@ class JobRunner:
 		if at is None:
 			raise TurnFailed(Failure("other", LOST_TURN, False))
 		tools = self._tools(job, at)
-		is_check = job.kind == "check"
-		prompt = checks.prompt(key) if is_check else render_system_prompt(surface="text", provider=key)
-		own = {"model": checks.MODELS[key], "instructions": prompt} if is_check else {}
-		conv = Conversation(job.id, None, tools=tools, **own)
-		text = "\n\n".join([checks.FRAME if is_check else FRAME, job.instruction, *([BEFORE, job.answer] if job.answer else [])])
+		prompt = render_system_prompt(surface="text", provider=key)
+		conv = Conversation(job.id, None, tools=tools)
+		text = "\n\n".join([FRAME, job.instruction, *([BEFORE, job.answer] if job.answer else [])])
 		note = "\n\n".join(filter(None, [turn_note(job.instruction), actions_note(known)]))
 		offered = json.dumps([[t.name, t.description, t.input_schema] for t in tools])
 
@@ -297,9 +304,41 @@ class JobRunner:
 		if not room.fits:
 			raise TurnFailed(Failure("too_large", turns.TOO_LARGE.format(needed=room.needed, window=room.window), False))
 		read = store.turns_upto(job.session_id, at, turns.PREAMBLE_TURNS, branch_id=job.branch_id)
-		history_bytes = min(room.history_bytes, job.rules.history_bytes)
-		preamble = handoff_preamble(read, first=True, start=at - len(read) + 1, limit_bytes=history_bytes)
-		turn = TurnInput(text, note, [], preamble=preamble, history_bytes=history_bytes, files=files)
+		limit = min(job.rules.history_bytes, room.history_bytes)
+		preamble = handoff_preamble(read, first=True, start=at - len(read) + 1, limit_bytes=limit)
+		return conv, TurnInput(text, note, [], preamble=preamble, history_bytes=limit, files=files)
+
+	async def _check(self, job: Job, key: str) -> tuple[Conversation, TurnInput]:
+		store = self._store()
+		with store.transaction() as conn:
+			readable, open_now = branches.revision(conn, INBOX, job.branch_id), inbox.open_requests(conn)
+		tools = (*self._tools(job, readable), self._counted(job.id, inbox_reply.search_tool(store)))
+		note = "\n\n".join([turn_note(job.instruction), inbox_reply.requests_note(open_now), inbox_reply.standing_note()])
+		text = f"{checks.FRAME}\n\n{job.instruction}"
+		return inbox_reply.turn(store, job, text, note, checks.prompt(key), checks.MODELS[key], tools)
+
+	async def _inbox(self, job: Job, key: str) -> tuple[Conversation, TurnInput]:
+		store = self._store()
+		asked, later = inbox_reply.messages(store, job), inbox_reply.waiting(store, job)
+		with store.transaction() as conn:
+			readable = branches.position(conn, INBOX, job.branch_id, later[0].id) - 1 if later else branches.revision(conn, INBOX, job.branch_id)
+		search = inbox_reply.search_tool(store, {turn.id for turn in (*asked, *later)})
+		tools = (*self._tools(job, readable), self._counted(job.id, search), *self._reply_tools(job))
+		return inbox_reply.brief(store, job, key, asked, later, tools)
+
+	# Only the owner's own message may decide something or change what they want to hear.
+	def _reply_tools(self, job: Job) -> tuple[CatalogTool, ...]:
+		if job.kind != "reply":
+			return ()
+		with self._store().transaction() as conn:
+			decided = jobs.decided(conn, job.id)
+		# One attempt decides, or a bare "yes" would fall through to the next request after a crash.
+		decide = () if decided else (inbox_reply.decide_tool(self._store(), job.id, self._actions.takes_typed_yes),)
+		return (*decide, self._counted(job.id, inbox_reply.standing_tool()))
+
+	# One turn in a session of its own.
+	async def _run(self, job: Job, key: str) -> str:
+		conv, turn = await {"check": self._check, "reply": self._inbox, "delegated": self._delegated}[job.kind](job, key)
 		io = TurnIO()
 		turns.LIVE[job.id] = (conv, io)  # before the session opens: Codex asks /mcp for its tools then
 		try:
@@ -309,9 +348,9 @@ class JobRunner:
 				except Exception as exc:
 					raise TurnFailed(Failure("crashed", type(exc).__name__, True)) from exc
 				try:
-					jobs.counted(store, job.id)
+					jobs.counted(self._store(), job.id)
 					result = await turns.run_turn(session, key, turn, io, None)
-					return result.final if is_check else result.text
+					return result.final if job.kind == "check" else result.text
 				finally:
 					with suppress(Exception):
 						await session.close()

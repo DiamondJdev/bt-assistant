@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
-from bt.transcript import changes
+from bt.transcript import changes, inbox
 from bt.transcript.direct import DirectError, new_id
 from bt.transcript.pitches import row
 from bt.transcript.store import REQUEST_SETTLED, TranscriptStore
@@ -125,9 +125,10 @@ def insert_pitch(
 	conn.execute("INSERT INTO sessions (id, started_at, label) VALUES (?, ?, ?)", (pitch_id, now, title))
 	conn.execute("INSERT INTO turns (id, session_id, ts, role, text) VALUES (?, ?, ?, 'bt', ?)", (new_id(), pitch_id, now, text))
 	changes.record(conn, "branch", changes.branch_key(pitch_id), 1)
+	turn_id = None if inbox.is_inbox_job(conn, job_id) else inbox.post(conn, text, ts=now)
 	conn.execute(
-		"INSERT INTO pitches (id, revision, provider, title, created_at) VALUES (?, 1, ?, ?, ?)",
-		(pitch_id, provider, title, now),
+		"INSERT INTO pitches (id, revision, provider, title, created_at, turn_id) VALUES (?, 1, ?, ?, ?, ?)",
+		(pitch_id, provider, title, now, turn_id),
 	)
 	changes.record(conn, "pitch", pitch_id, 1)
 	for position, proposal in enumerate(proposals):
@@ -203,6 +204,58 @@ def decide(conn: sqlite3.Connection, verdict: Verdict, pairs: Sequence[tuple[str
 	return {"actions": [move(conn, action_id, state) for action_id, _ in pairs]}
 
 
+def _asked_by(conn: sqlite3.Connection, turn_id: str | None) -> int:
+	"""How many questions an Inbox message has. An answer to the only one needn't say which it means."""
+	return conn.execute(
+		"SELECT COUNT(*) FROM actions a JOIN pitches p ON p.id = a.pitch_id WHERE p.turn_id = ? AND a.state != 'superseded'", (turn_id,)
+	).fetchone()[0]
+
+
+def press(conn: sqlite3.Connection, verdict: Verdict, pairs: Sequence[tuple[str, int]]) -> dict[str, Any]:
+	"""A decision made with a button, which Inbox keeps as the owner's answer to the message that asked."""
+	done = decide(conn, verdict, pairs)
+	pressed, word = {action_id for action_id, _ in pairs}, {"approve": "Yes", "decline": "No"}[verdict]
+	for pitch_id, turn_id in conn.execute(
+		f"""SELECT id, turn_id FROM pitches WHERE id IN (SELECT pitch_id FROM actions WHERE id IN ({", ".join("?" * len(pressed))}))
+			ORDER BY created_at, rowid""", tuple(pressed),
+	).fetchall():
+		asked = conn.execute("SELECT id, summary FROM actions WHERE pitch_id = ? ORDER BY position, rowid", (pitch_id,)).fetchall()
+		chosen = [summary for action_id, summary in asked if action_id in pressed]
+		text = word if len(chosen) == _asked_by(conn, turn_id) else f"{word} to: {', '.join(chosen)}"
+		inbox.post(conn, text, role="user", input_mode="button", quoted_turn_id=turn_id)
+	return done
+
+
+_REPORTS = {
+	"succeeded": "Done", "failed": "That didn't work", "cancelled": "Not done", "superseded": "Not done yet",
+	"uncertain": "I can't tell whether this happened",
+}
+
+
+def report(conn: sqlite3.Connection, pitch_id: str) -> None:
+	"""Once nothing in a pitch is still going, says in Inbox what became of everything BT finished since the last time."""
+	if conn.execute("SELECT 1 FROM actions WHERE pitch_id = ? AND state IN ('approved', 'running')", (pitch_id,)).fetchone():
+		return
+	# A draft that a newer one replaced was never approved, so that isn't an outcome.
+	settled = conn.execute(
+		"""SELECT a.state, a.summary, a.outcome, a.updated_at, p.turn_id FROM actions a JOIN pitches p ON p.id = a.pitch_id
+			WHERE p.id = ? AND a.updated_at > COALESCE(p.reported, 0)
+			AND (a.state IN ('succeeded', 'failed', 'cancelled', 'uncertain') OR (a.state = 'superseded' AND a.outcome = ?))
+			ORDER BY a.position, a.rowid""", (pitch_id, CHANGED),
+	).fetchall()
+	if not settled:
+		return
+	turn_id = settled[0][4]
+	named = _asked_by(conn, turn_id) != 1
+
+	def line(state: str, summary: str, outcome: str | None) -> str:
+		about = f": {summary.rstrip('.')}" if named else ""
+		return f"{_REPORTS[state]}{about}. {outcome or ''}".rstrip()
+
+	inbox.post(conn, "\n".join(line(*each[:3]) for each in settled), quoted_turn_id=turn_id)
+	conn.execute("UPDATE pitches SET reported = ? WHERE id = ?", (max(each[3] for each in settled), pitch_id))
+
+
 def supersede(store: TranscriptStore, action: Action, source_revision: str) -> None:
 	"""The source changed after the owner approved: the same proposal again, based on what is there now."""
 	with store.transaction() as conn:
@@ -214,6 +267,7 @@ def supersede(store: TranscriptStore, action: Action, source_revision: str) -> N
 			"INSERT INTO action_links (session_id, action_id, branch_id) SELECT session_id, ?, branch_id FROM action_links WHERE action_id = ?",
 			(again.id, action.id),
 		)
+		report(conn, action.pitch_id)
 
 
 def _find(conn: sqlite3.Connection, action_id: str) -> dict[str, Any]:

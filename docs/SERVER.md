@@ -110,11 +110,21 @@ BT can do something by itself at set times, such as looking at something and tex
 - **When it runs.** At a time of day on the days you choose, in your time zone, or at an interval of 15 minutes or more. The server looks every 30 seconds for what is due.
 - **After the server was off.** An interval runs once. A time of day still runs if it's less than three hours late, and is skipped after that. Only the newest time it missed counts.
 - **One at a time.** A schedule doesn't start again while its last run is open, for example one that waits for a usage limit to end. BT posts once that it's waiting. If you change the schedule meanwhile, the run uses the change, and if you delete it, the run is cancelled. Checks also take turns with each other, but never hold up a job you sent.
-- **What a run sees.** Its own instruction, when to post, and the last messages in Inbox's conversation, so it doesn't tell you the same thing twice. It starts a fresh provider session with BT's own tools, and the rules in `bt/checks.py`.
+- **What a run sees.** Its own instruction, when to post, the last messages in Inbox's conversation, so it doesn't tell you the same thing twice, what waits for your answer there, and what you told BT you do and don't want to hear. It can search the older messages. It starts a fresh provider session with BT's own tools, and the rules in `bt/checks.py`.
 - **What it says.** Its final answer is posted in Inbox's conversation. An answer that starts with `SILENT:` posts nothing and is kept with the run. A run that fails always posts. So does one that asks for a change that needs your approval. The run ends there, and the change waits in Inbox.
 - **Which model.** Claude runs checks with `sonnet`, and Codex with its own default. The schedule keeps the provider that was BT's default when it was drafted. A usage limit passes the run to the other one, as it does for a job.
 
 No screen shows Inbox's conversation yet. Until the new Inbox ships, ask BT to list your schedules to see whether the last run posted or stayed silent. [Deployment](DEPLOYMENT.md#count-scheduled-turns) has a query that counts them.
+
+### Messages in Inbox
+
+Inbox is one conversation on the server with the id `inbox`. It isn't in the chat list, and it can't be renamed, copied or deleted. Apps read it with `/history`, and the change feed says when it grows. The Mac app doesn't show it yet.
+
+- **`inbox_send`** is the command that sends a message. Its fields are `text`, `quoted_turn_id` (the message it answers, or null) and `seen_turn_id` (the last message the app was showing, or null). The answer comes later, as a new message.
+- **Claude answers with Opus**, and Codex with its own default model. `BT_PROVIDER` says which is asked first. If that one can't answer, BT asks the other.
+- **Messages sent before BT has started on a reply share one.** A job you sent to the server never holds up a reply. Scheduled checks wait for replies, but one that has started finishes first.
+- **A typed "yes" can approve** saving a memory, adding a skill or accepting a schedule, and only what was asked before `seen_turn_id`. Deleting a skill needs the button.
+- **BT reports what came of each change you approved**, without using a model.
 
 ### Sign in to Codex
 

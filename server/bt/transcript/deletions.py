@@ -1,6 +1,7 @@
 """Deleting a conversation, with everything that belongs to it.
 
-Memories stay, and so do copies made from it, commands' receipts, and what its jobs asked for in Inbox.
+Memories stay, and so do copies made from it, commands' receipts, what its jobs asked for in Inbox,
+and what was said about it there.
 The session files that the Claude and Codex CLIs keep for themselves stay too.
 """
 
@@ -12,8 +13,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from bt.transcript import attachments, branches, changes
-from bt.transcript.direct import DirectError
-from bt.transcript.inbox import INBOX
+from bt.transcript.direct import DirectError, not_inbox
 from bt.transcript.jobs import OPEN
 from bt.transcript.store import TranscriptStore
 
@@ -71,8 +71,10 @@ def erase(conn: sqlite3.Connection, session_id: str) -> None:
 
 def refusal(conn: sqlite3.Connection, session_id: str) -> DirectError | None:
 	"""Why it can't be deleted, whatever is stopped first."""
-	if session_id == INBOX:
-		return DirectError("invalid", "Inbox can't be deleted.")
+	try:
+		not_inbox(session_id)
+	except DirectError as no:
+		return no
 	if not _any(conn, "SELECT 1 FROM sessions WHERE id = :id", session_id):
 		return DirectError("not_found", "BT doesn't have that conversation.")
 	# One the owner approved here, or for a job from here.
