@@ -206,6 +206,7 @@ class TranscriptStore:
 		self._add_columns(
 			"jobs", step_log="TEXT NOT NULL DEFAULT '[]'", kind="TEXT NOT NULL DEFAULT 'delegated'",
 			silent="INTEGER NOT NULL DEFAULT 0", schedule_id="TEXT", attempts="INTEGER NOT NULL DEFAULT 0",
+			told_waiting="INTEGER NOT NULL DEFAULT 0",
 		)
 		self._migrate_providers()
 		self._migrate_branches()

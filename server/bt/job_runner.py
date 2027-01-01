@@ -264,8 +264,10 @@ class JobRunner:
 			job = jobs.find(conn, job_id)
 			if state == "failed":
 				jobs.move(conn, job, state, outcome=why)
-			else:
-				jobs.move(conn, job, state, why)
+				return
+			jobs.move(conn, job, state, why)
+			if why != BEHIND:
+				jobs.say_waiting(conn, jobs.find(conn, job_id), why)
 
 	# One turn in a session of its own.
 	async def _run(self, job: Job, key: str) -> str:

@@ -44,8 +44,9 @@ class Daily:
 		days = (today + timedelta(days=n) for n in range(-1, 9))
 		return next(run for day in days if day.weekday() in self.days and (run := self._on(day)) > now)
 
-	def still_starts(self, due: float, now: float) -> bool:
-		return now - due < LATEST_SECS
+	def still_starts(self, now: float) -> bool:
+		"""Whether the newest run up to `now` is recent enough. Older ones that were missed don't count against it."""
+		return self.next_run(now - LATEST_SECS) <= now
 
 	def describe(self) -> str:
 		names = [f"{DAYS[day]}s" for day in self.days]
@@ -81,7 +82,7 @@ class Every:
 		step = self.minutes * 60
 		return now + step if due is None else due + ((now - due) // step + 1) * step
 
-	def still_starts(self, due: float, now: float) -> bool:
+	def still_starts(self, now: float) -> bool:
 		return True
 
 	def describe(self) -> str:

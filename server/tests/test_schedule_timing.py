@@ -72,10 +72,16 @@ def test_a_time_belongs_to_its_own_zone():
 	assert Daily('07:00', EVERY_DAY, 'America/New_York').next_run(at(*MONDAY)) == at(*MONDAY, 6)
 
 
-@pytest.mark.parametrize('late, starts', [(0, True), (3 * 3600 - 1, True), (3 * 3600, False), (86_400, False)])
+@pytest.mark.parametrize('late, starts', [(0, True), (3 * 3600 - 1, True), (3 * 3600, False), (80_000, False)])
 def test_a_daily_run_starts_only_if_it_is_less_than_three_hours_late(late, starts):
 	due = at(*MONDAY, 7)
-	assert Daily('07:00', EVERY_DAY, CHICAGO).still_starts(due, due + late) is starts
+	assert Daily('07:00', EVERY_DAY, CHICAGO).still_starts(due + late) is starts
+
+
+def test_a_daily_run_is_late_from_the_newest_time_it_missed():
+	monday = Daily('07:00', (0,), CHICAGO)
+	assert Daily('07:00', EVERY_DAY, CHICAGO).still_starts(at(*MONDAY, 7) + 2 * 86_400 + 3_600)
+	assert not monday.still_starts(at(*MONDAY, 7) + 2 * 86_400 + 3_600)
 
 
 # -- an interval --
@@ -87,7 +93,7 @@ def test_an_interval_counts_from_when_it_was_set():
 
 def test_an_interval_runs_once_after_a_long_downtime_and_keeps_its_spacing():
 	hourly, due = Every(60), 3_600.0
-	assert hourly.still_starts(due, due + 30 * 86_400)
+	assert hourly.still_starts(due + 30 * 86_400)
 	assert hourly.next_run(due + 5 * 3_600 + 90, due) == due + 6 * 3_600
 	assert hourly.next_run(due, due) == due + 3_600  # never the same moment again
 	assert hourly.next_run(due + 29, due) == due + 3_600  # a loop that looks late doesn't push it back

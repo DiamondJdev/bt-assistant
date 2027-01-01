@@ -72,6 +72,7 @@ class Job:
 	kind: str
 	silent: int
 	schedule_id: str | None
+	told_waiting: int
 
 	@property
 	def rules(self) -> Kind:
@@ -141,6 +142,11 @@ def _open_conversation(conn: sqlite3.Connection, instruction: str, provider: str
 	)
 	changes.record(conn, "branch", changes.branch_key(session_id), 1)
 	return session_id, turn_id
+
+
+def reword(conn: sqlite3.Connection, job: Job, instruction: str) -> None:
+	"""Its schedule changed before a provider took it up."""
+	_write(conn, job, instruction=instruction)
 
 
 def cancel(conn: sqlite3.Connection, job_id: str, revision: int) -> dict[str, Any]:
@@ -229,11 +235,21 @@ def _advance_to_its_answer(conn: sqlite3.Connection, job: Job) -> Literal["run",
 		return "run"
 	elif (why := checks.silence(job.answer)) is None or not job.rules.may_be_silent:
 		move(conn, job, "completed", outcome=job.answer)
-	elif asked := [each[0] for each in conn.execute("SELECT summary FROM actions WHERE job_id = ? ORDER BY created_at, rowid", (job.id,))]:
+	elif asked := [each[0] for each in conn.execute(
+		"SELECT summary FROM actions WHERE job_id = ? AND state = 'proposed' ORDER BY created_at, rowid", (job.id,)
+	)]:
 		move(conn, job, "completed", outcome=checks.asking(asked))  # a question always shows
 	else:
 		move(conn, job, "completed", outcome=why, silent=1)
 	return "deliver"
+
+
+def say_waiting(conn: sqlite3.Connection, job: Job, why: str) -> None:
+	"""Posts once that a check can't run yet. Its schedule is held up meanwhile, and nothing else would show that."""
+	if job.kind != "check" or job.told_waiting:
+		return
+	inbox.post(conn, checks.waiting(schedule_table.name_of(conn, job.schedule_id), why))
+	_write(conn, job, told_waiting=1)
 
 
 def actions_seen(conn: sqlite3.Connection, job_id: str) -> int:

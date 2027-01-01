@@ -237,7 +237,8 @@ async def test_a_check_that_waits_for_a_provider_holds_its_schedule(path, ledger
 		await rig.reaches(job, 'paused')
 		now[0] += 5 * HOUR
 		await asyncio.sleep(0.03)
-		assert started(rig.store) == [job] and rig.texts(INBOX)[1:] == []
+		assert started(rig.store) == [job]
+		assert rig.texts(INBOX)[1:] == ['“Morning mail” is waiting. claude is signed out. BT tries again every few minutes.']
 		await clock.stop()
 
 
@@ -299,6 +300,41 @@ async def test_a_run_already_going_is_not_stopped(path, ledger, state):
 		gate.set()
 		await rig.reaches(started(rig.store)[0], 'completed')
 		assert rig.texts(INBOX)[1:] == ['Mail.']
+
+
+def test_days_missed_do_not_lose_the_run_that_is_an_hour_late(store):
+	add(store, DAILY)
+	look(store, SEVEN + 2 * 86_400 + HOUR, times=2)
+	assert len(started(store)) == 1 and get(store).next_run == SEVEN + 3 * 86_400
+
+
+@sync
+async def test_a_check_still_waiting_for_a_provider_goes_with_its_schedule(path, ledger):
+	async with Rig(path, ledger, claude=[reply('Mail.')], ready=()) as rig:
+		add(rig.store)
+		look(rig.store, START + HOUR)
+		[job] = started(rig.store)
+		await rig.reaches(job, 'paused')
+		before = rig.texts(INBOX)
+		set_state(rig.store, 'deleted', START + HOUR)
+		await rig.reaches(job, 'cancelled')
+		assert rig.texts(INBOX) == before and jobs.open_ids(rig.store) == []
+
+
+@sync
+async def test_a_check_still_waiting_for_a_provider_gets_the_change(path, ledger):
+	async with Rig(path, ledger, claude=[reply('Mail.')], ready=()) as rig:
+		add(rig.store)
+		look(rig.store, START + HOUR)
+		[job] = started(rig.store)
+		await rig.reaches(job, 'paused')
+		add(rig.store, replace(MAIL, instruction='Only the bank.', posts_when='Always.'), START + HOUR)
+		rig.ready.add('claude')
+		rig.runner._later.pop(job).cancel()
+		rig.runner.kick()
+		await rig.reaches(job, 'completed')
+		[turn] = rig.providers['claude'].turns
+		assert 'Only the bank.\n\nWhen to post: Always.' in turn.text and MAIL.instruction not in turn.text
 
 
 def test_deleting_leaves_nothing_but_its_runs(store):

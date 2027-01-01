@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 	silent INTEGER NOT NULL DEFAULT 0,  -- it ended with nothing to say, so it has no result turn
 	schedule_id TEXT,            -- what started a check; the schedule may be gone
 	attempts INTEGER NOT NULL DEFAULT 0,  -- provider turns it started
+	told_waiting INTEGER NOT NULL DEFAULT 0,  -- Inbox already says that this check can't run yet
 	revision INTEGER NOT NULL,
 	created_at REAL NOT NULL,
 	updated_at REAL NOT NULL

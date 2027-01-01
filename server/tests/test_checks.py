@@ -95,7 +95,7 @@ async def test_a_check_posts_its_answer_and_nothing_else(path, ledger):
 
 @pytest.mark.parametrize('answer, why', [
 	('SILENT: only promotions', 'only promotions'), ('silent: Nothing new.', 'Nothing new.'), ('**SILENT:** nothing new', 'nothing new'),
-	('**SILENT**: nothing new', 'nothing new'), ('SILENT', 'No reason given.'), ('SILENT:', 'No reason given.'),
+	('**SILENT**: nothing new', 'nothing new'), ('`SILENT: nothing new`', 'nothing new'), ('"SILENT: nothing new"', 'nothing new'), ('SILENT', 'No reason given.'), ('SILENT:', 'No reason given.'),
 	('SILENT\n\nOnly promotions.', 'Only promotions.'), ('SILENT. Nothing new.', 'Nothing new.'), ('SILENT - nothing new', 'nothing new'), ('SILENT — nothing new', 'nothing new'),
 ])
 @sync
@@ -138,6 +138,38 @@ async def test_a_failed_check_always_says_which_and_why(path, ledger):
 		assert said(rig)[-1] == '“Morning mail” failed. Claude returned an error.'
 
 
+@sync
+async def test_a_check_that_cannot_reach_a_provider_says_so_once(path, ledger):
+	limited = [fails('usage_limit', 'Claude reached its limit.')] * 2
+	async with Rig(path, ledger, claude=[*limited, reply('SILENT: nothing')], ready=('claude',)) as rig:
+		job = rig.check()
+		for turns in (1, 2):
+			await rig.until(lambda: len(rig.providers['claude'].turns) == turns and rig.job(job)['state'] == 'paused')
+			assert said(rig) == ['A scheduled check is waiting. Claude reached its limit. BT tries again every few minutes.']
+			rig.runner._later.pop(job).cancel()
+			rig.runner.kick()
+		await rig.reaches(job, 'completed')
+		assert len(said(rig)) == 1 and rig.job(job)['silent'] == 1
+
+
+@sync
+async def test_a_check_does_not_ask_for_an_answer_it_has(path, ledger):
+	async def asks_then_stops(turn, io):
+		await rig.tools()['ledger'].run({'n': 'a'})
+		for event in fails('usage_limit', 'Limit.'):
+			yield event
+
+	async with Rig(path, ledger, claude=[asks_then_stops, reply('SILENT: nothing else')], ready=('claude',)) as rig:
+		job = rig.check()
+		await rig.reaches(job, 'paused')
+		rig.decide('approve', rig.actions('proposed')[0].id)
+		await rig.until(lambda: rig.actions('succeeded'))
+		rig.runner._later.pop(job).cancel()
+		rig.runner.kick()
+		await rig.reaches(job, 'completed')
+		assert not any('I need your answer' in text for text in said(rig)) and rig.job(job)['silent'] == 1
+
+
 @pytest.mark.parametrize('running', [True, False])
 @sync
 async def test_a_check_the_owner_cancelled_says_nothing(path, ledger, running):
@@ -145,8 +177,9 @@ async def test_a_check_the_owner_cancelled_says_nothing(path, ledger, running):
 		job = rig.check()
 		await rig.until(lambda: rig.providers['claude'].turns if running else rig.job(job)['state'] == 'paused')
 		rig.cancel(job)
+		before = said(rig)
 		await rig.reaches(job, 'cancelled')
-		assert said(rig) == [] and rig.job(job)['silent'] == 1 and jobs.open_ids(rig.store) == []
+		assert said(rig) == before and len(before) == (0 if running else 1) and rig.job(job)['silent'] == 1 and jobs.open_ids(rig.store) == []
 
 
 # -- what it gets --

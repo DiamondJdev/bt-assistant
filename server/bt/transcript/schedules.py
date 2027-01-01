@@ -30,6 +30,9 @@ class Definition:
 	provider: str
 	timing: Timing
 
+	def task(self) -> str:
+		return f"{self.instruction}\n\nWhen to post: {self.posts_when}"
+
 	def revision(self) -> str:
 		words = [self.name, self.instruction, self.posts_when, self.provider, self.timing.to_json()]
 		return hashlib.sha256(json.dumps(words, sort_keys=True).encode()).hexdigest()
@@ -75,19 +78,25 @@ def due(store: TranscriptStore, now: float) -> list[str]:
 def run_due(conn: sqlite3.Connection, schedule_id: str, now: float) -> None:
 	"""Starts its check if it's still due, and moves its next run on with it. One whose last check isn't over stays due."""
 	schedule = find(conn, schedule_id)
-	if schedule is None or schedule.paused or schedule.next_run > now or _is_running(conn, schedule):
+	if schedule is None or schedule.paused or schedule.next_run > now or _is_open(conn, schedule):
 		return
 	wanted, job_id = schedule.definition, schedule.last_job_id
-	if wanted.timing.still_starts(schedule.next_run, now):
-		job_id = jobs.check(
-			conn, f"{wanted.instruction}\n\nWhen to post: {wanted.posts_when}", wanted.provider, schedule_id=schedule.id
-		)
+	if wanted.timing.still_starts(now):
+		job_id = jobs.check(conn, wanted.task(), wanted.provider, schedule_id=schedule.id)
 	_write(conn, schedule, next_run=wanted.timing.next_run(now, schedule.next_run), last_job_id=job_id)
 
 
-def _is_running(conn: sqlite3.Connection, schedule: Schedule) -> bool:
+def _is_open(conn: sqlite3.Connection, schedule: Schedule) -> bool:
 	row = conn.execute("SELECT state FROM jobs WHERE id = ?", (schedule.last_job_id,)).fetchone()
 	return row is not None and row[0] in jobs.OPEN
+
+
+def _waiting(conn: sqlite3.Connection, schedule: Schedule) -> jobs.Job | None:
+	"""Its last check, if that is open and no provider is on it."""
+	if not _is_open(conn, schedule):
+		return None
+	job = jobs.find(conn, schedule.last_job_id)
+	return job if job.state in ("queued", "paused") else None
 
 
 def accept(conn: sqlite3.Connection, schedule_id: str, definition: Definition, now: float) -> None:
@@ -105,6 +114,8 @@ def accept(conn: sqlite3.Connection, schedule_id: str, definition: Definition, n
 		)
 		changes.record(conn, "schedule", schedule_id, 1)
 		return
+	if waiting := _waiting(conn, schedule):
+		jobs.reword(conn, waiting, definition.task())
 	same = schedule.definition.timing == definition.timing
 	_write(
 		conn, schedule, instruction=definition.instruction, posts_when=definition.posts_when, provider=definition.provider,
@@ -115,6 +126,8 @@ def accept(conn: sqlite3.Connection, schedule_id: str, definition: Definition, n
 def set_state(conn: sqlite3.Connection, schedule: Schedule, state: str, now: float) -> Schedule | None:
 	"""`state` is one of STATES. Returns it as it is now, or None once deleted. Doesn't stop a check that is going."""
 	if state == "deleted":
+		if waiting := _waiting(conn, schedule):
+			jobs.cancel(conn, waiting.id, waiting.revision)
 		conn.execute("DELETE FROM schedules WHERE id = ?", (schedule.id,))
 		changes.record(conn, "schedule", schedule.id, schedule.revision + 1, deleted=True)
 		return None
