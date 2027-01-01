@@ -14,7 +14,7 @@ enum DirectRequest: Equatable, Sendable {
     case sessionStatus(sessionID: String, branchID: String? = nil)
     /// Earlier messages on a running turn's own branch.
     case read(turnID: String, at: Int, count: Int, textOffset: Int)
-    /// A memory or skill, for a running turn. `tool` is one of `LibraryTools.reads`. Answered with a `read` too.
+    /// A memory, a skill or the schedules, for a running turn. `tool` is one of `LibraryTools.reads` or `ScheduleTools.list`. Answered with a `read` too.
     case library(turnID: String, tool: String, args: [String: JSONValue])
     /// Changes Firefly's state once, however often it's sent with the same id and arguments.
     case command(requestID: String, name: String, args: [String: JSONValue])

@@ -8,14 +8,15 @@ public final class LocalToolDispatcher {
     /// all that runs, whatever is granted or a module offers.
     public static let safeReads = Set([
         "calendar_list_events", "focus_get_status", "focus_get_stats", "coding_get_stats", "coding_list_sessions", "roadmap_get",
-        ConversationReader.name,
+        ConversationReader.name, ScheduleTools.list,
     ]).union(LibraryTools.reads)
 
     /// Tools that only ask: what they propose happens on Firefly, and only once the owner accepts it there.
-    static let proposals: Set<String> = [SkillDrafting.name, SkillDrafting.deletion]
+    static let proposals: Set<String> = [SkillDrafting.name, SkillDrafting.deletion, ScheduleTools.draft]
 
-    /// Tools that change only BT's own memories, which the owner can correct or delete in Settings.
-    static let saves: Set<String> = [LibraryTools.save]
+    /// Tools that change only BT's own records: its memories, which the owner can correct or delete in Settings, and
+    /// whether a schedule they accepted is on, paused or deleted.
+    static let saves: Set<String> = [LibraryTools.save, ScheduleTools.set]
 
     private static let known = safeReads.union(proposals).union(saves)
 

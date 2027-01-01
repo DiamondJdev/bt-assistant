@@ -272,6 +272,7 @@ import Testing
         #expect(ChatText.step(.refused(kind: "command")) == "You didn't allow a command")
         #expect(ChatText.step(.refused(kind: "read")) == "You didn't allow it")
         #expect(ChatText.step(.refused(kind: "memory_write")) == "You didn't allow saving a memory")
+        #expect(ChatText.step(.refused(kind: "set_schedule")) == "You didn't allow changing a schedule")
     }
 
     @Test func aChangeNobodyCanConfirmDoesNotCountAsFailed() {
