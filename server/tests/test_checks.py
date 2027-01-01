@@ -95,7 +95,7 @@ async def test_a_check_posts_its_answer_and_nothing_else(path, ledger):
 
 @pytest.mark.parametrize('answer, why', [
 	('SILENT: only promotions', 'only promotions'), ('silent: Nothing new.', 'Nothing new.'), ('**SILENT:** nothing new', 'nothing new'),
-	('**SILENT**: nothing new', 'nothing new'), ('`SILENT: nothing new`', 'nothing new'), ('"SILENT: nothing new"', 'nothing new'), ('SILENT', 'No reason given.'), ('SILENT:', 'No reason given.'),
+	('**SILENT**: nothing new', 'nothing new'), ('`SILENT: nothing new`', 'nothing new'), ('__SILENT__: nothing new', 'nothing new'), ('`silent`: nothing new', 'nothing new'), ('"SILENT: nothing new"', 'nothing new'), ('SILENT', 'No reason given.'), ('SILENT:', 'No reason given.'),
 	('SILENT\n\nOnly promotions.', 'Only promotions.'), ('SILENT. Nothing new.', 'Nothing new.'), ('SILENT - nothing new', 'nothing new'), ('SILENT — nothing new', 'nothing new'),
 ])
 @sync

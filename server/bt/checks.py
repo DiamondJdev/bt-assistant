@@ -22,8 +22,9 @@ RULES = (
 )
 FRAME = "A scheduled check, not a message from Pilot. The schedule says:"
 NO_REASON = "No reason given."
+_MARKS = "*_`\"“”"  # what a model may wrap a word in
 # Without the colon it has to be in capitals, because a message can start with the ordinary word.
-_SILENT = re.compile(r"[\s*_`\"“]*(?:SILENT\b|(?i:silent)[\s*]*(?::|$))")
+_SILENT = re.compile(rf"[\s{_MARKS}]*(?:SILENT(?![A-Za-z0-9])|(?i:silent)[\s{_MARKS}]*(?::|$))")
 
 
 def prompt(provider: str) -> str:
@@ -33,7 +34,7 @@ def prompt(provider: str) -> str:
 def silence(answer: str) -> str | None:
 	"""Why the check has nothing to say. None when its answer is a message for the owner."""
 	found = _SILENT.match(answer)
-	return (answer[found.end():].lstrip("*:.-–— \n\t").rstrip("*_`\"” \n\t") or NO_REASON) if found else None
+	return (answer[found.end():].lstrip(f"{_MARKS}:.-–— \n\t").rstrip(f"{_MARKS} \n\t") or NO_REASON) if found else None
 
 
 def asking(summaries: Sequence[str]) -> str:

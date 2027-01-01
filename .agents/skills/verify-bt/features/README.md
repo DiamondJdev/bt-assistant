@@ -20,7 +20,7 @@ One file per part of BT Dev that the owner uses. Read this page, then the file f
 
 - [Home](home.md): the greeting, suggested step, glance boxes and message box, at each time of day.
 - [Chat](chat.md): sending, follow-ups, models, files, folder permissions, temporary chat, and recovery after a restart.
-- [Inbox](inbox.md): approvals and pitches from outside agents.
+- [Inbox](inbox.md): approvals and pitches from outside agents, and schedules.
 - [Settings and memory](settings.md): every section, saved memories and provider status.
 - [Projects](projects.md): coding activity from the editor.
 
