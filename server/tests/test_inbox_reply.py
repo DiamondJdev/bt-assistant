@@ -267,6 +267,33 @@ async def test_bt_gets_dated_history_the_quote_and_the_open_requests(path, ledge
 
 
 @sync
+async def test_a_second_try_does_not_see_messages_that_wait_for_their_own_reply(path, ledger):
+	async with InboxRig(path, ledger) as rig:
+		failing = asyncio.Event()
+
+		async def breaks(turn, io):
+			await failing.wait()
+			for event in fails('crashed'):
+				yield event
+		script(rig, breaks, reply('1 hour 50 minutes.'))
+		script(rig, calls(rig, ('search_inbox', {'words': 'layover'}), ('bt_conversation_read', {'at': 1, 'count': 9}), key='codex', then='United 1473.'), key='codex')
+		with rig.store.transaction() as conn:
+			inbox.post(conn, 'Morning.')
+		rig.send('Which flight?')
+		await rig.until(lambda: rig.providers['claude'].turns)
+		second = rig.send('How long is the layover?')['job_id']
+		with rig.store.transaction() as conn:
+			inbox.post(conn, 'Your bag is checked.')
+		failing.set()
+		await rig.reaches(second, 'completed')
+		retried = rig.turn('codex')
+		assert 'layover' not in retried.preamble + retried.text and 'Your bag is checked.' in retried.preamble
+		assert rig.said[0] == 'Nothing found.' and 'Morning.' in rig.said[1] and 'layover' not in rig.said[1]
+		assert 'layover' in rig.turn().text and 'United 1473.' in rig.turn().preamble
+
+
+
+@sync
 async def test_old_messages_are_left_out_and_can_be_found(path, ledger):
 	async with InboxRig(path, ledger) as rig:
 		with rig.store.transaction() as conn:
@@ -295,7 +322,7 @@ async def test_yes_approves_the_newest_request_and_no_other(path, ledger):
 		await rig.until(lambda: rig.state(new) == 'succeeded')
 		assert rig.state(old) == 'proposed' and ledger.effects == [new]
 		assert [text for role, text in rig.talk() if role == 'user'] == ['yes']  # no pressed "Yes" beside it
-		assert 'Done: Write b. Written.' in [text for _, text in rig.talk()]
+		assert 'Done. Written.' in [text for _, text in rig.talk()]
 		assert steps(rig, job) == [('tool', 'decide_request', True)]
 
 
@@ -366,6 +393,40 @@ async def test_an_old_yes_does_not_approve_what_replaced_its_request(path, ledge
 		script(rig, answers(rig, again.id))
 		await rig.reaches(rig.send('yes')['job_id'], 'completed')
 		await rig.until(lambda: rig.state(again.id) != 'proposed')
+
+
+@sync
+async def test_a_yes_sent_before_a_reply_asked_cannot_approve_what_it_asks(path, ledger):
+	"""BT makes the request while it writes, and something else is posted before the reply shows it."""
+	async with InboxRig(path, ledger) as rig:
+		asked, finish = asyncio.Event(), asyncio.Event()
+
+		async def asks_slowly(turn, io):
+			await rig.tools()['ledger'].run({'n': 'hidden'})
+			asked.set()
+			await finish.wait()
+			yield TextDelta('m', 0, 'Want me to write it?')
+			yield TurnEnd('completed')
+
+		async def says_yes(turn, io):
+			[hidden] = rig.actions('proposed')
+			rig.said = [turn.note, await rig.tools()['decide_request'].run({'request': hidden.id[:8], 'answer': 'yes'})]
+			yield TextDelta('m', 0, 'Okay.')
+			yield TurnEnd('completed')
+		script(rig, asks_slowly, says_yes)
+		rig.send('Write it')
+		await asked.wait()
+		with rig.store.transaction() as conn:
+			inbox.post(conn, 'Your flight is on time.')
+		job = rig.send('yes')['job_id']
+		finish.set()
+		await rig.reaches(job, 'completed')
+		assert "Pilot hadn't seen it" in rig.said[0] and isinstance(rig.said[1], ToolFailure)
+		assert [each.state for each in rig.actions()] == ['proposed']
+		script(rig, answers(rig, rig.actions()[0].id))
+		await rig.reaches(rig.send('yes')['job_id'], 'completed')
+		await rig.until(lambda: rig.actions('succeeded'))
+
 
 
 @sync
@@ -466,7 +527,7 @@ async def test_a_reply_that_asks_ends_at_once_and_carries_the_request(path, ledg
 		rig.decide('approve', asked.id)
 		await rig.until(lambda: rig.state(asked.id) == 'succeeded')
 		await rig.quiet()
-		assert rig.talk()[2:] == [('user', 'Yes'), ('bt', 'Done: ledger n=a. Written.')]
+		assert rig.talk()[2:] == [('user', 'Yes'), ('bt', 'Done. Written.')]
 		assert len(rig.providers['claude'].turns) == 1  # an outcome doesn't start the model
 
 
@@ -493,6 +554,19 @@ async def test_a_skill_drafted_in_a_reply_is_under_that_reply(path, ledger, monk
 		assert [turn for _, turn, _ in rig.pitches()] == [rig.last()]
 
 
+@sync
+async def test_two_requests_under_one_reply_are_told_apart(path, ledger):
+	async with InboxRig(path, ledger) as rig:
+		script(rig, calls(rig, ('ledger', {'n': 'a'}), ('ledger', {'n': 'b'}), then='Both?'))
+		await rig.reaches(rig.send('Write a and b')['job_id'], 'completed')
+		first, second = sorted(rig.actions('proposed'), key=lambda each: each.summary)
+		rig.decide('approve', first.id)
+		await rig.until(lambda: len(rig.talk()) == 4)
+		assert rig.talk()[2:] == [('user', f'Yes to: {first.summary}'), ('bt', f'Done: {first.summary}. Written.')]
+		assert rig.state(second.id) == 'proposed'
+
+
+
 # -- standing instructions --
 
 
@@ -504,6 +578,20 @@ async def test_standing_instructions_change_without_asking(path, ledger):
 		assert get_memory().find(STANDING).body == 'Never mention the gym.' and rig.actions() == []
 		await rig.reaches(rig.send('Forget that')['job_id'], 'completed')
 		assert 'Never mention the gym.' in rig.turn().note and get_memory().find(STANDING) is None
+
+
+@pytest.mark.parametrize('text', ['Never mention work.', ''])
+@sync
+async def test_standing_instructions_that_cannot_be_read_are_never_replaced(path, ledger, text):
+	get_memory().write(STANDING, 'What Pilot wants.', 'Never mention the gym.', 'feedback')
+	[file] = [each for each in get_memory()._files() if each.stem == STANDING]
+	file.write_text('Never mention the gym.')  # edited by hand, without its description
+	async with InboxRig(path, ledger) as rig:
+		script(rig, calls(rig, ('set_standing_instructions', {'text': text})))
+		await rig.reaches(rig.send('No work either')['job_id'], 'completed')
+		assert "can't be read" in rig.turn().note and isinstance(rig.said[0], ToolFailure)
+		assert file.read_text() == 'Never mention the gym.'
+
 
 
 # -- on Codex --

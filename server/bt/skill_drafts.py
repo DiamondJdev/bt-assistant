@@ -68,6 +68,7 @@ def _ask(conn: sqlite3.Connection, session_id: str, proposal: Proposal, title: s
 	).fetchone()
 	if here:
 		actions.insert_action(conn, session_id, here[0] + 1, proposal, now)
+		inbox.carry(conn, session_id, inbox.post(conn, text))  # Inbox still shows the version before
 		return "this conversation"
 	# In an Inbox reply it's one of that job's own, so it shows under the reply.
 	job_id = session_id if inbox.is_inbox_job(conn, session_id) else None

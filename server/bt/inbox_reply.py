@@ -92,12 +92,21 @@ def requests_note(open_now: Sequence[Mapping[str, Any]], decides_upto: float = m
 	])
 
 
+def _standing() -> str | None:
+	"""The owner's standing instructions. Raises OSError if there are some that BT can't read."""
+	memory = get_memory()
+	found = memory.find(STANDING)
+	if found is None and memory.revision(STANDING) != "absent":
+		raise OSError("the file of standing instructions isn't a memory BT can read")
+	return found.body if found else None
+
+
 def standing_note() -> str:
 	try:
-		found = get_memory().find(STANDING)
+		found = _standing()
 	except OSError:
 		return "Pilot's standing instructions for Inbox can't be read right now. Don't replace them."
-	return f"Pilot's standing instructions for Inbox:\n{found.body}" if found else "Pilot has given no standing instructions for Inbox."
+	return f"Pilot's standing instructions for Inbox:\n{found}" if found else "Pilot has given no standing instructions for Inbox."
 
 
 def search_tool(store: TranscriptStore, leave_out: Collection[str] = ()) -> CatalogTool:
@@ -145,6 +154,7 @@ def standing_tool() -> CatalogTool:
 	def save(text: str) -> None:
 		memory = get_memory()
 		with memory.lock:
+			_standing()  # never replaces what it can't read
 			if text:
 				memory.write(STANDING, STANDING_ABOUT, text, "feedback")
 			elif (now := memory.revision(STANDING)) != "absent":
@@ -157,7 +167,7 @@ def standing_tool() -> CatalogTool:
 		try:
 			await asyncio.to_thread(save, text)
 		except OSError:
-			return ToolFailure("BT can't write to its memory folder right now, so nothing changed.")
+			return ToolFailure("BT can't read or change them right now, so nothing changed.")
 		return "Kept. They apply from now on." if text else "Cleared. There are none now."
 
 	return CatalogTool(
@@ -172,12 +182,22 @@ def messages(store: TranscriptStore, job: Job) -> list[Turn]:
 	"""The owner's messages that a reply answers. What they pressed was an answer already."""
 	with store.transaction() as conn:
 		after, upto = jobs.answering(conn, job)
-	return [
-		turn for turn in store.turns_upto(INBOX, upto, upto - after) if turn.role == "user" and turn.input_mode != "button"
-	]
+	return [turn for turn in store.turns_upto(INBOX, upto, upto - after) if _typed(turn)]
 
 
-def brief(store: TranscriptStore, job: Job, key: str, asked: Sequence[Turn], tools: tuple[CatalogTool, ...]) -> tuple[Conversation, TurnInput]:
+def waiting(store: TranscriptStore, job: Job) -> list[Turn]:
+	"""The owner's messages after those, which get a reply of their own."""
+	with store.transaction() as conn:
+		_, upto = jobs.answering(conn, job)
+	total = store.turn_count(INBOX)
+	return [turn for turn in store.turns_upto(INBOX, total, total - upto) if _typed(turn)]
+
+
+def _typed(turn: Turn) -> bool:
+	return turn.role == "user" and turn.input_mode != "button"
+
+
+def brief(store: TranscriptStore, job: Job, key: str, asked: Sequence[Turn], later: Sequence[Turn], tools: tuple[CatalogTool, ...]) -> tuple[Conversation, TurnInput]:
 	"""The session and the turn for one attempt at a reply."""
 	about = quoted(store, asked)
 
@@ -201,6 +221,6 @@ def brief(store: TranscriptStore, job: Job, key: str, asked: Sequence[Turn], too
 	if not room.fits:
 		raise TurnFailed(Failure("too_large", turns.TOO_LARGE.format(needed=room.needed, window=room.window), False))
 	limit = min(KINDS[job.kind].history_bytes, room.history_bytes)
-	preamble = history(store, limit, {turn.id for turn in asked})
+	preamble = history(store, limit, {turn.id for turn in (*asked, *later)})
 	conv = Conversation(job.id, None, tools=tools, model=MODELS.get(key), instructions=prompt)
 	return conv, TurnInput(text, note, [], preamble=preamble, history_bytes=limit)

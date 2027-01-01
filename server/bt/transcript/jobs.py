@@ -170,6 +170,7 @@ def cancel(conn: sqlite3.Connection, job_id: str, revision: int) -> dict[str, An
 			actions.move(conn, action_id, "declined", CANCELLED)
 		elif state == "approved":
 			actions.move(conn, action_id, "cancelled", CANCELLED)
+			actions.report(conn, conn.execute("SELECT pitch_id FROM actions WHERE id = ?", (action_id,)).fetchone()[0])
 	left = {state for _, state in _own(conn, job_id)}
 	# The runner ends what is still going. From needs_review, the owner already knows what BT can't tell.
 	busy = job.state == "running" or "running" in left or ("uncertain" in left and job.state != "needs_review")

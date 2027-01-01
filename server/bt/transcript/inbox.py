@@ -24,7 +24,7 @@ SCHEMA = """
 CREATE VIRTUAL TABLE IF NOT EXISTS inbox_search USING fts5(turn_id UNINDEXED, text, tokenize='porter unicode61');
 """
 FOUND = 8
-_WORDS = re.compile(r"\w{3,}")
+_WORDS = re.compile(r"\w+")
 _HERE = {"session": INBOX, "branch": MAIN_BRANCH}
 
 
@@ -72,10 +72,14 @@ def search(conn: sqlite3.Connection, words: str, leave_out: Collection[str] = ()
 
 
 def open_requests(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-	"""What waits for the owner's yes or no and has been asked in Inbox, oldest first. `ref` is its short name for a model."""
+	"""What waits for the owner's yes or no and has been asked in Inbox, oldest first. `ref` is its short name for a model.
+
+	A reply makes its request before its message shows it, so `asked_at` is the later of the two.
+	"""
 	rows = conn.execute(
-		"""SELECT substr(a.id, 1, 8), a.id, a.revision, a.kind, a.job_id, a.summary, a.created_at, p.turn_id FROM actions a JOIN pitches p ON p.id = a.pitch_id
-			WHERE a.state = 'proposed' AND p.turn_id IS NOT NULL ORDER BY a.created_at, a.rowid"""
+		"""SELECT substr(a.id, 1, 8), a.id, a.revision, a.kind, a.job_id, a.summary, MAX(a.created_at, t.ts), p.turn_id
+			FROM actions a JOIN pitches p ON p.id = a.pitch_id JOIN turns t ON t.id = p.turn_id
+			WHERE a.state = 'proposed' ORDER BY a.created_at, a.rowid"""
 	)
 	return [dict(zip(("ref", "id", "revision", "kind", "job_id", "summary", "asked_at", "turn_id"), row)) for row in rows]
 

@@ -308,10 +308,12 @@ class JobRunner:
 
 	async def _inbox(self, job: Job, key: str) -> tuple[Conversation, TurnInput]:
 		store = self._store()
-		asked = inbox_reply.messages(store, job)
-		search = inbox_reply.search_tool(store, {turn.id for turn in asked})
-		tools = (*self._tools(job, store.turn_count(INBOX)), self._counted(job.id, search), *self._reply_tools(job))
-		return inbox_reply.brief(store, job, key, asked, tools)
+		asked, later = inbox_reply.messages(store, job), inbox_reply.waiting(store, job)
+		with store.transaction() as conn:
+			readable = branches.position(conn, INBOX, job.branch_id, later[0].id) - 1 if later else branches.revision(conn, INBOX, job.branch_id)
+		search = inbox_reply.search_tool(store, {turn.id for turn in (*asked, *later)})
+		tools = (*self._tools(job, readable), self._counted(job.id, search), *self._reply_tools(job))
+		return inbox_reply.brief(store, job, key, asked, later, tools)
 
 	# Only the owner's own message may decide something or change what they want to hear.
 	def _reply_tools(self, job: Job) -> tuple[CatalogTool, ...]:

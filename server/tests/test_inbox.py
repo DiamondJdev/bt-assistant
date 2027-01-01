@@ -108,6 +108,15 @@ def test_odd_words_to_look_for_find_nothing_and_break_nothing(store, words):
 		assert inbox.search(conn, words) == []
 
 
+@pytest.mark.parametrize('words', ['PR', '14', 'the PR'])
+def test_short_words_are_found(store, words):
+	post(store, 'Hello.')
+	post(store, 'The PR is due on the 14th, in room 14.')
+	with store.transaction() as conn:
+		assert len(inbox.search(conn, words)) == 1
+
+
+
 def test_search_gives_the_best_eight_and_leaves_out_what_is_being_answered(store):
 	made = [post(store, f'gym note {n}') for n in range(10)]
 	with store.transaction() as conn:
@@ -275,7 +284,7 @@ def test_a_changed_source_is_reported_as_a_new_question(store, ledger):
 	run_approved(store, ledger.operation(source=ledger.current))
 	[again] = actions.in_state(store, 'proposed')
 	last = store.history(INBOX)[-1]
-	assert last.text == f'Not done yet: Write a. {actions.CHANGED}' and last.ts >= again.created_at
+	assert last.text == f'Not done yet. {actions.CHANGED}' and last.ts >= again.created_at
 
 
 def test_a_cancelled_and_an_uncertain_change_say_so(store, ledger):
@@ -283,12 +292,12 @@ def test_a_cancelled_and_an_uncertain_change_say_so(store, ledger):
 	press(store, 'approve', one)
 	ledger.refusal = 'The ledger is off.'
 	run_approved(store, ledger.operation())
-	assert said(store)[-1] == ('bt', 'Not done: Write a. The ledger is off.')
+	assert said(store)[-1] == ('bt', 'Not done. The ledger is off.')
 	_, [two] = propose(store, 'explodes')
 	ledger.refusal = None
 	press(store, 'approve', two)
 	run_approved(store, ledger.operation(lookup=None))
-	assert said(store)[-1][1].startswith("I can't tell whether this happened: Write explodes.")
+	assert said(store)[-1][1].startswith("I can't tell whether this happened. BT lost track")
 
 
 # -- databases from before --

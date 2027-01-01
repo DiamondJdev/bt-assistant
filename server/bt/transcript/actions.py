@@ -204,6 +204,13 @@ def decide(conn: sqlite3.Connection, verdict: Verdict, pairs: Sequence[tuple[str
 	return {"actions": [move(conn, action_id, state) for action_id, _ in pairs]}
 
 
+def _asked_by(conn: sqlite3.Connection, turn_id: str | None) -> int:
+	"""How many questions an Inbox message has. An answer to the only one needn't say which it means."""
+	return conn.execute(
+		"SELECT COUNT(*) FROM actions a JOIN pitches p ON p.id = a.pitch_id WHERE p.turn_id = ? AND a.state != 'superseded'", (turn_id,)
+	).fetchone()[0]
+
+
 def press(conn: sqlite3.Connection, verdict: Verdict, pairs: Sequence[tuple[str, int]]) -> dict[str, Any]:
 	"""A decision made with a button, which Inbox keeps as the owner's answer to the message that asked."""
 	done = decide(conn, verdict, pairs)
@@ -212,12 +219,9 @@ def press(conn: sqlite3.Connection, verdict: Verdict, pairs: Sequence[tuple[str,
 		f"""SELECT id, turn_id FROM pitches WHERE id IN (SELECT pitch_id FROM actions WHERE id IN ({", ".join("?" * len(pressed))}))
 			ORDER BY created_at, rowid""", tuple(pressed),
 	).fetchall():
-		asked = conn.execute(
-			"SELECT id, summary FROM actions WHERE pitch_id = ? AND state != 'superseded' ORDER BY position, rowid", (pitch_id,)
-		).fetchall()
+		asked = conn.execute("SELECT id, summary FROM actions WHERE pitch_id = ? ORDER BY position, rowid", (pitch_id,)).fetchall()
 		chosen = [summary for action_id, summary in asked if action_id in pressed]
-		whole = len(chosen) == len(asked) and turn_id  # with no message yet, the answer has to say what it is about
-		text = word if whole else f"{word} to: {', '.join(chosen)}"
+		text = word if len(chosen) == _asked_by(conn, turn_id) else f"{word} to: {', '.join(chosen)}"
 		inbox.post(conn, text, role="user", input_mode="button", quoted_turn_id=turn_id)
 	return done
 
@@ -241,8 +245,14 @@ def report(conn: sqlite3.Connection, pitch_id: str) -> None:
 	).fetchall()
 	if not settled:
 		return
-	text = "\n".join(f"{_REPORTS[state]}: {summary.rstrip('.')}. {outcome or ''}".rstrip() for state, summary, outcome, *_ in settled)
-	inbox.post(conn, text, quoted_turn_id=settled[0][4])
+	turn_id = settled[0][4]
+	named = _asked_by(conn, turn_id) != 1
+
+	def line(state: str, summary: str, outcome: str | None) -> str:
+		about = f": {summary.rstrip('.')}" if named else ""
+		return f"{_REPORTS[state]}{about}. {outcome or ''}".rstrip()
+
+	inbox.post(conn, "\n".join(line(*each[:3]) for each in settled), quoted_turn_id=turn_id)
 	conn.execute("UPDATE pitches SET reported = ? WHERE id = ?", (max(each[3] for each in settled), pitch_id))
 
 
