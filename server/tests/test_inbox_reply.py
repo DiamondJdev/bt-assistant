@@ -440,8 +440,8 @@ async def test_what_cannot_be_undone_needs_the_button(path, ledger):
 
 def test_only_what_can_be_undone_takes_a_typed_yes():
 	from bt.action_runner import tool_operation
-	assert {kind: tool_operation(kind).typed_yes for kind in ('memory_write', 'install_skill', 'delete_skill')} == {
-		'memory_write': True, 'install_skill': True, 'delete_skill': False}
+	assert {kind: tool_operation(kind).typed_yes for kind in ('memory_write', 'install_skill', 'save_schedule', 'delete_skill')} == {
+		'memory_write': True, 'install_skill': True, 'save_schedule': True, 'delete_skill': False}
 
 
 def test_a_crash_after_a_decision_never_decides_again(path, ledger):
